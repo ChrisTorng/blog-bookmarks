@@ -46670,76 +46670,6 @@ async function updateTags(req, env) {
 }
 __name(updateTags, "updateTags");
 
-// src/references.js
-async function findHnDiscussion(urls, transport = fetch) {
-  const sources = [...new Set(urls.filter(Boolean).map((value) => normalUrl(value)))];
-  let best = null;
-  for (const source of sources) {
-    const u = new URL(source);
-    if (u.hostname === "news.ycombinator.com" && u.pathname === "/item" && /^[0-9]+$/.test(u.searchParams.get("id") || "")) {
-      const id = u.searchParams.get("id");
-      const response2 = await transport("https://hacker-news.firebaseio.com/v0/item/" + id + ".json");
-      const item = response2.ok ? await response2.json() : null;
-      if (item?.id === Number(id) && item.type === "story")
-        return {
-          url: "https://news.ycombinator.com/item?id=" + id,
-          title: String(item.title || "Hacker News \u7559\u8A00").slice(0, 500),
-          kind: "hacker-news"
-        };
-      continue;
-    }
-    const query = new URL("https://hn.algolia.com/api/v1/search");
-    query.searchParams.set("query", u.hostname + u.pathname);
-    query.searchParams.set("tags", "story");
-    query.searchParams.set("hitsPerPage", "100");
-    const response = await transport(query.href);
-    if (!response.ok) continue;
-    const hits = (await response.json()).hits || [];
-    for (const hit of hits) {
-      if (!hit.url || !sameArticle(source, hit.url) || !/^[0-9]+$/.test(String(hit.objectID || ""))) continue;
-      const comments = Number(hit.num_comments) || 0, points = Number(hit.points) || 0;
-      if (!best || comments > best.comments || comments === best.comments && points > best.points)
-        best = { id: String(hit.objectID), title: hit.title, comments, points };
-    }
-  }
-  return best ? {
-    url: "https://news.ycombinator.com/item?id=" + best.id,
-    title: trustedTitle(String(best.title || "")) ? best.title : "Hacker News \u7559\u8A00",
-    kind: "hacker-news"
-  } : null;
-}
-__name(findHnDiscussion, "findHnDiscussion");
-async function lookupReference(raw, transport = fetch) {
-  if (!raw || typeof raw !== "object") throw Error("\u53C3\u8003\u7DB2\u5740\u683C\u5F0F\u7121\u6548");
-  const url = normalUrl(String(raw.url || "").trim());
-  if (url.length > 4096) throw Error("\u53C3\u8003\u7DB2\u5740\u904E\u9577");
-  if (raw.type === "hn") {
-    const candidates = [url];
-    if (raw.redirect_url) {
-      try {
-        candidates.push(normalUrl(raw.redirect_url));
-      } catch {
-      }
-    }
-    const found = await findHnDiscussion(candidates, transport);
-    return { found: !!found, reference: found };
-  }
-  if (raw.type !== "title") throw Error("\u53C3\u8003\u7DB2\u5740\u67E5\u8A62\u985E\u578B\u7121\u6548");
-  const u = new URL(url);
-  if (u.hostname === "news.ycombinator.com" && u.pathname === "/item") {
-    const hn = await findHnDiscussion([url], transport);
-    if (hn) return { found: true, reference: hn };
-  }
-  let info = null;
-  try {
-    info = await inspect(url, transport);
-  } catch {
-  }
-  const title = info?.title || u.hostname;
-  return { found: !!info, reference: { url, title, kind: "link" } };
-}
-__name(lookupReference, "lookupReference");
-
 // src/summary-repair.js
 var lastRepairKey = "last_summary_repair";
 async function repairCandidates(db) {
@@ -47077,6 +47007,76 @@ async function autoReviewNewSummary(env, created, fetcher = fetch) {
   if (result.meta?.changes) console.log("New bookmark summary quality updated", created.id, replacement ? "replaced" : "cleared");
 }
 __name(autoReviewNewSummary, "autoReviewNewSummary");
+
+// src/references.js
+async function findHnDiscussion(urls, transport = fetch) {
+  const sources = [...new Set(urls.filter(Boolean).map((value) => normalUrl(value)))];
+  let best = null;
+  for (const source of sources) {
+    const u = new URL(source);
+    if (u.hostname === "news.ycombinator.com" && u.pathname === "/item" && /^[0-9]+$/.test(u.searchParams.get("id") || "")) {
+      const id = u.searchParams.get("id");
+      const response2 = await transport("https://hacker-news.firebaseio.com/v0/item/" + id + ".json");
+      const item = response2.ok ? await response2.json() : null;
+      if (item?.id === Number(id) && item.type === "story")
+        return {
+          url: "https://news.ycombinator.com/item?id=" + id,
+          title: String(item.title || "Hacker News \u7559\u8A00").slice(0, 500),
+          kind: "hacker-news"
+        };
+      continue;
+    }
+    const query = new URL("https://hn.algolia.com/api/v1/search");
+    query.searchParams.set("query", u.hostname + u.pathname);
+    query.searchParams.set("tags", "story");
+    query.searchParams.set("hitsPerPage", "100");
+    const response = await transport(query.href);
+    if (!response.ok) continue;
+    const hits = (await response.json()).hits || [];
+    for (const hit of hits) {
+      if (!hit.url || !sameArticle(source, hit.url) || !/^[0-9]+$/.test(String(hit.objectID || ""))) continue;
+      const comments = Number(hit.num_comments) || 0, points = Number(hit.points) || 0;
+      if (!best || comments > best.comments || comments === best.comments && points > best.points)
+        best = { id: String(hit.objectID), title: hit.title, comments, points };
+    }
+  }
+  return best ? {
+    url: "https://news.ycombinator.com/item?id=" + best.id,
+    title: trustedTitle(String(best.title || "")) ? best.title : "Hacker News \u7559\u8A00",
+    kind: "hacker-news"
+  } : null;
+}
+__name(findHnDiscussion, "findHnDiscussion");
+async function lookupReference(raw, transport = fetch) {
+  if (!raw || typeof raw !== "object") throw Error("\u53C3\u8003\u7DB2\u5740\u683C\u5F0F\u7121\u6548");
+  const url = normalUrl(String(raw.url || "").trim());
+  if (url.length > 4096) throw Error("\u53C3\u8003\u7DB2\u5740\u904E\u9577");
+  if (raw.type === "hn") {
+    const candidates = [url];
+    if (raw.redirect_url) {
+      try {
+        candidates.push(normalUrl(raw.redirect_url));
+      } catch {
+      }
+    }
+    const found = await findHnDiscussion(candidates, transport);
+    return { found: !!found, reference: found };
+  }
+  if (raw.type !== "title") throw Error("\u53C3\u8003\u7DB2\u5740\u67E5\u8A62\u985E\u578B\u7121\u6548");
+  const u = new URL(url);
+  if (u.hostname === "news.ycombinator.com" && u.pathname === "/item") {
+    const hn = await findHnDiscussion([url], transport);
+    if (hn) return { found: true, reference: hn };
+  }
+  let info = null;
+  try {
+    info = await inspect(url, transport);
+  } catch {
+  }
+  const title = info?.title || u.hostname;
+  return { found: !!info, reference: { url, title, kind: "link" } };
+}
+__name(lookupReference, "lookupReference");
 
 // src/auto-image.js
 var clean2 = /* @__PURE__ */ __name((value) => String(value || "").replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).trim(), "clean");
@@ -48078,6 +48078,52 @@ async function createCategorized(env, raw, ctx) {
   return saved;
 }
 __name(createCategorized, "createCategorized");
+async function pageIngest(env, raw, ctx) {
+  const mode = raw.mode, url = String(raw.url || "");
+  if (!safeArticleUrl(url) && !safeArticleUrl(url.replace(/^http:/, "https:"))) throw Error("\u6587\u7AE0\u7DB2\u5740\u7121\u6548");
+  const existing = await byUrl(env.DB, url);
+  if (mode === "lookup") return { item: existing || null };
+  if (mode === "status") {
+    if (!existing) throw Error("\u66F8\u7C64 ID \u4E0D\u5B58\u5728");
+    const status = raw.status;
+    if (![0, 1, 3, 4].includes(status)) throw Error("\u72C0\u614B\u7121\u6548");
+    if (existing.status >= 3 && status < existing.status || existing.status === 2 && status < 3)
+      return { item: existing };
+    const item = await patch(env.DB, existing.id, { status }, () => env.NOTE_REFERENCES?.hasReference(existing.id), env.AI);
+    if (item.status >= 3) await invalidateAfterWrite(env, ctx);
+    return { item };
+  }
+  if (mode !== "capture") throw Error("\u66F8\u7C64\u64CD\u4F5C\u683C\u5F0F\u7121\u6548");
+  if (existing) return { item: existing, alreadyExists: true };
+  const content = typeof raw.content === "string" ? raw.content.trim() : "";
+  if (raw.complete !== true || content.length < 120 || content.length > 15e4 || needsSummaryRepair(content.slice(0, 300)))
+    throw Error("\u672A\u53D6\u5F97\u53EF\u4FE1\u7684\u5B8C\u6574\u6587\u7AE0\u6B63\u6587\uFF0C\u8ACB\u5B8C\u6210\u9A57\u8B49\u5F8C\u91CD\u8A66");
+  const original = String(raw.title_original || raw.title || "").trim().slice(0, 500);
+  if (!original) throw Error("\u7F3A\u5C11\u6587\u7AE0\u6A19\u984C");
+  const candidate = { url, title: original, title_original: original, source: "browser-page" };
+  const translate = /* @__PURE__ */ __name(async () => {
+    if (/[\u3400-\u9fff]/.test(original)) return original;
+    const response = await env.AI.run(CLASSIFIER_MODEL, {
+      messages: [{ role: "system", content: "\u5C07\u6587\u7AE0\u6A19\u984C\u7FFB\u8B6F\u70BA\u53F0\u7063\u7E41\u9AD4\u4E2D\u6587\u3002\u4FDD\u7559\u5C08\u6709\u540D\u8A5E\uFF0C\u53EA\u8F38\u51FA\u8B6F\u6587\uFF0C\u4E0D\u52A0\u5F15\u865F\u6216\u89E3\u8AAA\u3002" }, { role: "user", content: original }],
+      temperature: 0,
+      max_tokens: 220,
+      chat_template_kwargs: { enable_thinking: false }
+    });
+    const value = String(response?.choices?.[0]?.message?.content ?? response?.response ?? "").trim();
+    if (!value || value.length > 500 || !/[\u3400-\u9fff]/.test(value)) throw Error("\u4E2D\u6587\u6A19\u984C\u7522\u751F\u5931\u6557\uFF0C\u8ACB\u91CD\u8A66");
+    return value;
+  }, "translate");
+  if (!env.AI) throw Error("Workers AI \u5C1A\u672A\u8A2D\u5B9A");
+  const [summary, title_zh] = await Promise.all([summarizeSubmittedArticle(env, candidate, content, 85e3), translate()]);
+  const tags = await suggestBookmarkTags(env, { ...candidate, title_zh, summary });
+  const saved = await create(env.DB, { ...candidate, title: title_zh, title_zh, summary, tags: tags.length ? tags : ["default"] });
+  if (!saved.alreadyExists) {
+    await readingRequest(env, { mode: "store", url: saved.item.url, content, complete: true }, ctx);
+    if (ctx?.waitUntil) ctx.waitUntil(autoCompleteImage(env, saved.item).catch((e) => console.warn("Browser bookmark image:", String(e))));
+  }
+  return saved;
+}
+__name(pageIngest, "pageIngest");
 async function api(req, env, url, ctx) {
   const p = url.pathname;
   const privateApi = p === "/bookmarks/api/admin" || p.startsWith("/bookmarks/api/admin/");
@@ -48225,6 +48271,14 @@ async function api(req, env, url, ctx) {
         if (deleted) await invalidateAfterWrite(env, ctx);
         return json2({ deleted });
       }
+    }
+    if (p === "/bookmarks/api/ingest/page" && req.method === "POST") {
+      if (!await validIngestToken(req, env)) return json2({ error: "Token \u7121\u6548" }, 401);
+      if (!req.headers.get("Content-Type")?.startsWith("application/json")) throw Error("\u9700\u8981 JSON \u683C\u5F0F");
+      if (Number(req.headers.get("Content-Length") || 0) > 1e6) throw Error("\u8CC7\u6599\u904E\u5927");
+      const text3 = await req.text();
+      if (text3.length > 1e6) throw Error("\u8CC7\u6599\u904E\u5927");
+      return json2(await pageIngest(env, JSON.parse(text3), ctx));
     }
     if (p === "/bookmarks/api/ingest/reading" && req.method === "POST") {
       if (!await validIngestToken(req, env)) return json2({ error: "Token \u7121\u6548" }, 401);
