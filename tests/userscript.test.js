@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../tampermonkey/BlogBookmarks.user.js', imp
 test('userscript installs from blog-bookmarks and parses', () => {
   assert.doesNotThrow(() => new Function(source));
   assert.match(source, /\/\/ @name\s+Blog Bookmarks\n/);
-  assert.match(source, /\/\/ @version\s+0\.5\.38\n/);
+  assert.match(source, /\/\/ @version\s+0\.5\.39\n/);
   assert.match(source, /raw\.githubusercontent\.com\/ChrisTorng\/blog-bookmarks\/main\/tampermonkey\/BlogBookmarks\.user\.js/);
   assert.match(source, /\/\/ @match\s+https:\/\/hackernews\.betacat\.io\/\*/);
   assert.doesNotMatch(source, /cloudmark-christorng|cloudmark\.site/);
@@ -269,3 +269,13 @@ test('reading controls freeze document coordinates and scale during pinch zoom',
  vv.scale=0.5;vv.offsetLeft=0;api.place();assert.equal(styles.position,'fixed');assert.equal(styles.top,'16px');assert.equal(styles.display,'block');
  api.hide();vv.scale=2;api.place();vv.scale=0.5;api.place();assert.equal(styles.display,'none');
 });
+
+ test('arbitrary pages share the reading panel but only capture after explicit click',()=>{
+ assert.match(source,/if\(!tracked\)\{make\(\)/);
+ assert.match(source,/加入書籤 · 產生摘要與分類/);
+ assert.match(source,/pageOperation\('capture'\)/);
+ assert.match(source,/pageOperation\('status',3\)/);
+ assert.match(source,/pageOperation\('status',4\)/);
+ assert.match(source,/notes\/editor\/\?bookmark=/);
+ assert.match(source,/complete:true,title_original:original/);
+ });

@@ -1,7 +1,8 @@
 import {isAdmin,safeOrigin,sameToken} from './auth.js';
-import {suggestBookmarkTags,mergeBookmarkTags} from './classify.js';
+import {suggestBookmarkTags,mergeBookmarkTags,CLASSIFIER_MODEL} from './classify.js';
 import {bulkStatus,updateTags} from './ingest.js';
 import {review,invalidSummary} from './metadata.js';
+import {safeArticleUrl} from './auto-summary.js';
 import {lookupReference} from './references.js';
 import {needsSummaryRepair,repairCandidates,readSubmittedContent,commitArticleSummary,summarizeSubmittedArticle} from './summary-repair.js';
 import {autoReviewNewSummary} from './auto-summary.js';
@@ -61,6 +62,52 @@ async function createCategorized(env,raw,ctx) {
     ctx.waitUntil(autoReviewNewSummary(env,saved.item).catch(e=>console.warn('New bookmark summary review failed',String(e))));
   }
   return saved;
+}
+// Explicit browser capture only. A lookup does not create records or call AI.
+async function pageIngest(env,raw,ctx) {
+ const mode=raw.mode, url=String(raw.url||'');
+ if(!safeArticleUrl(url)&&!safeArticleUrl(url.replace(/^http:/,'https:')))throw Error('文章網址無效');
+ const existing=await byUrl(env.DB,url);
+ if(mode==='lookup')return {item:existing||null};
+ if(mode==='status'){
+  if(!existing)throw Error('書籤 ID 不存在');
+  const status=raw.status;
+  if(![0,1,3,4].includes(status))throw Error('狀態無效');
+  // The quick panel cannot unpublish, demote a recommendation, or undo an explicit private decision.
+  if(existing.status>=3&&status<existing.status || existing.status===2&&status<3)
+   return {item:existing};
+  const item=await patch(env.DB,existing.id,{status},()=>env.NOTE_REFERENCES?.hasReference(existing.id),env.AI);
+  if(item.status>=3)await invalidateAfterWrite(env,ctx);
+  return {item};
+ }
+ if(mode!=='capture')throw Error('書籤操作格式無效');
+ if(existing)return {item:existing,alreadyExists:true};
+ const content=typeof raw.content==='string'?raw.content.trim():'';
+ if(raw.complete!==true||content.length<120||content.length>150000||needsSummaryRepair(content.slice(0,300)))
+  throw Error('未取得可信的完整文章正文，請完成驗證後重試');
+ const original=String(raw.title_original||raw.title||'').trim().slice(0,500);
+ if(!original)throw Error('缺少文章標題');
+ const candidate={url,title:original,title_original:original,source:'browser-page'};
+ const translate=async()=>{
+  if(/[\u3400-\u9fff]/.test(original))return original;
+  const response=await env.AI.run(CLASSIFIER_MODEL,{
+   messages:[{role:'system',content:'將文章標題翻譯為台灣繁體中文。保留專有名詞，只輸出譯文，不加引號或解說。'},{role:'user',content:original}],
+   temperature:0,max_tokens:220,chat_template_kwargs:{enable_thinking:false}
+  });
+  const value=String(response?.choices?.[0]?.message?.content??response?.response??'').trim();
+  if(!value||value.length>500||!/[\u3400-\u9fff]/.test(value))throw Error('中文標題產生失敗，請重試');
+  return value;
+ };
+ if(!env.AI)throw Error('Workers AI 尚未設定');
+ const [summary,title_zh]=await Promise.all([summarizeSubmittedArticle(env,candidate,content,85000),translate()]);
+ const tags=await suggestBookmarkTags(env,{...candidate,title_zh,summary});
+ // Do not run the BetaCats background summary review a second time.
+ const saved=await create(env.DB,{...candidate,title:title_zh,title_zh,summary,tags:tags.length?tags:['default']});
+ if(!saved.alreadyExists){
+  await readingRequest(env,{mode:'store',url:saved.item.url,content,complete:true},ctx);
+  if(ctx?.waitUntil)ctx.waitUntil(autoCompleteImage(env,saved.item).catch(e=>console.warn('Browser bookmark image:',String(e))));
+ }
+ return saved;
 }
 export async function api(req,env,url,ctx){
  const p=url.pathname;
@@ -197,6 +244,13 @@ export async function api(req,env,url,ctx){
     if(deleted)await invalidateAfterWrite(env,ctx);
     return json({deleted});
    }
+  }
+  if(p==='/bookmarks/api/ingest/page'&&req.method==='POST'){
+   if(!await validIngestToken(req,env))return json({error:'Token 無效'},401);
+   if(!req.headers.get('Content-Type')?.startsWith('application/json'))throw Error('需要 JSON 格式');
+   if(Number(req.headers.get('Content-Length')||0)>1000000)throw Error('資料過大');
+   const text=await req.text();if(text.length>1000000)throw Error('資料過大');
+   return json(await pageIngest(env,JSON.parse(text),ctx));
   }
   if(p==='/bookmarks/api/ingest/reading'&&req.method==='POST'){
     if(!await validIngestToken(req,env))return json({error:'Token 無效'},401);
