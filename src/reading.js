@@ -3,6 +3,7 @@ import {safeArticleUrl} from './auto-summary.js';
 import {extractArticle,countText} from './triage.js';
 import {needsSummaryRepair} from './metadata.js';
 import {CLASSIFIER_MODEL} from './classify.js';
+import {displayedMinutes,legacyMinutes} from './reading-time.js';
 import {plainReadingBody,readingInput,linkReadingSections,readingDisplay} from './reading-format.js';
 
 export const READING_VERSION='reading-insights-v1';
@@ -45,16 +46,16 @@ export async function knownReadingUrl(db,value){
 }
 async function readingScore(db,url){
  const row=await db.prepare('SELECT prediction FROM betacat_observations WHERE url=?').bind(url).first();
- try{const x=JSON.parse(row?.prediction||'null');return typeof x?.publish==='number'?x.publish:null;}catch{return null;}
+ try{const x=JSON.parse(row?.prediction||'null');const p=x?.raw_probabilities?.publish??x?.publish;return typeof p==='number'?p:null;}catch{return null;}
 }
 const rowFor=(db,url)=>db.prepare('SELECT * FROM article_reading WHERE url=?').bind(url).first();
 function publicReading(row,score=null){
  if(!row)return {tracked:true,minutes:null,summary:null,auto_expand:false};
  const current=row.summary_version===READING_VERSION && row.summary_hash===row.body_hash && !!row.summary;
- return {tracked:true,url:row.url,chars:row.chars,words:row.words,minutes:row.minutes,cjk:row.cjk,english:row.english,
+ return {tracked:true,url:row.url,chars:row.chars,words:row.words,minutes:displayedMinutes(row),cjk:row.cjk,english:row.english,
   source:row.source,has_body:!!row.body,summary:current?row.summary:null,reading_summary:current?readingDisplay(row):null,
   auto_expand:current && !!row.automatic,
-  auto_eligible:automaticReading(row.minutes,score),
+  auto_eligible:automaticReading(legacyMinutes(row),score),
   generating:!current&&!!row.lease_until&&row.lease_until>iso(),
   error:row.error||null};
 }
@@ -65,7 +66,7 @@ export async function readingMetadata(db,urls){
  for(let i=0;i<list.length;i+=50){
   const batch=list.slice(i,i+50);
   const rows=await db.prepare('SELECT '+metaFields+' FROM article_reading WHERE url IN ('+batch.map(()=>'?').join(',')+')').bind(...batch).all();
-  for(const r of rows.results)result.set(r.url,r);
+  for(const r of rows.results)result.set(r.url,{...r,minutes:displayedMinutes(r)});
  }
  return result;
 }
@@ -268,7 +269,7 @@ export async function readingRequest(env,raw,ctx,onProgress){
   // verification. Do not repeatedly fetch an unknown/blocked article.
   return {...publicReading(row,score),url};
  }
- if(mode==='manual'||automaticReading(row?.minutes,score))return {...await summarize(env,row,mode!=='manual',score,onProgress,ctx),url};
+ if(mode==='manual'||automaticReading(legacyMinutes(row),score))return {...await summarize(env,row,mode!=='manual',score,onProgress,ctx),url};
  return {...publicReading(row,score),url};
 }
 export async function pruneReadingBodies(db){

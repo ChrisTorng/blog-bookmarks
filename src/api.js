@@ -1,5 +1,5 @@
 import {isAdmin,safeOrigin,sameToken} from './auth.js';
-import {suggestBookmarkTags,mergeBookmarkTags,CLASSIFIER_MODEL} from './classify.js';
+import {suggestBookmarkTags,mergeBookmarkTags,CLASSIFIER_MODEL,CLASSIFIER_VERSION} from './classify.js';
 import {bulkStatus,updateTags} from './ingest.js';
 import {review,invalidSummary} from './metadata.js';
 import {safeArticleUrl} from './auto-summary.js';
@@ -42,6 +42,16 @@ async function input(req){
  const str=await req.text();if(str.length>100000)throw Error('資料過大');
  return JSON.parse(str);
 }
+// Preserve the original suggestions, independently of later edits.
+async function recordClassifierFeedback(db,item,inferred,manual,basis) {
+ if(!item?.id)return;
+ const at=new Date().toISOString();
+ const snapshot={version:CLASSIFIER_VERSION,inferred,manual,basis,initial_tags:item.tags??null,title:item.title_original||item.title,summary:item.summary||'',assessed_at:at};
+ try {
+  await db.prepare('INSERT OR IGNORE INTO bookmark_settings(key,value,updated_at) VALUES(?,?,?)')
+   .bind('classifier-history:'+CLASSIFIER_VERSION+':'+item.id,JSON.stringify(snapshot),at).run();
+ }catch(error){console.warn('Classifier feedback snapshot failed',String(error));}
+}
 async function createCategorized(env,raw,ctx) {
   // Check duplicates before spending inference or altering an existing manual decision.
   const exists=await byUrl(env.DB,raw.url);
@@ -55,6 +65,7 @@ async function createCategorized(env,raw,ctx) {
   // Preserve manual tags. The placeholder allows the user to revisit AI failures.
   const tags=mergeBookmarkTags(raw.tags,inferred);
   const saved=await create(env.DB,{...raw,tags:tags.length?tags:['default']});
+  if(!saved.alreadyExists)await recordClassifierFeedback(env.DB,saved.item,inferred,Array.isArray(raw.tags)?raw.tags:[],'summary');
   if(!saved.alreadyExists&&!saved.item.image_url&&ctx?.waitUntil){
     ctx.waitUntil(autoCompleteImage(env,saved.item).catch(e=>console.warn('New bookmark image enrichment failed',String(e))));
   }
@@ -104,6 +115,7 @@ async function pageIngest(env,raw,ctx) {
  // Do not run the BetaCats background summary review a second time.
  const saved=await create(env.DB,{...candidate,title:title_zh,title_zh,summary,tags:tags.length?tags:['default']});
  if(!saved.alreadyExists){
+  await recordClassifierFeedback(env.DB,saved.item,tags,[],'summary-from-fulltext');
   await readingRequest(env,{mode:'store',url:saved.item.url,content,complete:true},ctx);
   if(ctx?.waitUntil)ctx.waitUntil(autoCompleteImage(env,saved.item).catch(e=>console.warn('Browser bookmark image:',String(e))));
  }
