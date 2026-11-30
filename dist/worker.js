@@ -31349,6 +31349,23 @@ MarkdownIt.prototype.renderInline = function(src, env) {
 };
 var lib_default = MarkdownIt;
 
+// src/reading-time.js
+function estimateMinutes(cjk, english, chars = 1) {
+  if (!chars) return 0;
+  return Math.max(1, Math.round(Number(cjk || 0) / 400 + Number(english || 0) / 238));
+}
+__name(estimateMinutes, "estimateMinutes");
+function displayedMinutes(row) {
+  if (row?.minutes == null) return null;
+  return row.cjk == null || row.english == null ? row.minutes : estimateMinutes(row.cjk, row.english, row.chars ?? 1);
+}
+__name(displayedMinutes, "displayedMinutes");
+function legacyMinutes(row) {
+  if (row?.minutes == null) return null;
+  return row.cjk == null || row.english == null ? row.minutes : Math.max(1, Math.round((row.cjk / 280 + row.english / 180) * 1.1));
+}
+__name(legacyMinutes, "legacyMinutes");
+
 // src/reading-format.js
 var md = new lib_default({ html: false });
 var marker = /^(#{2,6})[ \t]+(?:\[id:([^\]\r\n]+)\][ \t]+)?(.+?)\s*$/gm;
@@ -31403,12 +31420,12 @@ function textMetrics(text3) {
   const chars = [...s].filter((c) => !/\s/u.test(c)).length;
   const cjk = (s.match(/[\u3400-\u9fff\u3040-\u30ff]/g) || []).length;
   const english = (s.match(/[a-zA-Z0-9]+(?:['-][a-zA-Z0-9]+)*/g) || []).length;
-  return { chars, cjk, english, words: cjk + english, minutes: chars ? Math.max(1, Math.round((cjk / 280 + english / 180) * 1.1)) : 0 };
+  return { chars, cjk, english, words: cjk + english, minutes: estimateMinutes(cjk, english, chars) };
 }
 __name(textMetrics, "textMetrics");
 function readingDisplay(row) {
   if (!row?.summary || !row.body_hash || row.summary_hash !== row.body_hash) return null;
-  const original = { chars: row.chars, words: row.words, cjk: row.cjk, english: row.english, minutes: row.minutes };
+  const original = { chars: row.chars, words: row.words, cjk: row.cjk, english: row.english, minutes: displayedMinutes(row) };
   const summary = textMetrics(markdownText(row.summary));
   const reduction_percent = original.chars > 0 ? Math.round((1 - summary.chars / original.chars) * 100) : null;
   const stats_lines = [
@@ -31772,29 +31789,32 @@ __name(adjacentBookmarks, "adjacentBookmarks");
 
 // src/classify.js
 var CATEGORY_GUIDANCE = Object.freeze({
-  ai: "\u4EBA\u5DE5\u667A\u6167\u3001LLM\u3001\u6A5F\u5668\u5B78\u7FD2\u8207\u6838\u5FC3 AI \u61C9\u7528\uFF1B\u975E\u4EFB\u4F55\u63D0\u5230 AI \u7684\u65B0\u805E",
+  ai: "\u4EBA\u5DE5\u667A\u6167\u3001LLM\u3001\u6A5F\u5668\u5B78\u7FD2\u3001AI \u61C9\u7528\u8207 AI \u7522\u696D\u7684\u91CD\u8981\u8B8A\u5316\uFF1BAI \u7B97\u529B\u6676\u7247\u3001\u6A21\u578B\u90E8\u7F72\u53CA AI \u6838\u5FC3\u4F01\u696D\u7684\u91CD\u5927\u7D93\u71DF\u8B8A\u5316\u4EA6\u53EF\u9078\uFF0C\u975E\u4EFB\u4F55\u9806\u5E36\u63D0\u5230 AI \u7684\u65B0\u805E",
   security: "\u8CC7\u8A0A\u5B89\u5168\u3001\u6F0F\u6D1E\u3001\u60E1\u610F\u8EDF\u9AD4\u3001\u5B89\u5168\u4E8B\u4EF6\u3001\u9632\u8B77\u8207\u8A8D\u8B49\u5F31\u9EDE\uFF1B\u7D14\u6280\u8853\u6539\u9020\u6216\u7834\u89E3\u5BE6\u4F5C\u4E0D\u4E00\u5B9A\u5C6C\u65BC\u5B89\u5168\u8B70\u984C",
-  hacking: "\u52D5\u624B\u5BE6\u9A57\u7684\u7834\u89E3\u3001\u9006\u5411\u5DE5\u7A0B\u3001\u786C\u9AD4\uFF0F\u8EDF\u9AD4\u6539\u88DD\u53CA\u6280\u8853\u63A2\u7D22\uFF1B\u8CC7\u8A0A\u5B89\u5168\u4E8B\u4EF6\u5982\u679C\u6C92\u6709\u5BE6\u4F5C\u62C6\u89E3\uFF0C\u512A\u5148 Security",
+  hacking: "\u52D5\u624B\u7834\u89E3\u3001\u9006\u5411\u5DE5\u7A0B\u3001\u786C\u9AD4\uFF0F\u8EDF\u9AD4\u6539\u88DD\u3001\u89E3\u9664\u7522\u54C1\u6216\u8A02\u95B1\u9650\u5236\u53CA\u975E\u9810\u671F\u7528\u9014\uFF1B\u82E5\u91CD\u9EDE\u662F\u7A81\u7834\u88DD\u7F6E\u9650\u5236\u800C\u975E\u9632\u8B77\u3001\u653B\u64CA\u4E8B\u4EF6\uFF0C\u4E0D\u4EE5 Security \u53D6\u4EE3",
   tech: "\u4E00\u822C\u79D1\u6280\u53CA\u79D1\u6280\u7522\u54C1\uFF1B\u5DF2\u7531\u8F03\u7CBE\u78BA\u7684\u6280\u8853\u5206\u985E\u6DB5\u84CB\u6642\u4E0D\u5FC5\u91CD\u8907",
   programming: "\u7A0B\u5F0F\u8A9E\u8A00\u3001\u6846\u67B6\u3001\u8EDF\u9AD4\u5DE5\u7A0B\u3001\u7A0B\u5F0F\u958B\u767C\u5BE6\u4F5C\u53CA\u5DE5\u5177",
   hardware: "\u6676\u7247\u3001\u96FB\u5B50\u96F6\u7D44\u4EF6\u3001\u96FB\u8166\u786C\u9AD4\u8207\u5BE6\u9AD4\u88DD\u7F6E",
   science: "\u79D1\u5B78\u7814\u7A76\u3001\u767C\u73FE\u3001\u5BE6\u9A57\u53CA\u79D1\u5B78\u65B9\u6CD5",
-  past: "\u6B77\u53F2\u3001\u8003\u53E4\u3001\u6B77\u53F2\u6587\u737B\u8207\u904E\u53BB\u4E8B\u4EF6",
+  past: "\u6B77\u53F2\u3001\u8003\u53E4\u3001\u6B77\u53F2\u6587\u737B\u3001\u904E\u53BB\u4E8B\u4EF6\u53CA\u751F\u547D\u3001\u6587\u660E\u6216\u6280\u8853\u8D77\u6E90\u7684\u6B77\u53F2\u63A2\u7D22\uFF1B\u55AE\u7D14\u5E74\u4EE3\u4E45\u9060\u4E26\u4E0D\u8DB3\u5920",
   world: "\u653F\u6CBB\u3001\u516C\u5171\u653F\u7B56\u3001\u570B\u969B\u53CA\u793E\u6703\u8B70\u984C\uFF1B\u4E0D\u662F\u6240\u6709\u4F01\u696D\u6216\u79D1\u6280\u65B0\u805E",
   future: "\u9577\u671F\u672A\u4F86\u8DA8\u52E2\u3001\u672A\u4F86\u9810\u6E2C\u3001\u9858\u666F\uFF1B\u4E0D\u53EF\u53EA\u56E0\u51FA\u73FE\u300C\u672A\u4F86\u300D\u800C\u9078",
   art: "\u85DD\u8853\u4F5C\u54C1\u3001\u85DD\u8853\u5275\u4F5C\u8207\u7F8E\u5B78",
   law: "\u6CD5\u5F8B\u3001\u8A34\u8A1F\u3001\u53F8\u6CD5\u3001\u6CD5\u5F8B\u898F\u7BC4\u53CA\u5236\u5EA6",
   math: "\u6578\u5B78\u3001\u7D71\u8A08\u3001\u5B9A\u7406\u8207\u5F62\u5F0F\u6578\u5B78",
-  nature: "\u52D5\u690D\u7269\u3001\u751F\u614B\u8207\u81EA\u7136\u74B0\u5883",
+  nature: "\u52D5\u690D\u7269\u3001\u751F\u614B\u3001\u81EA\u7136\u74B0\u5883\u3001\u81EA\u7136\u7269\u8CEA\u8207\u73FE\u8C61\uFF1B\u81EA\u7136\u73FE\u8C61\u7684\u79D1\u5B78\u6A21\u64EC\u6216\u518D\u73FE\u82E5\u662F\u4E3B\u984C\u4E5F\u53EF\u9078",
   design: "\u8996\u89BA\u8A2D\u8A08\u3001\u5B57\u578B\u3001\u6392\u7248\u3001\u4E92\u52D5\u8A2D\u8A08\u8207\u4F7F\u7528\u8005\u4ECB\u9762\u8A2D\u8A08\uFF1B\u4E00\u822C\u4F7F\u7528\u7DB2\u9801\u5DE5\u5177\u6216 3D \u6A21\u578B\u4E0D\u4E00\u5B9A\u662F Design",
   thinking: "\u4EE5\u54F2\u5B78\u3001\u8A8D\u77E5\u3001\u63A8\u7406\u3001\u601D\u60F3\u5BE6\u9A57\u8207\u601D\u8003\u65B9\u6CD5\u70BA\u4E3B\u984C\uFF1B\u4E00\u822C\u65B0\u805E\u8A55\u8AD6\u6216\u6280\u8853\u5BE6\u4F5C\u4E0D\u56E0\u4F5C\u8005\u6709\u89C0\u9EDE\u5C31\u6B78\u5165 Thinking",
   believing: "\u4FE1\u4EF0\u3001\u5B97\u6559\u8207\u8D85\u81EA\u7136\u4FE1\u5FF5",
   gaming: "\u96FB\u73A9\u904A\u6232\u8207\u904A\u6232\u7522\u696D\uFF1BAI \u53EA\u7528\u904A\u6232\u505A\u6E2C\u8A66\u4E0D\u4E00\u5B9A\u5C6C\u65BC\u904A\u6232",
   management: "\u7D44\u7E54\u7BA1\u7406\u3001\u9818\u5C0E\u529B\u3001\u7BA1\u7406\u5236\u5EA6\u3001\u8077\u5834\u7B56\u7565\u8207\u4F01\u696D\u5167\u90E8\u6D41\u7A0B\uFF1B\u55AE\u7D14\u4F01\u696D\u65B0\u805E\u3001\u4EBA\u4E8B\u6216\u52DF\u8CC7\u6D88\u606F\u4E0D\u56E0\u6B64\u5C6C\u65BC Management",
-  music: "\u97F3\u6A02\u3001\u6A02\u5668\u3001\u4F5C\u66F2\u8207\u6F14\u594F\uFF1B\u7D14\u97F3\u8A0A\u7DE8\u78BC\u5DE5\u7A0B\u4E0D\u7B97",
-  space: "\u592A\u7A7A\u3001\u822A\u592A\u3001\u885B\u661F\u3001\u5929\u6587\u8207\u5B87\u5B99\u7814\u7A76"
+  music: "\u97F3\u6A02\u3001\u6A02\u5668\u3001\u4F5C\u66F2\u3001\u6F14\u594F\u53CA\u97F3\u6A02\u5DE5\u5177\u7684\u958B\u767C\u8207\u7522\u696D\u8B70\u984C\uFF1B\u7D14\u97F3\u8A0A\u7DE8\u78BC\u5DE5\u7A0B\u4E0D\u7B97",
+  space: "\u592A\u7A7A\u3001\u822A\u592A\u3001\u885B\u661F\u3001\u5929\u6587\u8207\u5B87\u5B99\u7814\u7A76",
+  business: "\u4F01\u696D\u5546\u696D\u6A21\u5F0F\u3001\u7AF6\u722D\u3001\u7522\u696D\u3001\u7D93\u71DF\u8207\u5E02\u5834\uFF1B\u8207\u7D44\u7E54\u5167\u90E8\u7BA1\u7406\u53CA\u9818\u5C0E\u5340\u5206",
+  environment: "\u74B0\u5883\u4FDD\u8B77\u3001\u6C61\u67D3\u3001\u6C23\u5019\u8207\u4EBA\u985E\u5C0D\u74B0\u5883\u7684\u5F71\u97FF\uFF1B\u4E00\u822C\u52D5\u690D\u7269\u751F\u614B\u512A\u5148 Nature"
 });
 var CLASSIFIER_MODEL = "@cf/google/gemma-4-26b-a4b-it";
+var CLASSIFIER_VERSION = "bookmarks-2026-11-30-v3";
 function parseSuggestedTags(output, categories) {
   const response = output?.choices?.[0]?.message?.content ?? output?.response ?? "";
   const raw = typeof response === "string" ? JSON.parse(response) : response;
@@ -31841,7 +31861,7 @@ async function suggestBookmarkTags(env, raw) {
     messages: [
       {
         role: "system",
-        content: "\u4F60\u6B63\u5728\u70BA\u500B\u4EBA\u66F8\u7C64\u6C7A\u5B9A\u4E3B\u984C\u6A19\u7C64\u3002\u53EA\u9078\u53D6\u771F\u6B63\u7684\u4E3B\u984C\uFF0C\u9078 1 \u5230 3 \u500B\u6700\u9069\u5408\u7684\u65E2\u6709 id\uFF0C\u4E0D\u9700\u8981\u586B\u6EFF\u4E09\u500B\u3002\u4E0D\u5F97\u56E0\u70BA\u6587\u7AE0\u9806\u5E36\u63D0\u53CA\u4E00\u9805\u6280\u8853\u5C31\u9078\u53D6\u8A72\u6A19\u7C64\u3002\u4E0D\u53EF\u65B0\u9020\u6A19\u7C64\u3001\u4E0D\u53EF\u4F7F\u7528 default\u3002\u6A19\u7C64\u53CA\u610F\u7FA9\uFF1A" + JSON.stringify(available) + '\u3002\u53EA\u8F38\u51FA\u5408\u6CD5 JSON\uFF1A{"tags":["id1","id2"]}\u3002\u4E0D\u8981\u89E3\u91CB\u3002'
+        content: "\u4F60\u6B63\u5728\u70BA\u500B\u4EBA\u66F8\u7C64\u6C7A\u5B9A\u4E3B\u984C\u6A19\u7C64\u3002\u53EA\u9078\u53D6\u771F\u6B63\u7684\u4E3B\u984C\uFF0C\u9078 1 \u5230 3 \u500B\u6700\u9069\u5408\u7684\u65E2\u6709 id\uFF0C\u4E0D\u9700\u8981\u586B\u6EFF\u4E09\u500B\u3002\u4E0D\u5F97\u56E0\u70BA\u6587\u7AE0\u9806\u5E36\u63D0\u53CA\u4E00\u9805\u6280\u8853\u5C31\u9078\u53D6\u8A72\u6A19\u7C64\u3002\u53EF\u5F9E\u591A\u500B\u7368\u7ACB\u4E3B\u984C\u4EA4\u53C9\u5206\u985E\uFF0C\u4E0D\u5FC5\u7528\u901A\u7528\u79D1\u6280\u6216\u7BA1\u7406\u53D6\u4EE3\u66F4\u8CBC\u5207\u7684\u4E3B\u984C\u3002\u82E5 AI \u7522\u696D\u6216\u97F3\u6A02\u5DE5\u5177\u7B49\u672C\u8EAB\u53D7\u4E8B\u4EF6\u5BE6\u8CEA\u5F71\u97FF\uFF0C\u53EF\u8207\u5176\u4ED6\u4E3B\u984C\u4E26\u5217\u3002\u4E0D\u53EF\u65B0\u9020\u6A19\u7C64\u3001\u4E0D\u53EF\u4F7F\u7528 default\u3002\u6A19\u7C64\u53CA\u610F\u7FA9\uFF1A" + JSON.stringify(available) + '\u3002\u53EA\u8F38\u51FA\u5408\u6CD5 JSON\uFF1A{"tags":["id1","id2"]}\u3002\u4E0D\u8981\u89E3\u91CB\u3002'
       },
       { role: "user", content: JSON.stringify(information) }
     ],
@@ -47221,7 +47241,7 @@ async function backfillMissingImages(env, limit = 8) {
 __name(backfillMissingImages, "backfillMissingImages");
 
 // src/triage.js
-var TRIAGE_VERSION = "triage-2026-11-19-v2";
+var TRIAGE_VERSION = "triage-2026-11-30-v3";
 var key = /* @__PURE__ */ __name((id) => TRIAGE_VERSION + ":" + id, "key");
 var dimensions = ["learning", "awareness", "depth", "durability", "novelty", "fit"];
 var weights = { learning: 0.2, awareness: 0.27, depth: 0.11, durability: 0.08, novelty: 0.16, fit: 0.18 };
@@ -47322,9 +47342,9 @@ async function history(db) {
   const sql = "SELECT title_original,title,substr(summary,1,210) summary FROM bookmarks WHERE stage=? ORDER BY updated_at DESC LIMIT 18";
   const [negative, positive] = await Promise.all([
     db.prepare(sql).bind(2).all(),
-    db.prepare("SELECT title_original,title,substr(summary,1,210) summary FROM bookmarks WHERE stage IN (3,4) ORDER BY CASE WHEN title LIKE '%Qwen4%' OR title LIKE '%Gemini 4 Carbon%' OR title LIKE '%Nvidia \u63A5\u4E0B\u4F86%' OR title LIKE '%\u5357\u97D3\u5C07\u767C\u5E03%' THEN 0 ELSE 1 END, updated_at DESC LIMIT 26").all()
+    db.prepare("SELECT title_original,title,substr(summary,1,210) summary,stage FROM bookmarks WHERE stage IN (3,4) ORDER BY CASE WHEN title LIKE '%Qwen4%' OR title LIKE '%Gemini 4 Carbon%' OR title LIKE '%Nvidia \u63A5\u4E0B\u4F86%' OR title LIKE '%\u5357\u97D3\u5C07\u767C\u5E03%' THEN 0 ELSE 1 END, updated_at DESC LIMIT 26").all()
   ]);
-  const normalize3 = /* @__PURE__ */ __name((rows) => rows.results.map((x) => ({ title: x.title_original || x.title, summary: x.summary })), "normalize");
+  const normalize3 = /* @__PURE__ */ __name((rows) => rows.results.map((x) => ({ title: x.title_original || x.title, summary: x.summary, ...x.stage === 4 ? { recommended: true } : {} })), "normalize");
   return { not_public: normalize3(negative), published: normalize3(positive) };
 }
 __name(history, "history");
@@ -47380,6 +47400,7 @@ async function scoreTriage(env, ids, { fullText = null } = {}) {
     "\u6B64\u4F7F\u7528\u8005\u5DF2\u7D93\u5148\u5728 BetaCats \u770B\u6A19\u984C\u6458\u8981\uFF0C\u53EA\u6709\u611F\u8208\u8DA3\u7684\u624D\u6309\u661F\u865F\u6210\u70BA\u66F8\u7C64\uFF1BD1 \u4E0D\u516C\u958B\u662F\u7B2C\u4E8C\u95DC\u88AB\u6DD8\u6C70\uFF0C\u6578\u91CF\u5C11\u4E0D\u80FD\u4EE3\u8868\u4F7F\u7528\u8005\u53EA\u5C0D\u7A0B\u5F0F\u6280\u8853\u6709\u8208\u8DA3\u3002\u6C92\u6709\u6309\u661F\u865F\u7684\u8A18\u9304\u4EE5\u524D\u672A\u4FDD\u5B58\uFF0C\u4E0D\u53EF\u81C6\u9020\u8CA0\u6A23\u672C\u3002",
     "\u7279\u5225\u91CD\u8981\u7684\u5BE6\u969B\u53CD\u4F8B\uFF1AQwen4-Max \u820A\u8A5526\u5206\u3001Gemini 4 Carbon 29\u5206\u3001\u5357\u97D3\u9AD8\u800331\u5206\u3001\u528D\u6A4B\u8A5E\u5178 Human 33\u5206\u3001Nvidia 34\u5206\uFF0C\u4F7F\u7528\u8005\u5F8C\u4F86\u5168\u90E8\u516C\u958B\u3002\u9019\u8B49\u660E AI \u65B0\u54C1\u516C\u544A\u8207\u516C\u53F8\u6280\u8853\u52D5\u5411\u672C\u8EAB\u503C\u5F97\u77E5\u9053\uFF1B\u65B0\u805E\u3001\u8A9E\u8A00\u3001\u4EBA\u6587\u73FE\u8C61\u4EA6\u53EF\u80FD\u503C\u5F97\u516C\u958B\u3002",
     "\u5F37\u8ABF AI \u6A21\u578B\u8207\u7522\u54C1\u516C\u544A\uFF08Qwen\u3001Gemini\u3001GPT\u3001Claude \u7B49\uFF09\uFF0C\u5373\u4F7F\u6C92\u6709\u6F14\u7B97\u6CD5\u7D30\u7BC0\uFF0C\u53EA\u8981\u662F\u65B0\u7248\u672C\u3001\u80FD\u529B\u6BD4\u8F03\u6216\u91CD\u8981\u8CC7\u8A0A\uFF0C\u5C31\u61C9\u7D66\u9AD8 awareness \u548C fit\u3002\u6B77\u53F2\u3001\u8003\u53E4\u3001\u65B0\u53F2\u6599\u3001\u81EA\u7136\u79D1\u5B78\u4E5F\u662F\u9AD8\u5EA6\u8208\u8DA3\u9818\u57DF\u3002\u4E0D\u5F97\u56E0\u70BA\u6C92\u6709\u7A0B\u5F0F\u78BC\u6216\u6559\u5B78\u800C\u5224\u4F4E\u5206\u3002",
+    "\u4E0D\u8981\u5C07\u540D\u6821\u3001\u514D\u8CBB\u6559\u6750\u3001\u6280\u8853\u6DF1\u5EA6\u3001\u7D14 CSS \u6216\u8CC7\u5B89\u8077\u6DAF\u6307\u5357\u81EA\u52D5\u7576\u6210\u9AD8\u500B\u4EBA\u50F9\u503C\uFF1B\u4EA6\u4E0D\u8981\u628A\u53CD\u76F4\u89BA\u7684\u793E\u6703\u73FE\u8C61\u3001\u5546\u696D\u8ABF\u67E5\u3001\u8EDF\u9AD4\u7CFB\u7D71\u610F\u5916\u53CA\u91CD\u8981\u7522\u696D\u52D5\u5411\u8996\u70BA\u7121\u50F9\u503C\u3002\u63A8\u85A6\u5C11\u898B\uFF0C\u91CD\u8996\u80FD\u5F15\u767C\u7368\u7ACB\u601D\u8003\u3001\u503C\u5F97\u64B0\u5BEB\u96A8\u7B46\u6216\u5F62\u6210\u65B0\u89C0\u9EDE\u7684\u5167\u5BB9\uFF1B\u4E0D\u8868\u793A\u8A8D\u540C\u539F\u6587\u3002",
     "\u77ED\u6548\u6642\u4E8B\u5982\u670D\u52D9\u4E2D\u65B7\u3001\u7DCA\u6025\u6545\u969C\u8CC7\u8A0A\u82E5\u5DF2\u4E0D\u9700\u8981\u53CA\u6642\u77E5\u9053\u3001\u6C92\u6709\u6839\u56E0\u3001\u5206\u6790\u6216\u7368\u7279\u898B\u89E3\uFF0C\u624D\u964D\u4F4E\u50F9\u503C\u3002\u8CC7\u5B89\u6F0F\u6D1E\u82E5\u9644\u6709\u53EF\u5B78\u65B9\u6CD5\u53EF\u4EE5\u9AD8\u5206\u3002\u4E0D\u8981\u4E00\u6982\u8996\u70BA\u4E8B\u4EF6\u65B0\u805E\u904E\u671F\u3002",
     "\u904A\u6232\u82E5\u6709\u65B0\u89C0\u5FF5\u3001\u8A2D\u8A08\u65B9\u6CD5\u6216\u5275\u610F\u4E5F\u503C\u5F97\u4E86\u89E3\uFF1B\u53EA\u80FD\u9AD4\u9A57\u904A\u6232\u4F46\u624B\u6A5F\u7121\u6CD5\u770B\u4E14\u7121\u5176\u4ED6\u8CC7\u8A0A\uFF0C\u624D\u8003\u616E\u8F03\u4F4E\u5206\u3002\u5916\u8A9E\u4E0D\u662F\u554F\u984C\u3002",
     "\u8A55\u516D\u500B 0~100 \u5206\u9762\u5411\uFF1Alearning=\u539F\u7406/\u65B9\u6CD5/\u65B0\u77E5\u7684\u5B78\u7FD2\uFF0Cawareness=\u503C\u5F97\u53CA\u6642\u77E5\u9053\u7684\u65B0\u6A21\u578B/\u65B0\u767C\u73FE/\u8DA8\u52E2/\u8CC7\u8A0A\u50F9\u503C\uFF0Cdepth=\u5177\u9AD4\u8CC7\u8A0A\u5167\u5BB9\uFF0Cdurability=\u9577\u671F\u7559\u5B58\u50F9\u503C\uFF0Cnovelty=\u65B0\u4E8B\u5BE6\u8207\u7368\u7279\u6027\uFF08\u516C\u544A\u4E5F\u53EF\u80FD\u6709\uFF09\uFF0Cfit=\u4F7F\u7528\u8005\u500B\u4EBA\u8208\u8DA3/\u5B78\u7FD2\u5929\u5730\u9069\u5408\u5EA6\u3002",
@@ -47446,7 +47467,7 @@ function countText(text3) {
   const cjk = (text3.match(/[\u3400-\u9fff\u3040-\u30ff]/g) || []).length;
   const english = (text3.match(/[a-zA-Z0-9]+(?:['-][a-zA-Z0-9]+)*/g) || []).length;
   const words = cjk + english;
-  const minutes = Math.max(1, Math.round((cjk / 280 + english / 180) * 1.1));
+  const minutes = estimateMinutes(cjk, english, chars);
   return { chars, words, minutes };
 }
 __name(countText, "countText");
@@ -47535,7 +47556,8 @@ async function readingScore(db, url) {
   const row = await db.prepare("SELECT prediction FROM betacat_observations WHERE url=?").bind(url).first();
   try {
     const x = JSON.parse(row?.prediction || "null");
-    return typeof x?.publish === "number" ? x.publish : null;
+    const p = x?.raw_probabilities?.publish ?? x?.publish;
+    return typeof p === "number" ? p : null;
   } catch {
     return null;
   }
@@ -47550,7 +47572,7 @@ function publicReading(row, score = null) {
     url: row.url,
     chars: row.chars,
     words: row.words,
-    minutes: row.minutes,
+    minutes: displayedMinutes(row),
     cjk: row.cjk,
     english: row.english,
     source: row.source,
@@ -47558,7 +47580,7 @@ function publicReading(row, score = null) {
     summary: current2 ? row.summary : null,
     reading_summary: current2 ? readingDisplay(row) : null,
     auto_expand: current2 && !!row.automatic,
-    auto_eligible: automaticReading(row.minutes, score),
+    auto_eligible: automaticReading(legacyMinutes(row), score),
     generating: !current2 && !!row.lease_until && row.lease_until > iso(),
     error: row.error || null
   };
@@ -47571,7 +47593,7 @@ async function readingMetadata(db, urls) {
   for (let i2 = 0; i2 < list3.length; i2 += 50) {
     const batch = list3.slice(i2, i2 + 50);
     const rows = await db.prepare("SELECT " + metaFields + " FROM article_reading WHERE url IN (" + batch.map(() => "?").join(",") + ")").bind(...batch).all();
-    for (const r of rows.results) result.set(r.url, r);
+    for (const r of rows.results) result.set(r.url, { ...r, minutes: displayedMinutes(r) });
   }
   return result;
 }
@@ -47832,7 +47854,7 @@ async function readingRequest(env, raw, ctx, onProgress) {
   if (mode === "prepare" && !row?.body && !publicReading(row, score).summary) {
     return { ...publicReading(row, score), url };
   }
-  if (mode === "manual" || automaticReading(row?.minutes, score)) return { ...await summarize(env, row, mode !== "manual", score, onProgress, ctx), url };
+  if (mode === "manual" || automaticReading(legacyMinutes(row), score)) return { ...await summarize(env, row, mode !== "manual", score, onProgress, ctx), url };
   return { ...publicReading(row, score), url };
 }
 __name(readingRequest, "readingRequest");
@@ -47843,7 +47865,7 @@ async function pruneReadingBodies(db) {
 __name(pruneReadingBodies, "pruneReadingBodies");
 
 // src/preview.js
-var PREVIEW_VERSION = "betacat-personal-2026-11-19-v1";
+var PREVIEW_VERSION = "betacat-personal-2026-11-30-v2";
 var clamp2 = /* @__PURE__ */ __name((n) => Math.max(0, Math.min(100, Math.round(Number(n) || 0))), "clamp");
 var tidy = /* @__PURE__ */ __name((s, n = 500) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n), "tidy");
 function norm(raw) {
@@ -47905,6 +47927,22 @@ function previewRule(raw) {
   return { interest, publish, recommend, reason, basis: "rules", confidence: "uncalibrated", version: PREVIEW_VERSION, signature: hash(x), model: null };
 }
 __name(previewRule, "previewRule");
+function calibratePreview(raw) {
+  const i2 = clamp2(raw.interest), p = Math.min(i2, clamp2(raw.publish)), r = Math.min(p, clamp2(raw.recommend));
+  const points = [[0, 0], [30, 14], [62, 25], [87, 56], [100, 75]];
+  let interest = 0;
+  for (let k = 1; k < points.length; k++) {
+    const [a, x] = points[k - 1], [b, y] = points[k];
+    if (i2 <= b) {
+      interest = clamp2(x + (i2 - a) * (y - x) / (b - a));
+      break;
+    }
+  }
+  const publish = Math.min(interest, clamp2(interest * (0.75 * 0.867 + 0.25 * (i2 ? p / i2 : 0))));
+  const recommend = Math.min(publish, clamp2(publish * (0.02 + 0.04 * (p ? r / p : 0))));
+  return { ...raw, interest, publish, recommend, raw_probabilities: { interest: i2, publish: p, recommend: r }, calibration: "provisional-2026-11-30" };
+}
+__name(calibratePreview, "calibratePreview");
 function cached(row) {
   try {
     const p = JSON.parse(row?.prediction || "null");
@@ -47914,11 +47952,19 @@ function cached(row) {
   }
 }
 __name(cached, "cached");
-async function learnedExamples(db) {
-  const pos = await db.prepare("SELECT title_original,title,substr(summary,1,200) summary,stage FROM bookmarks WHERE stage IN(0,1,3,4) ORDER BY CASE WHEN stage=4 THEN 0 ELSE 1 END,updated_at DESC LIMIT 16").all();
+async function learnedExamples(env) {
+  const db = env.DB;
+  const pos = await db.prepare("SELECT id,title_original,title,substr(summary,1,200) summary,stage FROM bookmarks WHERE stage IN(0,1,3,4) ORDER BY CASE WHEN stage=4 THEN 0 ELSE 1 END,updated_at DESC LIMIT 16").all();
   const rejected = await db.prepare("SELECT title_original,title,substr(summary,1,200) summary FROM bookmarks WHERE stage=2 ORDER BY updated_at DESC LIMIT 10").all();
   const bypassed = await db.prepare("SELECT title_original,substr(summary,1,200) summary FROM betacat_observations o WHERE o.summary_viewed_at IS NOT NULL AND julianday(o.summary_viewed_at)<julianday('now','-1 day') AND NOT EXISTS(SELECT 1 FROM bookmarks b WHERE b.normalized_url=o.url) AND NOT EXISTS(SELECT 1 FROM betacat_bookmark_actions a WHERE a.url=o.url AND a.selected=1) ORDER BY o.summary_viewed_at DESC LIMIT 12").all();
-  return { starred: pos.results.map((x) => ({ title: x.title_original || x.title, summary: x.summary, published: x.stage >= 3 })), not_public_after_read: rejected.results.map((x) => ({ title: x.title_original || x.title, summary: x.summary })), read_preview_but_not_starred: bypassed.results };
+  let notes = {};
+  try {
+    const ids = pos.results.filter((x) => x.stage === 4).map((x) => x.id);
+    if (ids.length && env.NOTE_REFERENCES?.publishedHtml) notes = await env.NOTE_REFERENCES.publishedHtml(ids) || {};
+  } catch (error2) {
+    console.warn("Published note preference lookup failed", String(error2));
+  }
+  return { starred: pos.results.map((x) => ({ title: x.title_original || x.title, summary: x.summary, published: x.stage >= 3, recommended: x.stage === 4, wrote_note: !!notes[x.id] })), not_public_after_read: rejected.results.map((x) => ({ title: x.title_original || x.title, summary: x.summary })), read_preview_but_not_starred: bypassed.results };
 }
 __name(learnedExamples, "learnedExamples");
 var probability = /* @__PURE__ */ __name((x) => {
@@ -47928,7 +47974,7 @@ var probability = /* @__PURE__ */ __name((x) => {
 async function clef(aiBinding, item, examples) {
   const answer = await aiBinding.run("@cf/cloudflare/clef-flash", {
     model: "clef-flash",
-    state: { preference: "User enjoys AI model releases, performance and product announcements, also archaeology and history, science and creative technology. Short-lived incident notices without additional explanation have less value. Languages are not a barrier. This is a preview only.", article: item },
+    state: { preference: "User values timely AI and industry developments, surprising cross-domain observations, science, history, and creative technology. Generic tutorials are not inherently valuable. Recommendation is rare: favor distinctive insights, unexpected consequences, or content that motivates independent reflection; do not equate interest with recommendation. This is a preview only.", article: item, examples },
     questions: {
       interest: { type: "noul", instructions: "Would this user bookmark this preview to read later?" },
       publish: { type: "noul", instructions: "After reading, would this user publish it in their learning blog? AI product announcements and archaeological discoveries can be valuable in themselves." },
@@ -47938,11 +47984,11 @@ async function clef(aiBinding, item, examples) {
   const v = ["interest", "publish", "recommend"].map((k) => probability(answer?.answers?.[k]));
   if (v.some((n) => n === null)) throw Error("Clef scores missing");
   const [interest, publish, recommend] = v;
-  return { ...previewRule(item), interest, publish: Math.min(interest, publish), recommend: Math.min(interest, publish, recommend), basis: "decision-ai", model: "clef-flash", assessed_at: (/* @__PURE__ */ new Date()).toISOString() };
+  return calibratePreview({ ...previewRule(item), interest, publish: Math.min(interest, publish), recommend: Math.min(interest, publish, recommend), basis: "decision-ai", model: "clef-flash", assessed_at: (/* @__PURE__ */ new Date()).toISOString() });
 }
 __name(clef, "clef");
 async function gemma(aiBinding, items, examples) {
-  const instruction = '\u9810\u6E2C\u9019\u540D\u4F7F\u7528\u8005\u8B80 BetaCats \u6A19\u984C\u6458\u8981\u5F8C\u6703\u6309\u661F\u865F\u7684\u50BE\u5411 interest\u3001\u8B80\u6B63\u6587\u5F8C\u6703\u516C\u958B publish\u3001\u4EE5\u53CA\u7279\u5225\u63A8\u85A6 recommend\u3002\u4E0D\u662F\u4E00\u822C\u6587\u7AE0\u54C1\u8CEA\u3002\u4F7F\u7528\u8005\u9AD8\u5EA6\u91CD\u8996 AI \u65B0\u6A21\u578B\u8207\u7522\u54C1\u516C\u544A\uFF08Qwen4-Max\u3001Gemini \u7B49\uFF09\u3001AI \u6548\u80FD\u8207\u7522\u696D\u65B0\u805E\uFF0C\u5C0D\u6B77\u53F2\u3001\u8003\u53E4\u3001\u79D1\u5B78\u8207\u5275\u610F\u4E5F\u6709\u8208\u8DA3\u3002\u7121\u5BE6\u8CEA\u5167\u5BB9\u7684\u77ED\u6548\u4E8B\u4EF6\u624D\u964D\u4F4E\u5206\u6578\u3002\u4E0D\u80FD\u4EE5\u8A9E\u8A00\u3001\u6458\u8981\u77ED\u5C31\u6263\u5206\u3002\u6BCF\u7BC7 0-100\uFF0C\u4E14 recommend<=publish<=interest\u3002\u53EA\u8F38\u51FA JSON {"items":[{"url":"...","interest":80,"publish":75,"recommend":40,"reason":"\u7E41\u9AD4\u4E2D\u6587\u7C21\u77ED\u7406\u7531"}]}\u3002';
+  const instruction = '\u9810\u6E2C\u9019\u540D\u4F7F\u7528\u8005\u8B80 BetaCats \u6A19\u984C\u6458\u8981\u5F8C\u6703\u6309\u661F\u865F\u7684\u50BE\u5411 interest\u3001\u8B80\u6B63\u6587\u5F8C\u6703\u516C\u958B publish\u3001\u4EE5\u53CA\u7279\u5225\u63A8\u85A6 recommend\u3002\u4E0D\u662F\u4E00\u822C\u6587\u7AE0\u54C1\u8CEA\u3002\u4F7F\u7528\u8005\u9AD8\u5EA6\u91CD\u8996 AI \u65B0\u6A21\u578B\u8207\u7522\u54C1\u516C\u544A\uFF08Qwen4-Max\u3001Gemini \u7B49\uFF09\u3001AI \u6548\u80FD\u8207\u7522\u696D\u65B0\u805E\uFF0C\u5C0D\u6B77\u53F2\u3001\u8003\u53E4\u3001\u79D1\u5B78\u8207\u5275\u610F\u4E5F\u6709\u8208\u8DA3\u3002\u4E00\u822C\u6559\u5B78\u6216\u540D\u6821\u8AB2\u7A0B\u4E0D\u4E00\u5B9A\u503C\u5F97\u5206\u4EAB\uFF1B\u91CD\u8996\u53CD\u76F4\u89BA\u4E8B\u4EF6\u3001\u8DE8\u9818\u57DF\u555F\u767C\u3001\u7522\u696D\u91CD\u8981\u8B8A\u5316\u53CA\u503C\u5F97\u7368\u7ACB\u8A55\u8AD6\u7684\u5167\u5BB9\u3002\u63A8\u85A6\u9060\u6BD4\u516C\u958B\u5C11\uFF0C\u4E0D\u80FD\u56E0\u70BA\u4E3B\u984C\u71B1\u9580\u3001\u6280\u8853\u6DF1\u5EA6\u9AD8\u6216\u63D0\u53CA AI \u5C31\u63A8\u85A6\u3002\u7121\u5BE6\u8CEA\u5167\u5BB9\u7684\u77ED\u6548\u4E8B\u4EF6\u624D\u964D\u4F4E\u5206\u6578\u3002\u4E0D\u80FD\u4EE5\u8A9E\u8A00\u3001\u6458\u8981\u77ED\u5C31\u6263\u5206\u3002\u6BCF\u7BC7 0-100\uFF0C\u4E14 recommend<=publish<=interest\u3002\u53EA\u8F38\u51FA JSON {"items":[{"url":"...","interest":80,"publish":75,"recommend":40,"reason":"\u7E41\u9AD4\u4E2D\u6587\u7C21\u77ED\u7406\u7531"}]}\u3002';
   const result = await aiBinding.run(CLASSIFIER_MODEL, { messages: [{ role: "system", content: instruction }, { role: "user", content: JSON.stringify({ examples, items }) }], response_format: { type: "json_object" }, chat_template_kwargs: { enable_thinking: false }, temperature: 0, max_tokens: 950 });
   const content = result?.choices?.[0]?.message?.content ?? result?.response;
   const list3 = typeof content === "string" ? JSON.parse(content) : content;
@@ -47952,7 +47998,7 @@ async function gemma(aiBinding, items, examples) {
     const x = byUrl2.get(item.url);
     if (!x || ["interest", "publish", "recommend"].some((k) => !Number.isFinite(Number(x[k])))) throw Error("AI scores incomplete");
     const interest = clamp2(x.interest), publish = Math.min(interest, clamp2(x.publish));
-    return { ...previewRule(item), interest, publish, recommend: Math.min(publish, clamp2(x.recommend)), reason: tidy(x.reason, 170), basis: "decision-ai", model: CLASSIFIER_MODEL, assessed_at: (/* @__PURE__ */ new Date()).toISOString() };
+    return calibratePreview({ ...previewRule(item), interest, publish, recommend: Math.min(publish, clamp2(x.recommend)), reason: tidy(x.reason, 170), basis: "decision-ai", model: CLASSIFIER_MODEL, assessed_at: (/* @__PURE__ */ new Date()).toISOString() });
   });
 }
 __name(gemma, "gemma");
@@ -47964,7 +48010,7 @@ async function updateScores(env, candidates) {
   if (running.has(key2)) return;
   running.add(key2);
   try {
-    const examples = await learnedExamples(env.DB);
+    const examples = await learnedExamples(env);
     let scores;
     try {
       scores = await Promise.all(group.map((x) => clef(env.AI, x, examples)));
@@ -47973,7 +48019,10 @@ async function updateScores(env, candidates) {
       scores = await gemma(env.AI, group, examples);
     }
     const at = (/* @__PURE__ */ new Date()).toISOString();
-    await env.DB.batch(group.map((x, i2) => env.DB.prepare("UPDATE betacat_observations SET prediction=?,prediction_version=?,prediction_at=? WHERE url=? AND title_original=? AND summary=?").bind(JSON.stringify(scores[i2]), PREVIEW_VERSION, at, x.url, x.title, x.summary)));
+    await env.DB.batch(group.flatMap((x, i2) => [
+      env.DB.prepare("INSERT OR IGNORE INTO bookmark_settings(key,value,updated_at) SELECT 'preview-history:'||prediction_version||':'||prediction_at||':'||url,prediction,prediction_at FROM betacat_observations WHERE url=? AND title_original=? AND summary=? AND prediction IS NOT NULL AND prediction_version IS NOT NULL AND prediction_at IS NOT NULL").bind(x.url, x.title, x.summary),
+      env.DB.prepare("UPDATE betacat_observations SET prediction=?,prediction_version=?,prediction_at=? WHERE url=? AND title_original=? AND summary=?").bind(JSON.stringify(scores[i2]), PREVIEW_VERSION, at, x.url, x.title, x.summary)
+    ]));
   } catch (error2) {
     console.warn("BetaCats prediction failed", String(error2).slice(0, 350));
   } finally {
@@ -48009,7 +48058,7 @@ async function previewInsights(env, raw, ctx) {
   const rows = await env.DB.prepare("SELECT url,title_original,summary,prediction,prediction_version FROM betacat_observations WHERE url IN (" + items.map(() => "?").join(",") + ")").bind(...items.map((x) => x.url)).all();
   const found = new Map(rows.results.map((x) => [x.url, x]));
   const reading = await previewReading(env, items, ctx, mode);
-  const predictions = items.map((x) => ({ url: x.url, ...cached(found.get(x.url)) || previewRule(x), reading: reading.get(x.url)?.minutes != null ? reading.get(x.url) : null }));
+  const predictions = items.map((x) => ({ url: x.url, ...cached(found.get(x.url)) || calibratePreview(previewRule(x)), reading: reading.get(x.url)?.minutes != null ? reading.get(x.url) : null }));
   const missing = mode === "selection" ? [] : items.filter((x) => !cached(found.get(x.url)));
   if (ctx?.waitUntil && mode !== "viewed" && missing.length) ctx.waitUntil(updateScores(env, missing));
   return { version: PREVIEW_VERSION, recorded: mode === "snapshot" ? items.length : 0, viewed: mode === "viewed" ? items.length : 0, predictions };
@@ -48058,6 +48107,17 @@ async function input(req) {
   return JSON.parse(str);
 }
 __name(input, "input");
+async function recordClassifierFeedback(db, item, inferred, manual, basis) {
+  if (!item?.id) return;
+  const at = (/* @__PURE__ */ new Date()).toISOString();
+  const snapshot = { version: CLASSIFIER_VERSION, inferred, manual, basis, initial_tags: item.tags ?? null, title: item.title_original || item.title, summary: item.summary || "", assessed_at: at };
+  try {
+    await db.prepare("INSERT OR IGNORE INTO bookmark_settings(key,value,updated_at) VALUES(?,?,?)").bind("classifier-history:" + CLASSIFIER_VERSION + ":" + item.id, JSON.stringify(snapshot), at).run();
+  } catch (error2) {
+    console.warn("Classifier feedback snapshot failed", String(error2));
+  }
+}
+__name(recordClassifierFeedback, "recordClassifierFeedback");
 async function createCategorized(env, raw, ctx) {
   const exists = await byUrl(env.DB, raw.url);
   if (exists) return { item: exists, alreadyExists: true };
@@ -48069,6 +48129,7 @@ async function createCategorized(env, raw, ctx) {
   }
   const tags = mergeBookmarkTags(raw.tags, inferred);
   const saved = await create(env.DB, { ...raw, tags: tags.length ? tags : ["default"] });
+  if (!saved.alreadyExists) await recordClassifierFeedback(env.DB, saved.item, inferred, Array.isArray(raw.tags) ? raw.tags : [], "summary");
   if (!saved.alreadyExists && !saved.item.image_url && ctx?.waitUntil) {
     ctx.waitUntil(autoCompleteImage(env, saved.item).catch((e) => console.warn("New bookmark image enrichment failed", String(e))));
   }
@@ -48118,6 +48179,7 @@ async function pageIngest(env, raw, ctx) {
   const tags = await suggestBookmarkTags(env, { ...candidate, title_zh, summary });
   const saved = await create(env.DB, { ...candidate, title: title_zh, title_zh, summary, tags: tags.length ? tags : ["default"] });
   if (!saved.alreadyExists) {
+    await recordClassifierFeedback(env.DB, saved.item, tags, [], "summary-from-fulltext");
     await readingRequest(env, { mode: "store", url: saved.item.url, content, complete: true }, ctx);
     if (ctx?.waitUntil) ctx.waitUntil(autoCompleteImage(env, saved.item).catch((e) => console.warn("Browser bookmark image:", String(e))));
   }
