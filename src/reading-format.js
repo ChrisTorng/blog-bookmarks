@@ -1,4 +1,5 @@
 import MarkdownIt from 'markdown-it';
+import {estimateMinutes,displayedMinutes} from './reading-time.js';
 
 const md=new MarkdownIt({html:false});
 const marker=/^(#{2,6})[ \t]+(?:\[id:([^\]\r\n]+)\][ \t]+)?(.+?)\s*$/gm;
@@ -45,11 +46,11 @@ export function textMetrics(text){
  const chars=[...s].filter(c=>!/\s/u.test(c)).length;
  const cjk=(s.match(/[\u3400-\u9fff\u3040-\u30ff]/g)||[]).length;
  const english=(s.match(/[a-zA-Z0-9]+(?:['-][a-zA-Z0-9]+)*/g)||[]).length;
- return {chars,cjk,english,words:cjk+english,minutes:chars?Math.max(1,Math.round((cjk/280+english/180)*1.1)):0};
+ return {chars,cjk,english,words:cjk+english,minutes:estimateMinutes(cjk,english,chars)};
 }
 export function readingDisplay(row){
  if(!row?.summary||!row.body_hash||row.summary_hash!==row.body_hash)return null;
- const original={chars:row.chars,words:row.words,cjk:row.cjk,english:row.english,minutes:row.minutes};
+ const original={chars:row.chars,words:row.words,cjk:row.cjk,english:row.english,minutes:displayedMinutes(row)};
  const summary=textMetrics(markdownText(row.summary));
  const reduction_percent=original.chars>0?Math.round((1-summary.chars/original.chars)*100):null;
  const stats_lines=[
