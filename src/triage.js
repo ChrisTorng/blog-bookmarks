@@ -1,7 +1,8 @@
 import { CLASSIFIER_MODEL } from './classify.js';
 import { needsSummaryRepair } from './metadata.js';
+import {estimateMinutes} from './reading-time.js';
 
-export const TRIAGE_VERSION='triage-2026-11-19-v2';
+export const TRIAGE_VERSION='triage-2026-11-30-v3';
 const key=id=>TRIAGE_VERSION+':'+id;
 const dimensions=['learning','awareness','depth','durability','novelty','fit'];
 const weights={learning:.20,awareness:.27,depth:.11,durability:.08,novelty:.16,fit:.18};
@@ -77,9 +78,9 @@ async function history(db){
   const sql="SELECT title_original,title,substr(summary,1,210) summary FROM bookmarks WHERE stage=? ORDER BY updated_at DESC LIMIT 18";
   const [negative,positive]=await Promise.all([
     db.prepare(sql).bind(2).all(),
-    db.prepare("SELECT title_original,title,substr(summary,1,210) summary FROM bookmarks WHERE stage IN (3,4) ORDER BY CASE WHEN title LIKE '%Qwen4%' OR title LIKE '%Gemini 4 Carbon%' OR title LIKE '%Nvidia 接下來%' OR title LIKE '%南韓將發布%' THEN 0 ELSE 1 END, updated_at DESC LIMIT 26").all()
+    db.prepare("SELECT title_original,title,substr(summary,1,210) summary,stage FROM bookmarks WHERE stage IN (3,4) ORDER BY CASE WHEN title LIKE '%Qwen4%' OR title LIKE '%Gemini 4 Carbon%' OR title LIKE '%Nvidia 接下來%' OR title LIKE '%南韓將發布%' THEN 0 ELSE 1 END, updated_at DESC LIMIT 26").all()
   ]);
-  const normalize=rows=>rows.results.map(x=>({title:x.title_original||x.title,summary:x.summary}));
+  const normalize=rows=>rows.results.map(x=>({title:x.title_original||x.title,summary:x.summary,...(x.stage===4?{recommended:true}:{})}));
   return {not_public:normalize(negative),published:normalize(positive)};
 }
 function parseAnswer(output,items,extra={}){
@@ -124,6 +125,7 @@ export async function scoreTriage(env,ids,{fullText=null}={}){
     '此使用者已經先在 BetaCats 看標題摘要，只有感興趣的才按星號成為書籤；D1 不公開是第二關被淘汰，數量少不能代表使用者只對程式技術有興趣。沒有按星號的記錄以前未保存，不可臆造負樣本。',
     '特別重要的實際反例：Qwen4-Max 舊評26分、Gemini 4 Carbon 29分、南韓高考31分、劍橋詞典 Human 33分、Nvidia 34分，使用者後來全部公開。這證明 AI 新品公告與公司技術動向本身值得知道；新聞、語言、人文現象亦可能值得公開。',
     '強調 AI 模型與產品公告（Qwen、Gemini、GPT、Claude 等），即使沒有演算法細節，只要是新版本、能力比較或重要資訊，就應給高 awareness 和 fit。歷史、考古、新史料、自然科學也是高度興趣領域。不得因為沒有程式碼或教學而判低分。',
+    '不要將名校、免費教材、技術深度、純 CSS 或資安職涯指南自動當成高個人價值；亦不要把反直覺的社會現象、商業調查、軟體系統意外及重要產業動向視為無價值。推薦少見，重視能引發獨立思考、值得撰寫隨筆或形成新觀點的內容；不表示認同原文。',
     '短效時事如服務中斷、緊急故障資訊若已不需要及時知道、沒有根因、分析或獨特見解，才降低價值。資安漏洞若附有可學方法可以高分。不要一概視為事件新聞過期。',
     '遊戲若有新觀念、設計方法或創意也值得了解；只能體驗遊戲但手機無法看且無其他資訊，才考慮較低分。外語不是問題。',
     '評六個 0~100 分面向：learning=原理/方法/新知的學習，awareness=值得及時知道的新模型/新發現/趨勢/資訊價值，depth=具體資訊內容，durability=長期留存價值，novelty=新事實與獨特性（公告也可能有），fit=使用者個人興趣/學習天地適合度。',
@@ -182,7 +184,7 @@ export function countText(text){
   const cjk=(text.match(/[\u3400-\u9fff\u3040-\u30ff]/g)||[]).length;
   const english=(text.match(/[a-zA-Z0-9]+(?:['-][a-zA-Z0-9]+)*/g)||[]).length;
   const words=cjk+english;
-  const minutes=Math.max(1,Math.round((cjk/280+english/180)*1.1));
+  const minutes=estimateMinutes(cjk,english,chars);
   return {chars,words,minutes};
 }
 export async function inspectTriage(env,id){
