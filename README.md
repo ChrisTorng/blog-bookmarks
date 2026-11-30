@@ -38,6 +38,12 @@ For manual first-time setup: run `npm ci`, copy .dev.vars.example to .dev.vars, 
 
 - Public pages use the main site's /notes-shell/. Worker pages require full-page navigation.
 
+## Production CI/CD
+
+`Deploy Bookmarks Worker` runs on main-branch Worker source/config changes and can also be started manually from GitHub Actions. It installs locked dependencies, runs `npm run check`, dry-runs the Worker build, deploys via Wrangler, and checks the public bookmark and RSS routes. Database migrations are intentionally separate and are never applied by this workflow. The GitHub Pages frontend is unchanged.
+
+Configure repository Actions secret `CLOUDFLARE_API_TOKEN` (minimum privileges for this Worker's deployment) and either secret or repository variable `CLOUDFLARE_ACCOUNT_ID`. Never commit credentials or paste them into chat. If credentials are missing, deployment fails explicitly rather than reporting success. Use the workflow run and deploy step logs to verify deployment. Prefer GitHub Actions for repeatable builds, deployment and verification; use Cloudflare API directly only for operations not covered by the pipeline.
+
 ## Checks and deployment
 
 ```powershell
