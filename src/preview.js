@@ -50,11 +50,14 @@ export function calibratePreview(raw){
 function cached(row){
  try{const p=JSON.parse(row?.prediction||'null');return row.prediction_version===PREVIEW_VERSION&&p?.signature===hash({title:row.title_original,summary:row.summary})?p:null;}catch{return null;}
 }
-async function learnedExamples(db){
- const pos=await db.prepare("SELECT title_original,title,substr(summary,1,200) summary,stage FROM bookmarks WHERE stage IN(0,1,3,4) ORDER BY CASE WHEN stage=4 THEN 0 ELSE 1 END,updated_at DESC LIMIT 16").all();
+async function learnedExamples(env){
+ const db=env.DB;
+ const pos=await db.prepare("SELECT id,title_original,title,substr(summary,1,200) summary,stage FROM bookmarks WHERE stage IN(0,1,3,4) ORDER BY CASE WHEN stage=4 THEN 0 ELSE 1 END,updated_at DESC LIMIT 16").all();
  const rejected=await db.prepare("SELECT title_original,title,substr(summary,1,200) summary FROM bookmarks WHERE stage=2 ORDER BY updated_at DESC LIMIT 10").all();
  const bypassed=await db.prepare("SELECT title_original,substr(summary,1,200) summary FROM betacat_observations o WHERE o.summary_viewed_at IS NOT NULL AND julianday(o.summary_viewed_at)<julianday('now','-1 day') AND NOT EXISTS(SELECT 1 FROM bookmarks b WHERE b.normalized_url=o.url) AND NOT EXISTS(SELECT 1 FROM betacat_bookmark_actions a WHERE a.url=o.url AND a.selected=1) ORDER BY o.summary_viewed_at DESC LIMIT 12").all();
- return {starred:pos.results.map(x=>({title:x.title_original||x.title,summary:x.summary,published:x.stage>=3,recommended:x.stage===4})),not_public_after_read:rejected.results.map(x=>({title:x.title_original||x.title,summary:x.summary})),read_preview_but_not_starred:bypassed.results};
+ let notes={};
+ try{const ids=pos.results.filter(x=>x.stage===4).map(x=>x.id);if(ids.length&&env.NOTE_REFERENCES?.publishedHtml)notes=await env.NOTE_REFERENCES.publishedHtml(ids)||{};}catch(error){console.warn('Published note preference lookup failed',String(error));}
+ return {starred:pos.results.map(x=>({title:x.title_original||x.title,summary:x.summary,published:x.stage>=3,recommended:x.stage===4,wrote_note:!!notes[x.id]})),not_public_after_read:rejected.results.map(x=>({title:x.title_original||x.title,summary:x.summary})),read_preview_but_not_starred:bypassed.results};
 }
 const probability=x=>{const n=typeof x==='number'?x:x?.probability??x?.value??x?.yes;return typeof n==='number'&&n>=0&&n<=1?clamp(n*100):null};
 async function clef(aiBinding,item,examples){
@@ -91,7 +94,7 @@ async function updateScores(env,candidates){
  const key=group.map(x=>x.url).join('|');if(running.has(key))return;
  running.add(key);
  try{
-  const examples=await learnedExamples(env.DB);
+  const examples=await learnedExamples(env);
   let scores;
   try{scores=await Promise.all(group.map(x=>clef(env.AI,x,examples)));}
   catch(error){console.warn('Clef fallback',String(error).slice(0,220));scores=await gemma(env.AI,group,examples);}
