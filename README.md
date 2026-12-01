@@ -87,4 +87,4 @@ BetaCats 專屬的日期導覽／最新頁載入時間、已讀／收合、相�
 
 ### Floating controls — 2026-12-01
 
-Collapsed page bookmarks and BetaCats edge controls slide away on forward scrolling and return on reverse scrolling. The fixed right-center article bookmark moves right; inline article buttons and open panels stay available. The BetaCats collapse button reserves the lower-left diagnostic report slot, while dragging still overrides the default. Update BlogBookmarks to 0.5.41.
+Collapsed page bookmarks and BetaCats edge controls slide away on forward scrolling and return on reverse scrolling. All per-article bookmark stars, including the fixed right-center position, keep their original positioning and visibility; open panels stay available. The BetaCats collapse button reserves the lower-left diagnostic report slot, while dragging still overrides the default. Update BlogBookmarks to 0.5.42.

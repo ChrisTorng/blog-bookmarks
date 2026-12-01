@@ -20,7 +20,7 @@ test('bookmarks edge-scroll direction and one shared controller per document', (
     const css=Object.values(styles)[0].textContent;
     assert.match(css, /#tm-reading-insights:not\(\[data-tm-panel-open="true"\]\)/);
     assert.match(css, /#auto-open-new-articles-all-toggle/);
-    assert.match(css, /\.tm-blog-bookmarks-save\[data-bookmarks-position="center"\]/);
+    assert.doesNotMatch(css, /tm-blog-bookmarks-save/, 'Article stars are excluded from the global scroll controller');
 });
 test('BetaCats reserves report slot and only collapsed bookmark host is transient', () => {
     assert.match(source,/Math\.ceil\(72 \/ Math\.min\(1, window\.visualViewport\?\.scale \|\| 1\)\)/);
