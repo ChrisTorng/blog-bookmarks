@@ -83,3 +83,8 @@ Use the admin-only `POST /bookmarks/api/admin/enrich` endpoint with JSON `{ "id"
 BetaCats 專屬的日期導覽／最新頁載入時間、已讀／收合、相對熱度、手機圖片、外部文章背景分頁及書籤星號集中到本 Repo 的 `tampermonkey/BlogBookmarks.user.js`。通用新分頁與其他網站自動開頁仍由 `TampermonkeyScripts` 維護。額外的浮動圓形日期箭頭會隱藏，原有文字日期連結保留。
 
 **升級：** 更新 BlogBookmarks 與 TampermonkeyScripts 的 AutoOpenNewArticles、ArticlesExternalNewTab，並停用原 BetterMobileView。不同 Tampermonkey 腳本的 GM 儲存空間彼此隔離，舊版的 BetaCats 已讀／最新頁載入時間無法自動帶到新版。
+
+
+### Floating controls — 2026-12-01
+
+Collapsed page bookmarks and BetaCats edge controls slide away on forward scrolling and return on reverse scrolling. The fixed right-center article bookmark moves right; inline article buttons and open panels stay available. The BetaCats collapse button reserves the lower-left diagnostic report slot, while dragging still overrides the default. Update BlogBookmarks to 0.5.40.
