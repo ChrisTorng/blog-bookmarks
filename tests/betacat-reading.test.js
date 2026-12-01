@@ -53,7 +53,7 @@ function assertCollapseControlLayout(button) {
     assert.equal(button.style.getPropertyValue('top'), 'auto');
     assert.equal(button.style.getPropertyValue('right'), 'auto');
     assert.equal(button.style.getPropertyValue('bottom'), '16px');
-    assert.equal(button.style.getPropertyValue('left'), '16px');
+    assert.equal(button.style.getPropertyValue('left'), '72px');
     assert.equal(button.style.getPropertyValue('opacity'), '0.5');
     assert.equal(button.style.getPropertyValue('width'), '44px');
     assert.equal(button.style.getPropertyValue('height'), '34px');
