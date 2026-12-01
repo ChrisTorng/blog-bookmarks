@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.40
+// @version      0.5.41
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -2566,7 +2566,11 @@ function preserveBookmarkMath(root) {
                 targets.map(s => s + ' *').join(', ') + ' { pointer-events: none !important; }';
         }).join('\n') + '\n@media (prefers-reduced-motion: reduce) { ' +
             groups.flatMap(g => g.slice(1)).flatMap(s => [s, hidden + ' ' + s]).join(', ') +
-            ' { transition: none !important; } }';
+            ' { transition: none !important; } }' + ' ' +
+            groups.flatMap(g => g.slice(1)).flatMap(s => [
+                'html.tm-fullscreen-game-view-active ' + s,
+                'html:has(#tm-webdiag-host[data-open="true"]) ' + s
+            ]).join(', ') + ' { transition: none !important; }';
         html.appendChild(style);
         const rootY = () => Math.max(0, Number(document.scrollingElement?.scrollTop ?? window.scrollY ?? 0) || 0);
         let lastY = rootY(), direction = 0, travel = 0, isHidden = false;
