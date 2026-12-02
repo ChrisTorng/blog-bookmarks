@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.44
+// @version      0.5.45
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -1379,7 +1379,8 @@ function preserveBookmarkMath(root) {
                 float: none !important; clear: none !important;
                 white-space: normal !important;
             }
-            article.post-item > .post-title > .${ITEM_TOGGLE_CLASS} {
+            article.post-item > .post-title > .${ITEM_TOGGLE_CLASS},
+            article.post-item > .post-title h3 > .${ITEM_TOGGLE_CLASS} {
                 position: static !important;
                 display: inline-block !important;
                 float: none !important; clear: none !important;
@@ -1410,6 +1411,9 @@ function preserveBookmarkMath(root) {
                 article.post-item.${COLLAPSED_CLASS} > .post-title { padding-right: 30px !important; }
             }
             .day-nav > a.newer, .day-nav > a.older {
+                display: none !important;
+            }
+            html[data-blog-bookmarks-custom-pager] .day-pager {
                 display: none !important;
             }
             .${DATE_NAV_CLASS} {
@@ -1546,12 +1550,16 @@ function preserveBookmarkMath(root) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = ITEM_TOGGLE_CLASS;
+        button.setAttribute('translate', 'no');
         button.addEventListener('click', () => {
             setArticleCollapsed(article, !article.classList.contains(COLLAPSED_CLASS));
         });
         if (article.matches('article.post-item')) {
             const title = article.querySelector(':scope > .post-title');
-            if (title) title.insertBefore(button, title.firstChild);
+            // BetaCat renders div.post-title > h3 > a.post-url. Inserting
+            // beside the h3 creates a separate line even with inline CSS.
+            const heading = title?.querySelector('h3') || title;
+            if (heading) heading.insertBefore(button, heading.firstChild);
             else article.insertBefore(button, article.firstChild);
         } else {
             article.insertBefore(button, article.firstChild);
@@ -1573,11 +1581,36 @@ function preserveBookmarkMath(root) {
             .sort();
     }
 
+    // Native pager links are generated from every published archive date,
+    // whereas the dropdown only contains the latest seven. Native directions
+    // follow reading order: rel=next is older, rel=prev is newer.
+    function getNativeDateNeighbors() {
+        const pager = document.querySelector('.day-pager');
+        const legacy = document.querySelector('.day-nav');
+        if (!pager && !legacy) return null;
+        const older = pager ? pager.querySelector('a[rel="next"]') : legacy.querySelector('a.older');
+        const newer = pager ? pager.querySelector('a[rel="prev"]') : legacy.querySelector('a.newer');
+        function read(link) {
+            if (!link) return null;
+            try {
+                const url = new URL(link.href, window.location.href);
+                if (url.origin !== new URL(window.location.href).origin) return null;
+                const date = url.pathname.match(/^\/daily\/(\d{4}-\d{2}-\d{2})\/?$/)?.[1];
+                if (date) return { date, href: url.pathname + url.search + url.hash };
+                if (url.pathname === '/') return { date: null, href: url.pathname + url.search + url.hash };
+            } catch {}
+            return null;
+        }
+        // An empty legacy wrapper is not evidence that there are no neighbors.
+        if (!pager && !older && !newer) return null;
+        return { older: read(older), newer: read(newer) };
+    }
+
     function formatShortDate(dateText) {
         return dateText.slice(5);
     }
 
-    function createDateControl(dateText, direction) {
+    function createDateControl(dateText, direction, href) {
         if (!dateText) {
             const disabled = document.createElement('span');
             disabled.className = 'disabled';
@@ -1587,7 +1620,7 @@ function preserveBookmarkMath(root) {
         }
 
         const control = document.createElement('a');
-        control.href = `/daily/${dateText}`;
+        control.href = href || `/daily/${dateText}`;
         control.textContent = direction === 'previous'
             ? `‹ ${formatShortDate(dateText)}`
             : `${formatShortDate(dateText)} ›`;
@@ -1595,9 +1628,9 @@ function preserveBookmarkMath(root) {
         return control;
     }
 
-    function createLatestControl() {
+    function createLatestControl(href) {
         const control = document.createElement('a');
-        control.href = '/';
+        control.href = href || '/';
         control.textContent = '最新消息 ›';
         control.title = 'Open latest articles';
         return control;
@@ -1706,11 +1739,11 @@ function preserveBookmarkMath(root) {
         navigation.appendChild(label);
     }
 
-    function createDateNavigation(displayedDate, availableDates, updateHistory) {
+    function createDateNavigation(displayedDate, availableDates, updateHistory, nativeNeighbors) {
         // The home page is a live Latest view, not the newest dated archive.
         const isLatest = displayedDate === null;
         const currentIndex = isLatest ? availableDates.length : availableDates.indexOf(displayedDate);
-        if (availableDates.length === 0 || currentIndex === -1) {
+        if (!nativeNeighbors && (availableDates.length === 0 || currentIndex === -1)) {
             return null;
         }
 
@@ -1719,16 +1752,22 @@ function preserveBookmarkMath(root) {
         navigation.setAttribute('translate', 'no');
         navigation.setAttribute('aria-label', 'Hacker News Summary date navigation');
 
-        const previous = createDateControl(availableDates[currentIndex - 1], 'previous');
+        const previous = nativeNeighbors
+            ? createDateControl(nativeNeighbors.older?.date, 'previous', nativeNeighbors.older?.href)
+            : createDateControl(availableDates[currentIndex - 1], 'previous');
         const current = document.createElement('a');
         current.href = isLatest ? '/' : `/daily/${displayedDate}`;
         current.textContent = isLatest ? '最新消息' : formatShortDate(displayedDate);
         current.title = isLatest ? 'Open latest articles' : 'Open this daily archive';
         const next = isLatest
             ? createDateControl(null, 'next')
-            : currentIndex === availableDates.length - 1
-                ? createLatestControl()
-                : createDateControl(availableDates[currentIndex + 1], 'next');
+            : nativeNeighbors
+                ? nativeNeighbors.newer && !nativeNeighbors.newer.date
+                    ? createLatestControl(nativeNeighbors.newer.href)
+                    : createDateControl(nativeNeighbors.newer?.date, 'next', nativeNeighbors.newer?.href)
+                : currentIndex === availableDates.length - 1
+                    ? createLatestControl()
+                    : createDateControl(availableDates[currentIndex + 1], 'next');
         navigation.append(previous, current, next);
         if (isLatest && updateHistory) {
             addUpdateTime(navigation, 'previous', updateHistory.previous);
@@ -1739,11 +1778,12 @@ function preserveBookmarkMath(root) {
 
     function addDateNavigation(articles, displayedDate) {
         const availableDates = getAvailableDates();
-        const first = articles[0].link;
-        const last = articles[articles.length - 1].link;
+        const nativeNeighbors = getNativeDateNeighbors();
+        let first = articles[0].link;
+        let last = articles[articles.length - 1].link;
         const updateHistory = displayedDate === null ? recordLatestBrowserLoad(articles) : null;
-        const topNavigation = createDateNavigation(displayedDate, availableDates, updateHistory);
-        const bottomNavigation = createDateNavigation(displayedDate, availableDates, updateHistory);
+        const topNavigation = createDateNavigation(displayedDate, availableDates, updateHistory, nativeNeighbors);
+        const bottomNavigation = createDateNavigation(displayedDate, availableDates, updateHistory, nativeNeighbors);
         if (!topNavigation || !bottomNavigation || !first.parentNode || !last.parentNode) {
             return;
         }
@@ -1753,6 +1793,8 @@ function preserveBookmarkMath(root) {
         bottomNavigation.setAttribute('data-betacat-nav-position', 'bottom');
         first.parentNode.insertBefore(topNavigation, first);
         last.insertAdjacentElement('afterend', bottomNavigation);
+        document.documentElement.setAttribute('data-blog-bookmarks-custom-pager', 'true');
+        const articleParent = first.parentNode;
         if (displayedDate === null) verifyAmbiguousLatestLoad(articles, history => {
             for (const nav of [topNavigation, bottomNavigation]) {
                 nav.querySelectorAll(`.${UPDATE_TIME_CLASS}`).forEach(label => label.remove());
@@ -1766,6 +1808,10 @@ function preserveBookmarkMath(root) {
         // Translation/legacy scripts may clone or move the controls. Keep precisely one
         // at each end, without recomputing the acquisition time.
         function reconcileNavigation() {
+            const ordered = Array.from(articleParent.children).filter(node => node.matches?.('article.post-item') && !node.classList.contains('ad'));
+            if (!ordered.length) return;
+            first = ordered[0];
+            last = ordered[ordered.length - 1];
             if (!first.isConnected || !last.isConnected) return;
             document.querySelectorAll(`.${DATE_NAV_CLASS}`).forEach(nav => {
                 if (nav !== topNavigation && nav !== bottomNavigation) nav.remove();
@@ -1799,7 +1845,7 @@ function preserveBookmarkMath(root) {
             const touchesNavigation = node => node?.matches?.(`.${DATE_NAV_CLASS}`)
                 || node?.querySelector?.(`.${DATE_NAV_CLASS}`);
             const observer = new MutationObserver(records => {
-                if (records.some(record => record.target === topNavigation || record.target === bottomNavigation ||
+                if (records.some(record => record.target === articleParent || record.target === topNavigation || record.target === bottomNavigation ||
                     [...record.addedNodes, ...record.removedNodes].some(touchesNavigation)))
                     reconcileNavigation();
             });
@@ -1950,8 +1996,7 @@ function preserveBookmarkMath(root) {
     }
 
 
-    // BetaCats renders fixed native day arrows in its .day-nav template.
-    // Keep the site's #scrollUp control, and preserve our inline text date navigation.
+    // Keep the site's scroll-up control, and preserve our inline date navigation.
     function collectHackerNewsArticles(root) {
         const links = Array.from(root.querySelectorAll('article.post-item'))
             .filter(article => !article.classList.contains('ad'));
