@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.45
+// @version      0.5.46
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -39,6 +39,120 @@ function preserveBookmarkMath(root) {
  }
 }
 
+const bookmarkMoveChecks = new Map();
+
+function verifiedBookmarkMoves(urls, destination) {
+ const target = URL.parse(destination);
+ if (!target || target.protocol !== 'https:') return null;
+ const candidates = [...new Set(urls)].filter(value => {
+  const from = URL.parse(value);
+  return from?.origin === target.origin && !from.username && !from.password && from.pathname.replace(/\/$/,'') !== target.pathname.replace(/\/$/,'');
+ });
+ if (!candidates.length || candidates.length>4) return null;
+ return Promise.all(candidates.map(async url=>await verifiesBookmarkMove(url,destination)?url:null))
+  .then(verified=>new Set(verified.filter(Boolean)));
+}
+
+// Only inspect an already queued same-origin URL. A canonical alone can point
+// to a listing or home page, so require a matching immediate redirect too.
+function verifiesBookmarkMove(from, destination) {
+ const key = JSON.stringify([from,destination]);
+ if (!bookmarkMoveChecks.has(key)) bookmarkMoveChecks.set(key, (async () => {
+  try {
+   const response = await fetch(from,{mode:'same-origin',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(4000)});
+   if (!response.ok || !/^text\/html\b/i.test(response.headers.get('content-type')||'')) return false;
+   const reader = response.body.getReader();
+   const decoder = new TextDecoder();
+   let html = '';
+   try {
+    while (html.length < 32768 && !/<\/head\s*>/i.test(html)) {
+     const {value,done} = await reader.read();
+     if (done) break;
+     html += decoder.decode(value.subarray(0,32768-html.length),{stream:true});
+    }
+   } finally { void reader.cancel().catch(()=>{}); }
+   const head = document.createElement('template');
+   head.innerHTML = html.split(/<\/head\s*>|<body\b/i,1)[0];
+   const matches = value => {
+    if (!value) return false;
+    const url = new URL(value,from), target = new URL(destination);
+    url.hash = target.hash = '';
+    return url.href === target.href;
+   };
+   const refresh = head.content.querySelector('meta[http-equiv="refresh" i]')?.content;
+   const redirect = refresh?.match(/^\s*0(?:\.0+)?\s*;\s*url\s*=\s*(.*?)\s*$/i)?.[1]?.replace(/^(['"])(.*)\1$/,'$2');
+   const canonical = head.content.querySelector('link[rel~="canonical" i]')?.getAttribute('href');
+   return matches(redirect) && (!canonical || matches(canonical));
+  } catch { return false; }
+ })());
+ return bookmarkMoveChecks.get(key);
+}
+
+const BOOKMARK_PAGE_CHROME = 'script,style,noscript,nav,footer,aside,form,button,input,select,textarea,iframe,[aria-hidden="true"],[hidden],.ads,.comments,.related-posts,.sidebar,#tm-reading-insights,#tm-webdiag-host';
+
+function structuredBookmarkText() {
+ const tables = [...document.querySelectorAll('table')].filter(table =>
+  table.tHead?.rows[0]?.cells.length>=2 && !table.closest(BOOKMARK_PAGE_CHROME));
+ const rows = table => [...table.tBodies].flatMap(body => [...body.rows]).filter(row => row.cells.length>=2);
+ const roots = new Set();
+ for (const table of tables) {
+  for (let root=table.parentElement;root&&root!==document.body;root=root.parentElement) {
+   if (!root.querySelector('h1') || !root.querySelector('h2,h3,h4,h5,h6,summary,figcaption')) continue;
+   const explanations = [...root.querySelectorAll('p,li,blockquote')].filter(el =>
+    !el.closest(BOOKMARK_PAGE_CHROME+',table') && el.textContent.trim().length>=45);
+   if (explanations.length<2) continue;
+   roots.add(root);
+   break;
+  }
+ }
+ if (!roots.size) return null;
+ if (roots.size!==1 || document.body.querySelector('input[type="password"]') || document.querySelector('meta[property="article:isAccessibleForFree"][content="false"]')) return '';
+ const [root] = roots;
+ const counts = tables.filter(table=>root.contains(table)).map(table=>rows(table).length);
+ if (counts.includes(0) || !counts.some(count=>count>=3)) return '';
+ const copy = root.cloneNode(true);
+ const text = value => String(value||'').replace(/\s+/g,' ').trim();
+ preserveBookmarkMath(copy);
+ for (const group of copy.querySelectorAll('[role="group"][aria-label],[role="tablist"][aria-label]')) {
+  const selected = [...group.querySelectorAll('button[aria-pressed="true"],button[aria-selected="true"],button.active')]
+   .map(button=>text(button.textContent)).filter(Boolean);
+  if (selected.length) group.before(document.createTextNode('\n'+group.getAttribute('aria-label')+': '+selected.join(', ')+'\n'));
+ }
+ copy.querySelectorAll(BOOKMARK_PAGE_CHROME).forEach(el => el.remove());
+ for (const link of copy.querySelectorAll('a[href]')) {
+  const href = link.getAttribute('href');
+  const url = href.startsWith('#') ? null : URL.parse(href,location.href);
+  if (url && /^https?:$/.test(url.protocol) && !url.username && !url.password) link.append(' ('+url.href+')');
+ }
+ for (const chart of copy.querySelectorAll('svg')) {
+  const label = chart.getAttribute('aria-label');
+  if (label) chart.replaceWith(document.createTextNode('\n'+text(label)+'\n'));
+  else chart.remove();
+ }
+ for (const el of copy.querySelectorAll('sup,sub')) {
+  const index = text(el.textContent);
+  const operator = el.localName==='sup' ? '^' : '_';
+  el.replaceWith(document.createTextNode(operator+(/^[-+]?\d+$/.test(index)?index:'{'+index+'}')));
+ }
+ for (const el of copy.querySelectorAll('span,strong,b')) {
+  if (el.nextSibling?.nodeType===1 && text(el.textContent) && text(el.nextSibling.textContent)) el.after(' ');
+ }
+ for (const table of copy.querySelectorAll('table')) {
+  const header = table.tHead?.rows[0];
+  if (!header || !rows(table).length) continue;
+  const line = row => '| '+[...row.cells].map(cell => text(cell.textContent).replace(/\s*[↕↑↓▲▼]$/,'').replace(/\|/g,'\\|')).join(' | ')+' |';
+  const separator = '| '+[...header.cells].map(()=>'---').join(' | ')+' |';
+  table.replaceWith(document.createTextNode('\n\n'+[line(header),separator,...rows(table).map(line)].join('\n')+'\n\n'));
+ }
+ for (const el of copy.querySelectorAll('h1,h2,h3,h4,h5,h6,summary,figcaption')) {
+  const level = /^h[1-6]$/.test(el.localName) ? Number(el.localName[1]) : 2;
+  el.textContent = '\n'+'#'.repeat(level)+' '+text(el.textContent)+'\n';
+ }
+ copy.querySelectorAll('p,li,blockquote,br,section').forEach(el => el.after(document.createTextNode('\n')));
+ const output = copy.textContent.split('\n').map(line=>line.trim()).join('\n').replace(/\n{3,}/g,'\n\n').trim();
+ return output.length>=300 && output.length<=90000 ? output : '';
+}
+
 // Cross-tab article capture. Idle on all non-BetaCat sites unless the admin
 // explicitly queued a matching URL. No separate installed script is required.
 (function articleCaptureBridge() {
@@ -50,7 +164,7 @@ function preserveBookmarkMath(root) {
  const records=key=>{const v=GM_getValue(key,{});return v&&typeof v==='object'&&!Array.isArray(v)?v:{};};
  const live=key=>Object.fromEntries(Object.entries(records(key)).filter(([,v])=>v&&
   Date.now()-Number(v.createdAt??v.capturedAt)<ttl&&Number(v.createdAt??v.capturedAt)<=Date.now()+60000&&idOK(v.id)));
- const canonical=value=>{try{const u=new URL(value);if(!/^https?:$/.test(u.protocol))return '';u.hash='';u.pathname=u.pathname.replace(/\/+$/,'')||'/';return u.href;}catch{return '';}};
+ const canonical=value=>{try{const u=new URL(value);if(!/^https?:$/.test(u.protocol)||u.username||u.password)return '';u.hash='';return u.href;}catch{return '';}};
  const inFrame=!!window.top&&window!==window.top;
  const viewer=location.hostname==='christorng.idv.tw'&&location.pathname==='/TampermonkeyScripts/IframeViewer.html';
  const sourceUrl=viewer?canonical(new URL(location.href).searchParams.get('url')):canonical(location.href);
@@ -87,11 +201,12 @@ function preserveBookmarkMath(root) {
   return;
  }
  if(!/^https?:$/.test(location.protocol))return;
- let active=null;
+ let active=null,scanRevision=0;
  const identity=value=>{
   try{
    const u=new URL(canonical(value));
    const host=u.hostname.replace(/^www\./,'');
+   u.pathname=u.pathname.replace(/\/+$/,'')||'/';
    const rg=host==='researchgate.net'&&u.pathname.match(/^\/publication\/(\d+)(?:_|\/|$)/);
    if(rg)return 'researchgate:'+rg[1];
    for(const k of [...u.searchParams.keys()])if(/^utm_/i.test(k)||/^(fbclid|gclid|msclkid)$/i.test(k))u.searchParams.delete(k);
@@ -146,14 +261,24 @@ function preserveBookmarkMath(root) {
   }catch{}
   ids.delete('');return ids;
  }
- function scan(initial=false){
-  const jobs=Object.values(live(jobsKey)),here=articleIds(sourceUrl,true);
-  const matches=jobs.filter(j=>[...articleIds(j.url),...articleIds(j.source)].some(id=>here.has(id)));
-  const job=matches.length===1?matches[0]:null;
-  if(!job||live(resultsKey)[job.id]?.nonce===job.nonce){if(active){active.stop();active=null;}return;}
+ function activate(job){
+  if(!job||live(jobsKey)[job.id]?.nonce!==job.nonce||live(resultsKey)[job.id]?.nonce===job.nonce){if(active){active.stop();active=null;}return;}
   if(active?.nonce===job.nonce)return;
   active?.stop();
   active={id:job.id,nonce:job.nonce,stop:start(job)};
+ }
+ function scan(){
+  const revision=++scanRevision;
+  const jobs=Object.values(live(jobsKey)),here=articleIds(sourceUrl,true);
+  const matches=jobs.filter(j=>[...articleIds(j.url),...articleIds(j.source)].some(id=>here.has(id)));
+  if(matches.length||viewer){activate(matches.length===1?matches[0]:null);return;}
+  const moves=verifiedBookmarkMoves(jobs.flatMap(j=>[j.url,j.source]),sourceUrl);
+  if(!moves){activate(null);return;}
+  void moves.then(verified=>{
+   if(revision!==scanRevision)return;
+   const moved=jobs.filter(job=>verified.has(job.url)||verified.has(job.source));
+   activate(moved.length===1?moved[0]:null);
+  });
  }
  if(typeof GM_addValueChangeListener==='function')GM_addValueChangeListener(jobsKey,()=>scan());
  window.addEventListener('pageshow',()=>scan());
@@ -161,7 +286,7 @@ function preserveBookmarkMath(root) {
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')scan();});
  document.addEventListener('DOMContentLoaded',()=>scan());
  if(archive(location.hostname)){let scans=0;const timer=setInterval(()=>{scan();if(++scans>=120)clearInterval(timer);},1500);}
- scan(true);
+ scan();
  function start(job){
  let done=false,button,timer,observer,last='',stableAt=0,checkTimeout,showTimeout;
  const stop=()=>{done=true;clearInterval(timer);clearTimeout(checkTimeout);clearTimeout(showTimeout);observer?.disconnect();button?.remove();document.removeEventListener('DOMContentLoaded',begin);};
@@ -189,7 +314,10 @@ function preserveBookmarkMath(root) {
    const item=read(el);
    if((manual?item.text.length>=120:item.text.length>=300&&(item.prose>=2||item.prose===1&&item.text.length>=450))&&(!best||item.text.length>best.text.length))best=item;
   }
-  if(!best&&manual){const fallback=read(document.body);if(fallback.text.length>=120)best=fallback;}
+  if(best)return best;
+  const structured=structuredBookmarkText();
+  if(structured!==null)return structured?{text:structured}:null;
+  if(manual){const fallback=read(document.body);if(fallback.text.length>=120)return fallback;}
   return best;
  };
  const requestFrame=manual=>{
@@ -2370,14 +2498,24 @@ function preserveBookmarkMath(root) {
   }catch{}
   ids.delete('');return ids;
  }
- function trackedSource(){
-  const ids=candidateIds(),matches=Object.values(jobs()).filter(j=>ids.has(identity(j.source))||ids.has(identity(j.target)));
+ async function trackedSource(){
+  const ids=candidateIds(),pending=Object.values(jobs());
+  const matches=pending.filter(j=>ids.has(identity(j.source))||ids.has(identity(j.target)));
   const unique=[...new Set(matches.map(j=>j.source))];
   if(unique.length===1)return unique[0];
+  if(unique.length>1)return '';
   const stored=GM_getValue('blog-bookmarks:reading-known:v1',{});
   const known=Object.values(stored&&typeof stored==='object'?stored:{}).filter(j=>j?.source&&Date.now()-j.at<30*86400000&&ids.has(identity(j.source)));
   const sources=[...new Set(known.map(j=>j.source))];
   if(sources.length===1)return sources[0];
+  const destination=currentUrl();
+  const moves=destination===norm(location.href)&&verifiedBookmarkMoves(pending.flatMap(j=>[j.source,j.target]),destination);
+  if(moves){
+   const verified=await moves;
+   const moved=[...new Set(pending.filter(j=>verified.has(j.source)||verified.has(j.target)).map(j=>j.source))];
+   if(moved.length===1)return moved[0];
+   if(moved.length>1)return '';
+  }
   // Explicit test/deep link and trusted referring list are allowed. No
   // automatic lookup of arbitrary unrelated browsing history.
   if(location.hash==='#blog-bookmarks-reading')return currentUrl();
@@ -2409,10 +2547,10 @@ function preserveBookmarkMath(root) {
   }).filter(x=>x.text.length>=120&&x.text.length<=160000&&x.paragraphs>=1);
   const semantic=ranked.filter(x=>x.semantic);
   const result=(semantic.length?semantic:ranked).sort((a,b)=>b.text.length-a.text.length)[0];
-  return result?.text||'';
+  return result?.text||structuredBookmarkText();
  }
  let pageItem=null,pageChecked=false,pageBusy=false,pageError='',pageActions,pageState;
- let source='',host,root,icon,panel,body,meta,retry,manage,expanded=false,hidden=false,touched=false,data=null,busy=false,lastError='',partialSummary='',started=false,attempt=0,pollTimer;
+ let source='',host,root,icon,panel,body,meta,retry,manage,expanded=false,hidden=false,touched=false,data=null,busy=false,lastError='',partialSummary='',starting=false,started=false,attempt=0,pollTimer;
  let normalScale=Math.min(1,window.visualViewport?.scale||1),orientation=window.screen?.orientation?.type,pinched=false,documentAnchor=null;
  function pageRequest(mode,extra={}){
   return new Promise((resolve,reject)=>GM_xmlhttpRequest({
@@ -2654,10 +2792,12 @@ function preserveBookmarkMath(root) {
   finally{busy=false;render();}
  }
  async function begin(manual=false){
-  if(started)return;const tracked=trackedSource();source=tracked||currentUrl();if(!source)return;
-  if(!tracked){make();if(manual){expanded=true;render();void pageOperation('lookup');}return;}
-  started=true;
+  if(started||starting)return;
+  starting=true;
   try{
+   const tracked=await trackedSource();source=tracked||currentUrl();if(!source)return;
+   if(!tracked){make();if(manual){expanded=true;render();void pageOperation('lookup');}return;}
+   started=true;
    const v=await request('lookup',source);
    if(!v.tracked){make();if(manual){expanded=true;render();void pageOperation('lookup');}return;}
    make();accept(v);
@@ -2676,6 +2816,7 @@ function preserveBookmarkMath(root) {
    },750);
    setTimeout(()=>clearInterval(timer),60000);
   }catch(e){started=false;console.warn('Reading insights:',e.message);if(manual||location.hash==='#blog-bookmarks-reading'){make();lastError=e.message;expanded=true;render();}}
+  finally{starting=false;}
  }
  if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('書籤管理：顯示／恢復',()=>{if(host){hidden=false;touched=true;expanded=true;render();if(!pageChecked&&!pageBusy)void pageOperation('lookup');}else void begin(true);});
  function scan(){if(!started&&!host)void begin();}

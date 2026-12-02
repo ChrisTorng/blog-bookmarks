@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../tampermonkey/BlogBookmarks.user.js', imp
 test('userscript installs from blog-bookmarks and parses', () => {
   assert.doesNotThrow(() => new Function(source));
   assert.match(source, /\/\/ @name\s+Blog Bookmarks\n/);
-  assert.match(source, /\/\/ @version\s+0\.5\.45\n/);
+  assert.match(source, /\/\/ @version\s+0\.5\.46\n/);
   assert.match(source, /raw\.githubusercontent\.com\/ChrisTorng\/blog-bookmarks\/main\/tampermonkey\/BlogBookmarks\.user\.js/);
   assert.match(source, /\/\/ @match\s+https:\/\/hackernews\.betacat\.io\/\*/);
   assert.doesNotMatch(source, /cloudmark-christorng|cloudmark\.site/);
@@ -89,12 +89,42 @@ test('all automatic archive-host redirects are included without triggering manua
   assert.match(source,/sourceAndTarget/);
 });
 
-test('no publisher fetching happens in the userscript and API is the only cross-origin host',()=>{
+test('BetaCat titles use the source listing and the bookmark API is the only cross-origin grant',()=>{
  assert.doesNotMatch(source,/originalSiteTitle|publisherTitle/);
  assert.doesNotMatch(source,/\/\/ @connect\s+\*/);
  assert.match(source,/\/\/ @connect\s+christorng\.idv\.tw/);
  assert.match(source,/const article = articleData\(link\)/);
  assert.match(source,/void loadOriginalTitles\(\)/);
+});
+
+test('pending URL moves require a matching same-origin immediate HTML redirect',async()=>{
+ const code=source.slice(source.indexOf('const bookmarkMoveChecks'),source.indexOf('const BOOKMARK_PAGE_CHROME'));
+ const old='https://example.org/old/';
+ const other='https://example.org/other/';
+ const target='https://example.org/new/';
+ const requests=[];
+ const document={createElement(){return {
+  set innerHTML(value){this.html=value;},
+  get content(){return {querySelector:selector=>{
+   if(selector.startsWith('meta'))return {content:this.html.match(/<meta content="([^"]+)"/)?.[1]};
+   return {getAttribute:()=>this.html.match(/<link href="([^"]+)"/)?.[1]};
+  }};}
+ };}};
+ const fetch=async (url,options)=>{
+  requests.push({url,options});
+  const refresh=url===old?'<meta content="0; URL=\'/new/\'">':'';
+  return new Response(`<head>${refresh}<link href="${target}"></head>`,{headers:{'Content-Type':'text/html; charset=utf-8'}});
+ };
+ const moves=new Function('fetch','document',code+'return verifiedBookmarkMoves;')(fetch,document);
+ assert.equal(moves([target,'https://other.test/old/','https://user@example.org/old/'],target),null);
+ assert.deepEqual([...(await moves([old,other],target))],[old]);
+ assert.deepEqual([...(await moves([old,other],target))],[old]);
+ assert.equal(requests.length,2);
+ for(const {options} of requests){
+  assert.equal(options.mode,'same-origin');
+  assert.equal(options.credentials,'omit');
+  assert.equal(options.redirect,'error');
+ }
 });
 
 test('Archive Today uses generic submit URLs and contains no hardcoded snapshots',()=>{
@@ -251,7 +281,7 @@ test('matching direct iframe returns stable text through GM storage without open
 
 test('cross-archive capture requires matching original URL and renders Markdown without HTML injection',()=>{
  assert.match(source,/articleIds\(j\.source\)/);
- assert.match(source,/matches\.length===1\?matches\[0\]:null/);
+ assert.match(source,/activate\(matches\.length===1\?matches\[0\]:null\)/);
  assert.match(source,/renderReadingMarkdown\(body,markdown\)/);
  assert.match(source,/target\.replaceChildren\(frag\)/);
  assert.match(source,/1\/\(v\?\.scale\|\|1\)/);
