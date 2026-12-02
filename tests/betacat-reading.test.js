@@ -133,7 +133,7 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
         const injectedStyle = harness.document.getElementById('auto-open-new-articles-style').textContent;
         assert.match(injectedStyle, /\.auto-open-new-articles-seen\s*\{\s*opacity: 0\.68 !important;/);
         assert.match(injectedStyle, /article\.post-item\.auto-open-new-articles-managed > \.post-title/);
-        assert.match(injectedStyle, /padding-left: 34px !important/);
+        assert.match(injectedStyle, /float: left !important/);
         assert.match(injectedStyle, /:not\(\.tm-blog-bookmarks-save\)/);
         assert.equal(newest.classList.contains('auto-open-new-articles-seen'), false);
         assert.equal(previouslyListed.classList.contains('auto-open-new-articles-seen'), true);
@@ -268,7 +268,7 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
         navigations.forEach((navigation) => {
             assert.equal(navigation.children[0].textContent, '‹ 03-08');
             assert.equal(navigation.children[0].href, '/daily/2026-03-08');
-            assert.equal(navigation.children[1].textContent, 'Latest');
+            assert.equal(navigation.children[1].textContent, '最新消息');
             assert.equal(navigation.children[1].href, '/');
             assert.equal(navigation.children[2].textContent, '›');
             assert.equal(navigation.children[2].tagName, 'SPAN');
@@ -296,7 +296,7 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
         navigations.forEach((nav) => {
             assert.equal(nav.children.length, 5);
             assert.equal(nav.children[0].textContent, '‹ 11-16');
-            assert.equal(nav.children[1].textContent, 'Latest');
+            assert.equal(nav.children[1].textContent, '最新消息');
             assert.equal(nav.children[2].textContent, '›');
             assert.equal(nav.children[3].tagName, 'TIME');
             assert.equal(nav.children[3].textContent, '—');
@@ -437,6 +437,12 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
         assert.equal(navs.length, 2);
         assert.equal(navs[0].getAttribute('data-betacat-nav-position'), 'top');
         assert.equal(navs[1].getAttribute('data-betacat-nav-position'), 'bottom');
+        const innerClone = harness.document.createElement('a');
+        innerClone.textContent = '最新消息';
+        navs[0].appendChild(innerClone);
+        harness.triggerMutation([innerClone], { target: navs[0] });
+        assert.equal(innerClone.parentNode, null);
+        assert.equal(navs[0].getAttribute('translate'), 'no');
         const cloned = duplicate();
         harness.triggerMutation([cloned], { target: article.parentNode });
         assert.equal(harness.document.querySelectorAll('.auto-open-new-articles-date-nav').length, 2);
@@ -487,7 +493,7 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
             assert.equal(navigation.children[0].href, '/daily/2026-10-27');
             assert.equal(navigation.children[1].textContent, '10-28');
             assert.equal(navigation.children[1].href, '/daily/2026-10-28');
-            assert.equal(navigation.children[2].textContent, 'Latest ›');
+            assert.equal(navigation.children[2].textContent, '最新消息 ›');
             assert.equal(navigation.children[2].href, '/');
         });
     });
