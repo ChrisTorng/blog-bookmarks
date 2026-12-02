@@ -94,20 +94,20 @@ async function storeBody(db,url,text,source){
   .bind(url,metrics.chars,metrics.words,metrics.minutes,metrics.cjk,metrics.english,source,body,hash,iso(),iso()).run();
  return rowFor(db,url);
 }
-async function readHtml(response){
+export async function readLimitedText(response,maxBytes=MAX_HTML){
  const reader=response.body?.getReader();
  if(!reader)return null;
  const parts=[],decoder=new TextDecoder();let n=0;
  try{
   while(true){
    const {done,value}=await reader.read();if(done)break;
-   n+=value.byteLength;if(n>MAX_HTML)return null;
+   n+=value.byteLength;if(n>maxBytes)return null;
    parts.push(decoder.decode(value,{stream:true}));
   }
   return parts.join('')+decoder.decode();
  }finally{try{await reader.cancel()}catch{}}
 }
-export async function fetchReadingText(url,fetcher=fetch){
+export async function fetchReadingText(url,fetcher=fetch,selectHtml=html=>html){
  const start=safeArticleUrl(url);if(!start)return null;
  try{
   let target=start,response;
@@ -121,11 +121,11 @@ export async function fetchReadingText(url,fetcher=fetch){
    break;
   }
   if(!response?.ok||!/(?:text\/html|application\/xhtml\+xml)/i.test(response.headers.get('content-type')||'')||Number(response.headers.get('content-length')||0)>MAX_HTML)return null;
-  const html=await readHtml(response);if(!html)return null;
+  const html=await readLimitedText(response);if(!html)return null;
   if(!/<(?:article|main)\b[^>]*>[\s\S]*?<\/(?:article|main)>/i.test(html))return null;
   if(/<title[^>]*>\s*(?:Just a moment|Access Denied|Attention Required|Verify|安全驗證)/i.test(html))return null;
   if(/"isAccessibleForFree"\s*:\s*(?:false|"false")/i.test(html))return null;
-  const text=extractArticle(html,{preserveHeadings:true});
+  const text=extractArticle(selectHtml(html)||'',{preserveHeadings:true});
   return safeText(text)?text:null;
  }catch{return null;}
 }

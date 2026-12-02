@@ -1,5 +1,9 @@
 import {normalUrl} from './data.js';
 import {inspect,sameArticle,trustedTitle} from './metadata.js';
+import {safeArticleUrl} from './auto-summary.js';
+import {fetchReadingText,readLimitedText} from './reading.js';
+import {summarizeSubmittedArticle} from './summary-repair.js';
+import {extractArticle} from './triage.js';
 
 // Never suggest a discussion by approximate title. Only an exact source URL match
 // may create a Hacker News reference, with the most-discussed exact thread preferred.
@@ -60,4 +64,43 @@ export async function lookupReference(raw,transport=fetch) {
   try{info=await inspect(url,transport);}catch{}
   const title=info?.title||u.hostname;
   return {found:!!info,reference:{url,title,kind:'link'}};
+}
+
+const githubReadme=html=>[...html.matchAll(/<article\b([^>]*)>[\s\S]*?<\/article>/gi)]
+  .find(([,attributes])=>/\bclass="[^"]*\bmarkdown-body\b[^"]*"/i.test(attributes))?.[0];
+
+async function referenceText(url,transport) {
+  const source=new URL(url);
+  const repo=source.hostname==='github.com'&&source.pathname.match(/^\/([\w.-]+)\/([\w.-]+)\/?$/);
+  if(repo){
+    const html=await fetchReadingText(url,transport,githubReadme);
+    if(html)return html;
+    const api='https://api.github.com/repos/'+repo.slice(1).map(encodeURIComponent).join('/')+'/readme';
+    const response=await transport(api,{redirect:'error',signal:AbortSignal.timeout(4500),
+      headers:{Accept:'application/vnd.github.raw+json','User-Agent':'blog-bookmarks'}});
+    if(response.ok&&/^(?:text\/plain|application\/vnd\.github\.raw\+json)\b/i.test(response.headers.get('content-type')||''))
+      return await readLimitedText(response,250000);
+    return null;
+  }
+  const hnId=source.hostname==='news.ycombinator.com'&&source.pathname==='/item'&&source.searchParams.get('id');
+  if(hnId&&/^\d+$/.test(hnId)){
+    const response=await transport('https://hacker-news.firebaseio.com/v0/item/'+hnId+'.json',{
+      redirect:'error',signal:AbortSignal.timeout(4500)
+    });
+    const text=response.ok&&await readLimitedText(response,250000);
+    const story=text&&JSON.parse(text);
+    return story?.type==='story'&&typeof story.text==='string' ? extractArticle('<article>'+story.text+'</article>') : null;
+  }
+  return fetchReadingText(url,transport);
+}
+
+export async function previewReferenceSummary(env,raw,transport=fetch) {
+  const safe=safeArticleUrl(String(raw?.url||'').trim());
+  if(!safe||safe.length>4096)throw Error('請提供有效的公開 HTTPS 參考網址');
+  const url=normalUrl(safe);
+  let text;
+  try{text=(await referenceText(url,transport))?.trim();}catch{}
+  if(!text||text.length<60)throw Error('找不到足夠的參考網頁正文。請換一個網址，或貼入文章全文。');
+  const title=String(raw.title||'').trim().slice(0,500);
+  return {summary:await summarizeSubmittedArticle(env,{title,url},text),saved:false};
 }
