@@ -133,7 +133,7 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
         const injectedStyle = harness.document.getElementById('auto-open-new-articles-style').textContent;
         assert.match(injectedStyle, /\.auto-open-new-articles-seen\s*\{\s*opacity: 0\.68 !important;/);
         assert.match(injectedStyle, /article\.post-item\.auto-open-new-articles-managed > \.post-title/);
-        assert.match(injectedStyle, /padding-left: 34px !important/);
+        assert.match(injectedStyle, /float: left !important/);
         assert.match(injectedStyle, /:not\(\.tm-blog-bookmarks-save\)/);
         assert.equal(newest.classList.contains('auto-open-new-articles-seen'), false);
         assert.equal(previouslyListed.classList.contains('auto-open-new-articles-seen'), true);

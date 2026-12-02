@@ -712,7 +712,8 @@ function preserveBookmarkMath(root) {
         const summaryRect = article.querySelector('.post-summary')?.getBoundingClientRect();
         const collapsed = article.classList?.contains('auto-open-new-articles-collapsed') ||
             !summaryRect || summaryRect.width <= 0 || summaryRect.height <= 0;
-        const titleTop = Math.max(0, titleRect.top - articleRect.top);
+        const titleTop = Math.max(0, Math.min(titleRect.top - articleRect.top,
+            articleRect.bottom - articleRect.top - STAR_HEIGHT - 4));
         const bottomStop = Math.max(titleTop,
             articleRect.bottom - articleRect.top - STAR_HEIGHT - 4);
         const targetTop = pinnedStarY() - articleRect.top - STAR_HEIGHT / 2;
@@ -1786,7 +1787,10 @@ function preserveBookmarkMath(root) {
         // article link arrow or punctuation separators.
         const number = metric.querySelector(kind === 'score' ? 'span' : 'a span');
         if (!number) return;
-        number.classList.add(POPULARITY_CLASS);
+        number.classList.add(POPULARITY_CLASS, 'notranslate');
+        number.setAttribute('translate', 'no');
+        number.style.setProperty('color', '#16130a', 'important');
+        number.style.setProperty('-webkit-text-fill-color', '#16130a', 'important');
 
         const label = kind === 'score' ? '推薦分數' : '留言';
         if (!isLatest || ageHours === null) {
