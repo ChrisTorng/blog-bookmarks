@@ -74,6 +74,7 @@ function preferredRedirect(input2) {
 }
 __name(preferredRedirect, "preferredRedirect");
 var primaryUrl = /* @__PURE__ */ __name((item) => item.redirect_url || item.url, "primaryUrl");
+var REDIRECT_TITLE_KEY = "redirect-title:";
 
 // src/pinyin-dict.js
 var DICT1 = {
@@ -25462,8 +25463,8 @@ var clean = /* @__PURE__ */ __name((s) => String(s || "").replace(/&amp;/g, "&")
 function metadata(html) {
   const tags = [...html.matchAll(/<meta\b[^>]*>/gi)].map((m) => m[0]);
   function find(name) {
-    const tag = tags.find((t) => t.includes('property="' + name + '"') || t.includes('name="' + name + '"'));
-    return tag?.match(/content=["']([^"']*)["']/i)?.[1] || "";
+    const tag = tags.find((t) => t.match(/\s(?:property|name)\s*=\s*(["'])(.*?)\1/i)?.[2]?.toLowerCase() === name);
+    return tag?.match(/\scontent\s*=\s*(["'])(.*?)\1/i)?.[2] || "";
   }
   __name(find, "find");
   return {
@@ -31452,7 +31453,8 @@ async function attachPublicReading(db, items) {
 __name(attachPublicReading, "attachPublicReading");
 
 // src/data.js
-var fields = "b.id,b.slug,b.rss_guid,b.url,b.normalized_url,b.redirect_url,b.title,b.title_original,b.title_zh,b.summary,b.image_url,b.source,b.reference_links,CASE WHEN b.stage=1 AND b.deferred=1 THEN 5 ELSE b.stage END AS status,b.created_at,b.updated_at,b.read_at,b.published_at,b.starred_at, CASE WHEN b.stage=4 THEN COALESCE(b.starred_at,b.published_at,b.created_at) WHEN b.stage=3 THEN COALESCE(b.published_at,b.created_at) ELSE b.created_at END AS status_at,COALESCE((SELECT json_group_array(t.name) FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id),'[]') AS tags";
+var fields = `b.id,b.slug,b.rss_guid,b.url,b.normalized_url,b.redirect_url,b.title,b.title_original,b.title_zh,b.summary,b.image_url,b.source,b.reference_links,CASE WHEN b.stage=1 AND b.deferred=1 THEN 5 ELSE b.stage END AS status,b.created_at,b.updated_at,b.read_at,b.published_at,b.starred_at, CASE WHEN b.stage=4 THEN COALESCE(b.starred_at,b.published_at,b.created_at) WHEN b.stage=3 THEN COALESCE(b.published_at,b.created_at) ELSE b.created_at END AS status_at,COALESCE((SELECT json_group_array(t.name) FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id),'[]') AS tags,
+  NULLIF((SELECT value FROM bookmark_settings WHERE key='${REDIRECT_TITLE_KEY}'||b.redirect_url),'') AS redirect_title`;
 var decode3 = /* @__PURE__ */ __name((row) => {
   if (!row) return row;
   const { reference_links, ...rest } = row;
@@ -46408,7 +46410,6 @@ __name(mathMarkdown, "mathMarkdown");
 // src/public-content.js
 var md2 = mathMarkdown(new lib_default({ html: false, linkify: true, breaks: true, typographer: false }));
 var bookmarkPermalink = /* @__PURE__ */ __name((item) => item.slug ? "/bookmarks/" + encodeURIComponent(item.slug) + "/" : "/bookmarks/view/?id=" + encodeURIComponent(item.id), "bookmarkPermalink");
-var bookmarkTarget = /* @__PURE__ */ __name((item) => item.preferred_url || item.redirect_url || item.url, "bookmarkTarget");
 var bookmarkDate = /* @__PURE__ */ __name((item) => (item.status_at || item.published_at || item.created_at || "").slice(0, 10), "bookmarkDate");
 function bookmarkTags(item, categories = []) {
   const byName = new Map(categories.map((t) => [t.name.toLowerCase(), t]));
@@ -46435,6 +46436,21 @@ function bookmarkSource(url) {
   }
 }
 __name(bookmarkSource, "bookmarkSource");
+function alternateSource(item) {
+  try {
+    const url = new URL(item.redirect_url || item.preferred_url);
+    const original = new URL(item.url);
+    original.hash = "";
+    url.hash = "";
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.href === original.href) return "";
+    const reference2 = item.references?.find((ref) => ref.url === url.href && ref.title !== url.hostname);
+    const label = item.redirect_title?.trim() || reference2?.title?.trim() || url.href;
+    return '<p class="mt-1 text-xs text-gray-600 dark:text-gray-300">\u66FF\u4EE3\u7DB2\u5740 <a href="' + esc(url.href) + '" target="_blank" rel="noopener noreferrer" class="text-primary-500 hover:text-primary-600 underline" style="overflow-wrap:anywhere">' + esc(label) + "</a></p>";
+  } catch {
+    return "";
+  }
+}
+__name(alternateSource, "alternateSource");
 function bookmarkReferences(item) {
   const links = (item.references || []).filter((ref) => {
     try {
@@ -46477,7 +46493,7 @@ function readingStatsHtml(reading) {
 }
 __name(readingStatsHtml, "readingStatsHtml");
 function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", permalink = "", showAdminLink = false, { showReading = true, mathMode = "web" } = {}) {
-  const target = bookmarkTarget(item), date = bookmarkDate(item);
+  const target = item.url, date = bookmarkDate(item);
   const english = '<p class="mt-1 text-sm leading-snug"><a class="text-primary-500 hover:text-primary-600" href="' + esc(target) + '" target="_blank" rel="noopener noreferrer">' + renderMathTitle(item.title_original && item.title_original !== item.title ? item.title_original : "\u539F\u59CB\u7DB2\u9801", mathMode) + "</a></p>";
   let image2 = null;
   try {
@@ -46488,12 +46504,11 @@ function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", perma
   const thumbnail = image2 ? '<a href="' + esc(target) + '" target="_blank" rel="noopener noreferrer" class="mt-2 block w-full max-w-56 md:col-start-2 md:row-span-2 md:mt-0 md:max-w-none" aria-label="\u958B\u555F\u539F\u59CB\u6587\u7AE0"><img src="' + esc(image2) + '" alt="" width="176" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="max-h-40 w-full rounded-md object-contain" style="max-width:100%;height:auto;max-height:160px;object-fit:contain"></a>' : "";
   const summary = item.summary ? '<div class="my-2 text-gray-700 dark:text-gray-200"><div class="prose max-w-none text-sm dark:prose-invert">' + renderSummary(item.summary, item.url, mathMode) + "</div></div>" : "";
   const reading = showReading && item.reading_summary?.summary ? '<section class="my-3 min-w-0" aria-label="\u7CBE\u8B80\u6458\u8981"><p class="font-bold">\u7CBE\u8B80\u6458\u8981</p>' + readingStatsHtml(item.reading_summary) + '<div class="prose max-w-none text-sm dark:prose-invert">' + renderSummary(item.reading_summary.summary, item.url, mathMode) + "</div></section>" : "";
-  const original = target !== item.url ? '<a href="' + esc(item.url) + '" target="_blank" rel="noopener noreferrer" class="hidden max-w-full truncate underline md:inline">\u539F\u59CB\u7DB2\u5740\uFF1A' + esc(item.url) + "</a>" : "";
   const tags = bookmarkTags(item, categories).map((t) => '<a class="text-primary-500" href="/bookmarks/?tag=' + encodeURIComponent(t.id) + '">#' + esc(t.name) + "</a>").join(" ");
   const status = item.status === 4 ? '<span class="text-primary-500">\u2606 \u63A8\u85A6</span>' : item.status !== 3 ? '<span class="text-gray-500">\u672A\u516C\u958B</span>' : "";
   const adminLink = showAdminLink && item.id ? '<a class="text-gray-500 hover:text-primary-500" href="/bookmarks/admin/?edit=' + encodeURIComponent(item.id) + '" target="_blank" rel="noopener noreferrer">\u5F8C\u53F0\u7BA1\u7406 \u2197</a>' : "";
   const relatedNotes = relatedNotesHtml ? '<aside aria-label="\u5F15\u7528\u96A8\u7B46" class="mt-3 min-w-0 rounded-r-lg border-l-4 border-primary-500 bg-gray-50/60 px-3 py-2 dark:bg-gray-800/40"><hr><p><strong>\u5F15\u7528\u96A8\u7B46</strong></p>' + relatedNotesHtml + "</aside>" : "";
-  return '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700"><div class="mb-2 flex items-center justify-between gap-3 text-xs"><time class="text-gray-500" datetime="' + esc(date) + '">' + esc(date) + "</time>" + status + adminLink + '</div><div class="' + (image2 ? "grid grid-cols-1 gap-x-4 md:grid-cols-[minmax(0,1fr)_11rem]" : "block") + '"><div class="min-w-0"><h1 class="text-xl leading-snug font-bold"><a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + esc(permalink || bookmarkPermalink(item)) + '">' + renderMathTitle(item.title, mathMode) + "</a></h1>" + english + '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">' + bookmarkSource(item.url) + original + "</div></div>" + thumbnail + (summary ? '<div class="min-w-0">' + summary + "</div>" : "") + "</div>" + reading + bookmarkReferences(item) + '<div class="mt-2 flex flex-wrap items-center gap-3 text-sm">' + tags + "</div>" + relatedNotes + "</article>";
+  return '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700"><div class="mb-2 flex items-center justify-between gap-3 text-xs"><time class="text-gray-500" datetime="' + esc(date) + '">' + esc(date) + "</time>" + status + adminLink + '</div><div class="' + (image2 ? "grid grid-cols-1 gap-x-4 md:grid-cols-[minmax(0,1fr)_11rem]" : "block") + '"><div class="min-w-0"><h1 class="text-xl leading-snug font-bold"><a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + esc(permalink || bookmarkPermalink(item)) + '">' + renderMathTitle(item.title, mathMode) + "</a></h1>" + english + '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">' + bookmarkSource(item.url) + "</div>" + alternateSource(item) + "</div>" + thumbnail + (summary ? '<div class="min-w-0">' + summary + "</div>" : "") + "</div>" + reading + bookmarkReferences(item) + '<div class="mt-2 flex flex-wrap items-center gap-3 text-sm">' + tags + "</div>" + relatedNotes + "</article>";
 }
 __name(bookmarkArticleHtml, "bookmarkArticleHtml");
 
@@ -48116,6 +48131,75 @@ async function relatedNoteHtml(env, items, mathMode = "web") {
 }
 __name(relatedNoteHtml, "relatedNoteHtml");
 
+// src/redirect-title.js
+var archiveTodayHost = /^(?:www\.)?archive\.(?:is|today|ph|fo|li|md|vn)$/i;
+async function fetchTitle(target, original, transport) {
+  const safe = safeArticleUrl(target);
+  if (!safe) return "";
+  const start = new URL(safe);
+  const archiveToday = archiveTodayHost.test(start.hostname);
+  const archive = archiveToday || start.hostname === "web.archive.org";
+  const canFetch = /* @__PURE__ */ __name((url2) => !archiveToday || !/^\/(?:submit|wip)(?:\/|$)/i.test(url2.pathname), "canFetch");
+  const signal = AbortSignal.timeout(4500);
+  let url = start;
+  for (let attempt = 0; attempt < 3 && canFetch(url); attempt++) {
+    const response = await transport(url.href, { redirect: "manual", signal, headers: { Accept: "text/html" } });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      await response.body?.cancel();
+      const location = response.headers.get("location");
+      if (!location) return "";
+      const next = new URL(location, url);
+      if (next.origin !== start.origin || !safeArticleUrl(next.href) || next.href === url.href) return "";
+      url = next;
+      continue;
+    }
+    if (!response.ok || !/^(?:text\/html|application\/xhtml\+xml)\b/i.test(response.headers.get("content-type") || "")) {
+      await response.body?.cancel();
+      return "";
+    }
+    const html = await readLimitedText(response, 512e3);
+    if (!html) return "";
+    const { title, originalUrl } = metadata(html);
+    if (!trustedTitle(title) || /^(?:(?:attention required|captcha|security check|verify (?:that )?you are human|robot check)\b|保存網頁|請稍等|安全驗證)/i.test(title) || archive && /^(?:wayback machine|internet archive|archive\.\w+|webpage archive)$/i.test(title)) return "";
+    if (originalUrl) {
+      const canonical = new URL(originalUrl, url).href;
+      if (!sameArticle(url.href, canonical) && !(archive && sameArticle(original, canonical))) return "";
+    }
+    return title;
+  }
+  return "";
+}
+__name(fetchTitle, "fetchTitle");
+async function cacheRedirectTitle(db, item, transport = fetch) {
+  if (!item?.redirect_url || item.redirect_title) return false;
+  const key2 = REDIRECT_TITLE_KEY + item.redirect_url;
+  const now = /* @__PURE__ */ new Date();
+  const retryBefore = new Date(now.getTime() - 7 * 864e5).toISOString();
+  const cached2 = await db.prepare("SELECT value,updated_at FROM bookmark_settings WHERE key=?").bind(key2).first();
+  if (cached2 && (cached2.value || cached2.updated_at >= retryBefore)) return false;
+  let title = "";
+  try {
+    title = await fetchTitle(item.redirect_url, item.url, transport);
+  } catch {
+  }
+  const saved = await db.prepare(`INSERT INTO bookmark_settings(key,value,updated_at) VALUES(?,?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
+    WHERE bookmark_settings.value='' AND (excluded.value<>'' OR bookmark_settings.updated_at<?)`).bind(key2, title, now.toISOString(), retryBefore).run();
+  return !!title && !!saved.meta.changes;
+}
+__name(cacheRedirectTitle, "cacheRedirectTitle");
+async function backfillRedirectTitles(db) {
+  const rows = await db.prepare(`SELECT b.url,b.redirect_url
+    FROM bookmarks b LEFT JOIN bookmark_settings s ON s.key=?||b.redirect_url
+    WHERE b.redirect_url IS NOT NULL AND b.stage>=3
+      AND (s.key IS NULL OR (s.value='' AND s.updated_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days')))
+    ORDER BY s.updated_at
+    LIMIT 8`).bind(REDIRECT_TITLE_KEY).all();
+  const results = await Promise.all(rows.results.map((item) => cacheRedirectTitle(db, item)));
+  return results.some(Boolean);
+}
+__name(backfillRedirectTitles, "backfillRedirectTitles");
+
 // src/api.js
 var json2 = /* @__PURE__ */ __name((value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } }), "json");
 async function invalidateAfterWrite(env, ctx) {
@@ -48136,6 +48220,14 @@ async function invalidateAfterWrite(env, ctx) {
   }
 }
 __name(invalidateAfterWrite, "invalidateAfterWrite");
+function refreshRedirectTitle(env, ctx, item) {
+  if (!ctx?.waitUntil || !item?.redirect_url || item.redirect_title) return;
+  ctx.waitUntil(cacheRedirectTitle(env.DB, item).then(async (saved) => {
+    if (saved && (await get(env.DB, item.id, false, false))?.redirect_url === item.redirect_url)
+      await invalidateAfterWrite(env, ctx);
+  }).catch((error2) => console.warn("Bookmark alternative title lookup failed", String(error2))));
+}
+__name(refreshRedirectTitle, "refreshRedirectTitle");
 function opts(url, privateList = false) {
   const filter = url.searchParams.get("filter") || (privateList ? "pending" : "published");
   const defaultSort = privateList && ["pending", "unread", "readPending", "deferred"].includes(filter) ? "old" : "new";
@@ -48174,6 +48266,7 @@ async function createCategorized(env, raw, ctx) {
   const tags = mergeBookmarkTags(raw.tags, inferred);
   const saved = await create(env.DB, { ...raw, tags: tags.length ? tags : ["default"] });
   if (!saved.alreadyExists) await recordClassifierFeedback(env.DB, saved.item, inferred, Array.isArray(raw.tags) ? raw.tags : [], "summary");
+  if (!saved.alreadyExists) refreshRedirectTitle(env, ctx, saved.item);
   if (!saved.alreadyExists && !saved.item.image_url && ctx?.waitUntil) {
     ctx.waitUntil(autoCompleteImage(env, saved.item).catch((e) => console.warn("New bookmark image enrichment failed", String(e))));
   }
@@ -48225,6 +48318,7 @@ async function pageIngest(env, raw, ctx) {
   if (!saved.alreadyExists) {
     await recordClassifierFeedback(env.DB, saved.item, tags, [], "summary-from-fulltext");
     await readingRequest(env, { mode: "store", url: saved.item.url, content, complete: true }, ctx);
+    refreshRedirectTitle(env, ctx, saved.item);
     if (ctx?.waitUntil) ctx.waitUntil(autoCompleteImage(env, saved.item).catch((e) => console.warn("Browser bookmark image:", String(e))));
   }
   return saved;
@@ -48365,14 +48459,16 @@ async function api(req, env, url, ctx) {
       }
       if (req.method === "PATCH") {
         const id = match2[1];
+        const body = await input(req);
         const item = await patch(
           env.DB,
           id,
-          await input(req),
+          body,
           () => env.NOTE_REFERENCES?.hasReference(id),
           env.AI
         );
         if (item && (item.status >= 3 || item._wasPublic)) await invalidateAfterWrite(env, ctx);
+        if ("redirect_url" in body || item?.status >= 3 && "status" in body) refreshRedirectTitle(env, ctx, item);
         return json2(item);
       }
       if (req.method === "DELETE") {
@@ -48597,13 +48693,14 @@ var isPublicPage = /* @__PURE__ */ __name((path2) => path2 === "/bookmarks/" || 
 var worker = {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(pruneReadingBodies(env.DB).catch((error2) => console.warn("Article body pruning failed", String(error2))));
-    ctx.waitUntil(backfillMissingImages(env, 6).then(async (result) => {
-      if (result?.saved > 0 && env.AUTH_MODE !== "local" && ctx?.exports?.PublicCache?.purgePublic) {
+    ctx.waitUntil(Promise.allSettled([backfillMissingImages(env, 6), backfillRedirectTitles(env.DB)]).then(async ([images, titles]) => {
+      for (const result of [images, titles])
+        if (result.status === "rejected") console.error("Bookmark scheduled enrichment failed", String(result.reason));
+      if ((images.value?.saved > 0 || titles.value) && env.AUTH_MODE !== "local" && ctx?.exports?.PublicCache?.purgePublic) {
         await ctx.exports.PublicCache.purgePublic();
         await env.NOTE_REFERENCES.invalidatePublic();
       }
-      return result;
-    }).catch((error2) => console.error("Bookmark scheduled image enrichment/cache purge failed", String(error2))));
+    }).catch((error2) => console.error("Bookmark scheduled cache purge failed", String(error2))));
   },
   async fetch(req, env, ctx, inner2 = false) {
     if (req.method === "HEAD") {
