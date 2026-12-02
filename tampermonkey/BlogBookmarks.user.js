@@ -113,6 +113,11 @@ function structuredBookmarkText() {
  const copy = root.cloneNode(true);
  const text = value => String(value||'').replace(/\s+/g,' ').trim();
  preserveBookmarkMath(copy);
+ for (const group of copy.querySelectorAll('[role="group"][aria-label],[role="tablist"][aria-label]')) {
+  const selected = [...group.querySelectorAll('button[aria-pressed="true"],button[aria-selected="true"],button.active')]
+   .map(button=>text(button.textContent)).filter(Boolean);
+  if (selected.length) group.before(document.createTextNode('\n'+group.getAttribute('aria-label')+': '+selected.join(', ')+'\n'));
+ }
  copy.querySelectorAll(BOOKMARK_PAGE_CHROME).forEach(el => el.remove());
  for (const link of copy.querySelectorAll('a[href]')) {
   const href = link.getAttribute('href');
