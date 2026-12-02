@@ -1,8 +1,9 @@
-import { preferredRedirect, primaryUrl } from './redirect.js';
+import { preferredRedirect, primaryUrl, REDIRECT_TITLE_KEY } from './redirect.js';
 import { ensureSlug, translatedBookmarkSlug } from './slug.js';
 import { needsSummaryRepair } from './metadata.js';
 import { attachPublicReading } from './reading-format.js';
-const fields = "b.id,b.slug,b.rss_guid,b.url,b.normalized_url,b.redirect_url,b.title,b.title_original,b.title_zh,b.summary,b.image_url,b.source,b.reference_links,CASE WHEN b.stage=1 AND b.deferred=1 THEN 5 ELSE b.stage END AS status,b.created_at,b.updated_at,b.read_at,b.published_at,b.starred_at, CASE WHEN b.stage=4 THEN COALESCE(b.starred_at,b.published_at,b.created_at) WHEN b.stage=3 THEN COALESCE(b.published_at,b.created_at) ELSE b.created_at END AS status_at,COALESCE((SELECT json_group_array(t.name) FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id),'[]') AS tags";
+const fields = `b.id,b.slug,b.rss_guid,b.url,b.normalized_url,b.redirect_url,b.title,b.title_original,b.title_zh,b.summary,b.image_url,b.source,b.reference_links,CASE WHEN b.stage=1 AND b.deferred=1 THEN 5 ELSE b.stage END AS status,b.created_at,b.updated_at,b.read_at,b.published_at,b.starred_at, CASE WHEN b.stage=4 THEN COALESCE(b.starred_at,b.published_at,b.created_at) WHEN b.stage=3 THEN COALESCE(b.published_at,b.created_at) ELSE b.created_at END AS status_at,COALESCE((SELECT json_group_array(t.name) FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id),'[]') AS tags,
+  NULLIF((SELECT value FROM bookmark_settings WHERE key='${REDIRECT_TITLE_KEY}'||b.redirect_url),'') AS redirect_title`;
 const decode = row => {
   if(!row)return row;
   const {reference_links,...rest}=row;

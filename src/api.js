@@ -14,6 +14,7 @@ import {validIngestToken,rotateIngestToken} from './token.js';
 import {list,get,byUrl,create,patch,remove,tagsList,renameTag,reviewWindow,createAndAttachTag} from './data.js';
 import {bookmarkArticleHtml,bookmarkPermalink} from './public-content.js';
 import {relatedNoteHtml} from './note-references.js';
+import {cacheRedirectTitle} from './redirect-title.js';
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 // A public bookmark may also appear in Notes/RSS; invalidate both Workers.
 async function invalidateAfterWrite(env,ctx) {
@@ -30,6 +31,13 @@ async function invalidateAfterWrite(env,ctx) {
   failure.publicMessage=failure.message;failure.saved=true;
   throw failure;
  }
+}
+function refreshRedirectTitle(env,ctx,item) {
+ if(!ctx?.waitUntil || !item?.redirect_url || item.redirect_title)return;
+ ctx.waitUntil(cacheRedirectTitle(env.DB,item).then(async saved=>{
+   if(saved && (await get(env.DB,item.id,false,false))?.redirect_url===item.redirect_url)
+     await invalidateAfterWrite(env,ctx);
+ }).catch(error=>console.warn('Bookmark alternative title lookup failed',String(error))));
 }
 export function opts(url,privateList=false){
  const filter=url.searchParams.get('filter')||(privateList?'pending':'published');
@@ -66,6 +74,7 @@ async function createCategorized(env,raw,ctx) {
   const tags=mergeBookmarkTags(raw.tags,inferred);
   const saved=await create(env.DB,{...raw,tags:tags.length?tags:['default']});
   if(!saved.alreadyExists)await recordClassifierFeedback(env.DB,saved.item,inferred,Array.isArray(raw.tags)?raw.tags:[],'summary');
+  if(!saved.alreadyExists)refreshRedirectTitle(env,ctx,saved.item);
   if(!saved.alreadyExists&&!saved.item.image_url&&ctx?.waitUntil){
     ctx.waitUntil(autoCompleteImage(env,saved.item).catch(e=>console.warn('New bookmark image enrichment failed',String(e))));
   }
@@ -117,6 +126,7 @@ async function pageIngest(env,raw,ctx) {
  if(!saved.alreadyExists){
   await recordClassifierFeedback(env.DB,saved.item,tags,[],'summary-from-fulltext');
   await readingRequest(env,{mode:'store',url:saved.item.url,content,complete:true},ctx);
+  refreshRedirectTitle(env,ctx,saved.item);
   if(ctx?.waitUntil)ctx.waitUntil(autoCompleteImage(env,saved.item).catch(e=>console.warn('Browser bookmark image:',String(e))));
  }
  return saved;
@@ -249,9 +259,11 @@ export async function api(req,env,url,ctx){
    if(req.method==='GET'){const item=await get(env.DB,match[1],true);return json(item?(await attachReading(env.DB,[item]))[0]:null);}
    if(req.method==='PATCH'){
     const id=match[1];
-    const item=await patch(env.DB,id,await input(req),
+    const body=await input(req);
+    const item=await patch(env.DB,id,body,
       () => env.NOTE_REFERENCES?.hasReference(id),env.AI);
     if(item&&(item.status>=3||item._wasPublic))await invalidateAfterWrite(env,ctx);
+    if('redirect_url' in body || (item?.status>=3 && 'status' in body))refreshRedirectTitle(env,ctx,item);
     return json(item);
    }
    if(req.method==='DELETE'){

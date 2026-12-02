@@ -82,3 +82,4 @@ export function correctLegacyRedirect(url, redirectUrl) {
 // Existing redirect_url is authoritative: explicitly cleared values return the original URL.
 // Create-time presets still come from preferredRedirect() inside validate().
 export const primaryUrl = item => item.redirect_url || item.url;
+export const REDIRECT_TITLE_KEY = 'redirect-title:';

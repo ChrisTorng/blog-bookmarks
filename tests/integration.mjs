@@ -184,7 +184,9 @@ try{
  assert.equal((await req('/bookmarks/api/admin/?filter=private','GET',undefined,true)).body.total,1);
  assert.equal((await req('/bookmarks/api/')).body.total,0);
  assert.equal((await req('/bookmarks/feed.xml')).text.includes('Sample article'),false);
- const published=await req('/bookmarks/api/admin/'+id,'PATCH',{status:3},true);
+ const sourceUrl='https://example.org/sample?keep=1#fragment';
+ const alternateUrl='https://archive.is/submit/?url='+encodeURIComponent(sourceUrl);
+ const published=await req('/bookmarks/api/admin/'+id,'PATCH',{status:3,redirect_url:alternateUrl},true);
  assert.equal(published.body.status,3);
  assert.equal((await req('/bookmarks/api/tags')).body.find(t=>t.id==='ai').count,1,'publication updates public count');
  assert.equal((await req('/bookmarks/api/')).body.total,1);
@@ -212,11 +214,17 @@ try{
  assert.match(htmlPage.text,/Sample article/,'SSR content appears without browser JS');
  assert.match(htmlPage.text,/Imported description/,'SSR includes full summary');
  assert.match(htmlPage.text,/\/bookmarks\/sample-article\//,'SSR includes a crawlable local permalink');
+ for(const path of ['/bookmarks/','/bookmarks/api/embed/'+id,'/bookmarks/feed.xml']){
+  const {text}=await req(path);
+  assert.ok(text.includes(`href="${sourceUrl}"`),path+' links to the original source');
+  assert.ok(text.includes(`替代網址 <a href="${alternateUrl}"`),path+' exposes the alternate source');
+ }
  const filteredPage=await req('/bookmarks/?tag=ai');
  assert.equal(filteredPage.status,200,filteredPage.text.slice(0,1200));
  const publicDetail=await req('/bookmarks/api/'+id);
  assert.equal(publicDetail.status,200);
  assert.equal(publicDetail.body.id,id);
+ assert.equal(publicDetail.body.redirect_url,alternateUrl);
  assert.match(publicDetail.body.status_at,/^\d{4}-\d{2}-\d{2}$/);
  const starred=await req('/bookmarks/api/admin/'+id,'PATCH',{status:4},true);
  assert.equal(starred.body.status,4);

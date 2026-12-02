@@ -6,6 +6,7 @@ import { relatedNoteHtml } from './note-references.js';
 import { backfillMissingImages } from './auto-image.js';
 import { publicBookmarksList } from './public-list.js';
 import { pruneReadingBodies } from './reading.js';
+import { backfillRedirectTitles } from './redirect-title.js';
 
 // The HTML, JS and CSS live exclusively on GitHub Pages.
 // This Worker serves the API and the dynamic RSS feed only.
@@ -29,15 +30,14 @@ const isPublicPage = (path) =>
 const worker = {
  async scheduled(event,env,ctx){
   ctx.waitUntil(pruneReadingBodies(env.DB).catch(error=>console.warn('Article body pruning failed',String(error))));
-  ctx.waitUntil(backfillMissingImages(env,6).then(async result => {
-    // Published thumbnails can change without an admin save.
-    // Keep their HTML and Notes references fresh after enrichment.
-    if (result?.saved > 0 && env.AUTH_MODE !== 'local' && ctx?.exports?.PublicCache?.purgePublic) {
+  ctx.waitUntil(Promise.allSettled([backfillMissingImages(env,6),backfillRedirectTitles(env.DB)]).then(async ([images,titles]) => {
+    for(const result of [images,titles])
+      if(result.status==='rejected')console.error('Bookmark scheduled enrichment failed',String(result.reason));
+    if ((images.value?.saved > 0 || titles.value) && env.AUTH_MODE !== 'local' && ctx?.exports?.PublicCache?.purgePublic) {
       await ctx.exports.PublicCache.purgePublic();
       await env.NOTE_REFERENCES.invalidatePublic();
     }
-    return result;
-  }).catch(error=>console.error('Bookmark scheduled image enrichment/cache purge failed',String(error))));
+  }).catch(error=>console.error('Bookmark scheduled cache purge failed',String(error))));
  },
  async fetch(req, env, ctx, inner = false) {
   if (req.method === 'HEAD') {
