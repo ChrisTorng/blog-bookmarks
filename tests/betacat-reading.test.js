@@ -133,7 +133,7 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
         const injectedStyle = harness.document.getElementById('auto-open-new-articles-style').textContent;
         assert.match(injectedStyle, /\.auto-open-new-articles-seen\s*\{\s*opacity: 0\.68 !important;/);
         assert.match(injectedStyle, /article\.post-item\.auto-open-new-articles-managed > \.post-title/);
-        assert.match(injectedStyle, /float: left !important/);
+        assert.match(injectedStyle, /display: inline-block !important/);
         assert.match(injectedStyle, /:not\(\.tm-blog-bookmarks-save\)/);
         assert.equal(newest.classList.contains('auto-open-new-articles-seen'), false);
         assert.equal(previouslyListed.classList.contains('auto-open-new-articles-seen'), true);
@@ -567,8 +567,8 @@ describe('BetaCat time-normalized popularity highlighting', () => {
             assert(metric.classList.contains('auto-open-new-articles-popularity'));
             assert(metric.classList.contains('auto-open-new-articles-popularity-hot'));
         }
-        assert(popularityLightness(recent.pointsNumber) < popularityLightness(older.pointsNumber));
-        assert(popularityLightness(recent.commentNumber) < popularityLightness(older.commentNumber));
+        assert(popularityLightness(recent.pointsNumber) > popularityLightness(older.pointsNumber));
+        assert(popularityLightness(recent.commentNumber) > popularityLightness(older.commentNumber));
         // Only numeric glyphs get backgrounds, not chevrons, comment icons or delimiters.
         assert(!recent.score.classList.contains('auto-open-new-articles-popularity'));
         assert(!recent.comment.classList.contains('auto-open-new-articles-popularity'));
@@ -589,14 +589,14 @@ describe('BetaCat time-normalized popularity highlighting', () => {
         const huge = buildPopularityArticle(harness, '702', 500, 240, new Date(now - 3600000).toISOString());
         runAutoOpenScript(harness);
         harness.dispatchDocumentEvent('DOMContentLoaded');
-        assert(popularityLightness(medium.pointsNumber) > popularityLightness(large.pointsNumber));
-        assert(popularityLightness(large.pointsNumber) > popularityLightness(huge.pointsNumber));
-        assert(popularityLightness(medium.commentNumber) > popularityLightness(large.commentNumber));
-        assert(popularityLightness(large.commentNumber) > popularityLightness(huge.commentNumber));
+        assert(popularityLightness(medium.pointsNumber) < popularityLightness(large.pointsNumber));
+        assert(popularityLightness(large.pointsNumber) < popularityLightness(huge.pointsNumber));
+        assert(popularityLightness(medium.commentNumber) < popularityLightness(large.commentNumber));
+        assert(popularityLightness(large.commentNumber) < popularityLightness(huge.commentNumber));
         // The hottest score AND the hottest comment value each use the vivid yellow maximum.
         assert.equal(popularityLightness(huge.pointsNumber), 54);
         assert.equal(popularityLightness(huge.commentNumber), 54);
-        assert(popularityLightness(medium.pointsNumber) >= 80);
+        assert(popularityLightness(medium.pointsNumber) <= 28);
         assert.match(huge.score.title, /本頁相對熱度 100\.0%/);
     });
 
@@ -609,8 +609,8 @@ describe('BetaCat time-normalized popularity highlighting', () => {
         harness.dispatchDocumentEvent('DOMContentLoaded');
         assert.equal(popularityLightness(b.pointsNumber), 54);
         assert.equal(popularityLightness(b.commentNumber), 54);
-        assert(popularityLightness(a.pointsNumber) <= 60);
-        assert(popularityLightness(a.commentNumber) <= 62);
+        assert(popularityLightness(a.pointsNumber) >= 48);
+        assert(popularityLightness(a.commentNumber) >= 46);
     });
 
     test('each metric uses its own page maximum instead of combined score and comment counts', () => {
@@ -622,8 +622,8 @@ describe('BetaCat time-normalized popularity highlighting', () => {
         harness.dispatchDocumentEvent('DOMContentLoaded');
         assert.equal(popularityLightness(mostPoints.pointsNumber), 54);
         assert.equal(popularityLightness(mostComments.commentNumber), 54);
-        assert(popularityLightness(mostPoints.commentNumber) > popularityLightness(mostComments.commentNumber));
-        assert(popularityLightness(mostComments.pointsNumber) > popularityLightness(mostPoints.pointsNumber));
+        assert(popularityLightness(mostPoints.commentNumber) < popularityLightness(mostComments.commentNumber));
+        assert(popularityLightness(mostComments.pointsNumber) < popularityLightness(mostPoints.pointsNumber));
     });
 
     test('a handful of new votes never appears hotter than a sustained fast-growing story', () => {
@@ -639,8 +639,8 @@ describe('BetaCat time-normalized popularity highlighting', () => {
         assert(tiny.commentNumber.classList.contains('auto-open-new-articles-popularity-hot'));
         assert(fast.pointsNumber.classList.contains('auto-open-new-articles-popularity-hot'));
         assert(fast.commentNumber.classList.contains('auto-open-new-articles-popularity-hot'));
-        assert(popularityLightness(tiny.pointsNumber) > popularityLightness(fast.pointsNumber));
-        assert(popularityLightness(tiny.commentNumber) > popularityLightness(fast.commentNumber));
+        assert(popularityLightness(tiny.pointsNumber) < popularityLightness(fast.pointsNumber));
+        assert(popularityLightness(tiny.commentNumber) < popularityLightness(fast.commentNumber));
     });
 
     test('historical archives and missing timestamps keep legible neutral totals, not misleading heat', () => {

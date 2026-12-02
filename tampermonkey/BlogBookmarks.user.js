@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.43
+// @version      0.5.44
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -605,12 +605,13 @@ function preserveBookmarkMath(root) {
         const cjk = Number(reading?.cjk);
         const words = Number.isFinite(english) && english > 0 ? english : 0;
         const chars = Number.isFinite(cjk) && cjk > 0 ? cjk : 0;
-        if (!words && !chars) return { label: '長度未知', color: '#e8eaed' };
+        if (!words && !chars) return { label: '長度未知', color: '#30270b', foreground: '#ffffff' };
         // Compare length, not reading time. Mixed-language counts stay separate.
         const ratio = Math.min(1, (words + chars) / 3000);
         return {
             label: [chars ? chars.toLocaleString('en-US') + ' 字' : '', words ? words.toLocaleString('en-US') + ' words' : ''].filter(Boolean).join(' / '),
-            color: `hsl(50 ${88 + 12 * ratio}% ${96 - 42 * ratio}%)`
+            color: `hsl(50 ${70 + 30 * ratio}% ${12 + 42 * ratio}%)`,
+            foreground: ratio >= .43 ? '#000000' : '#ffffff'
         };
     }
 
@@ -641,6 +642,7 @@ function preserveBookmarkMath(root) {
                 if (control.readingBadge.textContent !== appearance.label)
                     control.readingBadge.textContent = appearance.label;
                 control.readingBadge.style.setProperty('--tm-reading-color', appearance.color);
+                control.readingBadge.style.setProperty('--tm-reading-foreground', appearance.foreground);
             }
             const chip=control.scoreBadge;
             const score = insight && Number.isFinite(Number(insight.publish))
@@ -706,6 +708,21 @@ function preserveBookmarkMath(root) {
     function positionControl(control) {
         const article = control.link.closest('article.post-item');
         if (!article || !article.isConnected) return;
+        // Reuse the existing left gutter; reserve only the missing right-side space.
+        if (window.matchMedia?.('(max-width: 768px) and (orientation: portrait)').matches) {
+            const rect = article.getBoundingClientRect();
+            const viewportRight = document.documentElement.clientWidth || window.innerWidth;
+            const shift = Math.max(0, Math.min(12, rect.left + (control.contentShift || 0) - 4));
+            const padding = Math.max(0, Math.ceil(rect.right + (control.contentShift || 0) - shift - viewportRight + STAR_WIDTH + 4));
+            if (shift !== control.contentShift) {
+                article.style.setProperty('--tm-betacat-content-shift', shift + 'px');
+                control.contentShift = shift;
+            }
+            if (padding !== control.contentPadding) {
+                article.style.setProperty('--tm-betacat-content-padding', padding + 'px');
+                control.contentPadding = padding;
+            }
+        }
         const titleRect = article.querySelector('.post-title')?.getBoundingClientRect();
         if (!titleRect) return;
         const articleRect = article.getBoundingClientRect();
@@ -1168,8 +1185,9 @@ function preserveBookmarkMath(root) {
                 display: inline !important; margin-inline-start: .4em !important;
                 padding: 1px 3px !important; border-radius: 4px !important;
                 font-size: inherit !important; font-weight: 700 !important;
-                color: #16130a !important; -webkit-text-fill-color: #16130a !important;
-                background-color: var(--tm-reading-color, #e8eaed) !important;
+                color: var(--tm-reading-foreground, #ffffff) !important;
+                -webkit-text-fill-color: var(--tm-reading-foreground, #ffffff) !important;
+                background-color: var(--tm-reading-color, #30270b) !important;
                 color-scheme: only light !important; opacity: 1 !important;
                 white-space: nowrap !important; font-variant-numeric: tabular-nums !important;
             }
@@ -1294,9 +1312,9 @@ function preserveBookmarkMath(root) {
                 display: inline !important;
                 padding: 1px 3px !important;
                 border-radius: 4px !important;
-                background-color: #e8eaed !important;
-                color: #16130a !important;
-                -webkit-text-fill-color: #16130a !important;
+                background-color: #30270b !important;
+                color: var(--tm-popularity-foreground, #ffffff) !important;
+                -webkit-text-fill-color: var(--tm-popularity-foreground, #ffffff) !important;
                 color-scheme: only light !important;
                 font-weight: 800 !important;
                 font-variant-numeric: tabular-nums !important;
@@ -1306,9 +1324,7 @@ function preserveBookmarkMath(root) {
                 -webkit-box-decoration-break: clone !important;
             }
             article.post-item .post-meta .${POPULARITY_CLASS}.${POPULARITY_HOT_CLASS} {
-                background-color: var(--tm-popularity-color, #fff1ce) !important;
-                color: #16130a !important;
-                -webkit-text-fill-color: #16130a !important;
+                background-color: var(--tm-popularity-color, #30270b) !important;
             }
             article.post-item .post-meta .score > i,
             article.post-item .post-meta .comment a > i {
@@ -1350,27 +1366,48 @@ function preserveBookmarkMath(root) {
             article.post-item.${MANAGED_CLASS} { padding-left: 0 !important; }
             article.post-item.${MANAGED_CLASS} > .post-title {
                 position: relative !important;
-                display: flow-root !important;
+                display: block !important;
                 padding-left: 0 !important;
                 box-sizing: border-box !important;
             }
+            /* The site/translator may set title links to block or flex.
+               Force ordinary inline text flow so later lines use the whole width. */
+            article.post-item > .post-title a,
+            article.post-item > .post-title > font,
+            article.post-item > .post-title > span {
+                display: inline !important;
+                float: none !important; clear: none !important;
+                white-space: normal !important;
+            }
             article.post-item > .post-title > .${ITEM_TOGGLE_CLASS} {
                 position: static !important;
-                float: left !important;
+                display: inline-block !important;
+                float: none !important; clear: none !important;
                 transform: none !important;
-                width: 24px !important;
-                height: 1em !important;
-                line-height: 1 !important;
-                font-size: inherit !important;
-                margin: 0 .22em 0 0 !important;
+                width: 26px !important;
+                height: 26px !important;
+                line-height: 24px !important;
+                font-size: 16px !important;
+                vertical-align: middle !important;
+                margin: 0 5px 0 0 !important;
                 box-sizing: border-box !important;
+            }
+            @media (max-width: 768px) and (orientation: portrait) {
+                article.post-item {
+                    left: calc(0px - var(--tm-betacat-content-shift, 0px)) !important;
+                    padding-right: var(--tm-betacat-content-padding, 0px) !important;
+                    box-sizing: border-box !important;
+                }
+                article.post-item.${COLLAPSED_CLASS} > .post-title {
+                    padding-right: 0 !important;
+                }
             }
             article.post-item.${COLLAPSED_CLASS} {
                 min-height: 60px !important;
                 box-sizing: border-box !important;
             }
-            article.post-item.${COLLAPSED_CLASS} > .post-title {
-                padding-right: 30px !important;
+            @media (min-width: 769px), (orientation: landscape) {
+                article.post-item.${COLLAPSED_CLASS} > .post-title { padding-right: 30px !important; }
             }
             .day-nav > a.newer, .day-nav > a.older {
                 display: none !important;
@@ -1789,8 +1826,9 @@ function preserveBookmarkMath(root) {
         if (!number) return;
         number.classList.add(POPULARITY_CLASS, 'notranslate');
         number.setAttribute('translate', 'no');
-        number.style.setProperty('color', '#16130a', 'important');
-        number.style.setProperty('-webkit-text-fill-color', '#16130a', 'important');
+        number.style.setProperty('--tm-popularity-foreground', '#ffffff');
+        number.style.setProperty('color', 'var(--tm-popularity-foreground)', 'important');
+        number.style.setProperty('-webkit-text-fill-color', 'var(--tm-popularity-foreground)', 'important');
 
         const label = kind === 'score' ? '推薦分數' : '留言';
         if (!isLatest || ageHours === null) {
@@ -1806,8 +1844,9 @@ function preserveBookmarkMath(root) {
         // Linear normalization to the hottest visible listing; no logarithm,
         // fixed rate threshold, discrete bands or saturation plateau.
         // A page of similarly popular articles gives all of them bright yellow.
-        const saturation = 88 + 12 * relativeHeat;
-        const lightness = 96 - 42 * relativeHeat;
+        const saturation = 70 + 30 * relativeHeat;
+        const lightness = 12 + 42 * relativeHeat;
+        number.style.setProperty('--tm-popularity-foreground', relativeHeat >= .43 ? '#000000' : '#ffffff');
         number.classList.add(POPULARITY_HOT_CLASS);
         number.style.setProperty('--tm-popularity-color',
             `hsl(50 ${saturation.toFixed(3)}% ${lightness.toFixed(3)}%)`);
