@@ -9,7 +9,6 @@ const md = mathMarkdown(new MarkdownIt({html:false,linkify:true,breaks:true,typo
 export const bookmarkPermalink = item => item.slug
   ? '/bookmarks/' + encodeURIComponent(item.slug) + '/'
   : '/bookmarks/view/?id=' + encodeURIComponent(item.id);
-export const bookmarkTarget = item => item.preferred_url || item.redirect_url || item.url;
 export const bookmarkDate = item => (item.status_at || item.published_at || item.created_at || '').slice(0,10);
 
 export function bookmarkTags(item,categories=[]) {
@@ -31,6 +30,19 @@ export function bookmarkSource(url) {
       '<img src="https://www.google.com/s2/favicons?domain='+encodeURIComponent(u.hostname)+
       '&amp;sz=32" alt="" width="16" height="16" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="h-4 w-4 shrink-0 rounded-sm">'+
       '&nbsp;<span class="min-w-0 truncate">'+esc(label)+'</span></span>';
+  }catch{return ''}
+}
+function alternateSource(item) {
+  try {
+    const url=new URL(item.redirect_url || item.preferred_url);
+    const original=new URL(item.url);
+    original.hash='';
+    url.hash='';
+    if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.href===original.href)return '';
+    const reference=item.references?.find(ref=>ref.url===url.href && ref.title!==url.hostname);
+    const label=item.redirect_title?.trim() || reference?.title?.trim() || url.href;
+    return '<p class="mt-1 text-xs text-gray-600 dark:text-gray-300">替代網址 <a href="'+esc(url.href)+
+      '" target="_blank" rel="noopener noreferrer" class="text-primary-500 hover:text-primary-600 underline" style="overflow-wrap:anywhere">'+esc(label)+'</a></p>';
   }catch{return ''}
 }
 export function bookmarkReferences(item) {
@@ -79,7 +91,7 @@ export function readingStatsHtml(reading) {
 // The article is the canonical public content contract: the Worker detail and
 // both RSS representations use this exact complete HTML, not parallel summaries.
 export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',permalink='',showAdminLink=false,{showReading=true,mathMode='web'}={}) {
-  const target=bookmarkTarget(item),date=bookmarkDate(item);
+  const target=item.url,date=bookmarkDate(item);
   const english='<p class="mt-1 text-sm leading-snug"><a class="text-primary-500 hover:text-primary-600" href="'+esc(target)+'" target="_blank" rel="noopener noreferrer">'+renderMathTitle(item.title_original && item.title_original!==item.title ? item.title_original : '原始網頁',mathMode)+'</a></p>';
   let image=null;
   try {
@@ -98,8 +110,6 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
   const reading=showReading && item.reading_summary?.summary
     ? '<section class="my-3 min-w-0" aria-label="精讀摘要"><p class="font-bold">精讀摘要</p>'+readingStatsHtml(item.reading_summary)+'<div class="prose max-w-none text-sm dark:prose-invert">'+renderSummary(item.reading_summary.summary,item.url,mathMode)+'</div></section>' : '';
   // Keep source metadata with the title, before the thumbnail and all summaries.
-  const original=target!==item.url
-    ? '<a href="'+esc(item.url)+'" target="_blank" rel="noopener noreferrer" class="hidden max-w-full truncate underline md:inline">原始網址：'+esc(item.url)+'</a>' : '';
   const tags=bookmarkTags(item,categories).map(t=>
     '<a class="text-primary-500" href="/bookmarks/?tag='+encodeURIComponent(t.id)+'">#'+esc(t.name)+'</a>').join(' ');
   const status=item.status===4?'<span class="text-primary-500">☆ 推薦</span>':
@@ -117,7 +127,7 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
     esc(permalink || bookmarkPermalink(item))+'">'+renderMathTitle(item.title,mathMode)+'</a></h1>'+
     english+
     '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">'+
-    bookmarkSource(item.url)+original+'</div></div>'+thumbnail+(summary?'<div class="min-w-0">'+summary+'</div>':'')+'</div>'+reading+
+    bookmarkSource(item.url)+'</div>'+alternateSource(item)+'</div>'+thumbnail+(summary?'<div class="min-w-0">'+summary+'</div>':'')+'</div>'+reading+
     bookmarkReferences(item)+
     '<div class="mt-2 flex flex-wrap items-center gap-3 text-sm">'+tags+'</div>'+relatedNotes+'</article>';
 }

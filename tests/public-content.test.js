@@ -106,3 +106,21 @@ test('source favicon and URL immediately follow original title before thumbnail 
   const xml=rss([entry],'https://christorng.idv.tw','','',categories);
   assert.match(xml, /My psychophysics as a bilateral cochlear implant user<\/a><\/p><div[^>]*><span[^>]*><img[^>]*google\.com\/s2\/favicons/);
 });
+
+test('public bookmark variants keep the original and alternative destinations independently accessible',()=>{
+  const alternate='https://archive.is/submit/?url=https%3A%2F%2Fclaude.ai%2Fartifact%2Fabc&test=2';
+  const entry={...item,redirect_url:alternate,preferred_url:alternate,image_url:'https://example.org/thumb.webp'};
+  const url=alternate.replace('&','&amp;');
+  const title='Archive view <verified>';
+  const titled={...entry,redirect_title:title};
+  const html=bookmarkArticleHtml(titled,categories);
+  assert.match(html, /href="https:\/\/claude\.ai\/artifact\/abc"[^>]+>My psychophysics/);
+  assert.match(html, /href="https:\/\/claude\.ai\/artifact\/abc"[^>]+aria-label="開啟原始文章"/);
+  assert.ok(html.includes(`替代網址 <a href="${url}"`));
+  assert.ok(html.includes('overflow-wrap:anywhere">Archive view &lt;verified&gt;</a>'));
+  assert.ok(bookmarkArticleHtml(entry).includes(`overflow-wrap:anywhere">${url}</a>`));
+  assert.ok(bookmarkArticleHtml({...entry,references:[{url:alternate,title:'Saved reference title'}]}).includes('overflow-wrap:anywhere">Saved reference title</a>'));
+  assert.ok(rss([titled],'https://christorng.idv.tw').includes(`替代網址 <a href="${url}"`));
+  assert.doesNotMatch(bookmarkArticleHtml({...item,preferred_url:item.url}),/替代網址/);
+  assert.doesNotMatch(bookmarkArticleHtml({...item,redirect_url:'javascript:alert(1)'}),/替代網址|javascript:/);
+});

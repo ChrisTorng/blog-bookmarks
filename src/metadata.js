@@ -9,8 +9,8 @@ const clean=s=>String(s||'').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replac
 export function metadata(html) {
   const tags=[...html.matchAll(/<meta\b[^>]*>/gi)].map(m=>m[0]);
   function find(name) {
-    const tag=tags.find(t=>t.includes('property="'+name+'"')||t.includes('name="'+name+'"'));
-    return tag?.match(/content=["']([^"']*)["']/i)?.[1]||'';
+    const tag=tags.find(t=>t.match(/\s(?:property|name)\s*=\s*(["'])(.*?)\1/i)?.[2]?.toLowerCase()===name);
+    return tag?.match(/\scontent\s*=\s*(["'])(.*?)\1/i)?.[2]||'';
   }
   return {title:clean(find('og:title')||html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]),
     description:clean(find('og:description')||find('description')), originalUrl:clean(find('og:url'))};
