@@ -98,7 +98,11 @@ function buildHackerNewsArticle(harness, id, title) {
     article.className = 'post-item';
     const titleContainer = harness.document.createElement('div');
     titleContainer.className = 'post-title';
-    titleContainer.appendChild(createLink(harness.document, `https://example.com/${id}`, { textContent: title }));
+    const heading = harness.document.createElement('h3');
+    const titleLink = createLink(harness.document, `https://example.com/${id}`, { textContent: title });
+    titleLink.className = 'post-url';
+    heading.appendChild(titleLink);
+    titleContainer.appendChild(heading);
     article.appendChild(titleContainer);
     const commentLink = createLink(harness.document, `https://news.ycombinator.com/item?id=${id}`, {
         textContent: 'comments'
@@ -143,7 +147,9 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
         const itemToggle = previouslyListed.querySelector('.auto-open-new-articles-item-toggle');
         assert.equal(itemToggle.textContent, '▶');
         assert.equal(itemToggle.getAttribute('aria-expanded'), 'false');
-        assert.equal(itemToggle.parentNode, previouslyListed.querySelector('.post-title'));
+        assert.equal(itemToggle.parentNode, previouslyListed.querySelector('.post-title h3'));
+        assert.equal(itemToggle.parentNode.children[0], itemToggle);
+        assert.equal(itemToggle.parentNode.children[1].className, 'post-url');
         assert.equal(previouslyListed.querySelector('.tm-betacat-article-tools'), null);
         itemToggle.click();
         assert.equal(previouslyListed.classList.contains('auto-open-new-articles-collapsed'), false);
@@ -253,6 +259,52 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
         const injectedStyle = harness.document.getElementById('auto-open-new-articles-style').textContent;
         assert.match(injectedStyle, /font-size: 18px !important/);
         assert.match(injectedStyle, /min-height: 44px !important/);
+    });
+
+    test('native footer missing older link is authoritative and newer leads to Latest', () => {
+        const { harness } = createAutoOpenHarness('https://hackernews.betacat.io/daily/2026-03-01/', {}, []);
+        buildHackerNewsDateMenu(harness, ['2026-02-26', '2026-03-01']);
+        buildHackerNewsArticle(harness, '904', 'Archive');
+        const pager = harness.document.createElement('ul');
+        pager.className = 'day-pager';
+        const a = createLink(harness.document, '/', {textContent: 'Front page'});
+        a.setAttribute('rel','prev');
+        pager.appendChild(a);
+        harness.appendToBody(pager);
+        runAutoOpenScript(harness);
+        harness.dispatchDocumentEvent('DOMContentLoaded');
+        const nav = harness.document.querySelector('.auto-open-new-articles-date-nav');
+        assert.equal(nav.children[0].getAttribute('aria-disabled'), 'true');
+        assert.equal(nav.children[2].href, '/');
+        assert.equal(nav.children[2].textContent, '最新消息 ›');
+    });
+
+    test('native footer neighbors override the truncated date menu, reversing native reading order', () => {
+        const { harness } = createAutoOpenHarness('https://hackernews.betacat.io/daily/2026-03-01/', {}, []);
+        buildHackerNewsDateMenu(harness, ['2026-03-08', '2026-03-07']);
+        buildHackerNewsArticle(harness, '903', 'Older archive story');
+        const footer = harness.document.createElement('footer');
+        const pager = harness.document.createElement('ul');
+        pager.className = 'day-pager';
+        for (const [rel, date] of [['prev','2026-03-04'], ['next','2026-02-26']]) {
+            const a = createLink(harness.document, '/daily/' + date + '/', {textContent: date});
+            a.setAttribute('rel', rel);
+            pager.appendChild(a);
+        }
+        footer.appendChild(pager);
+        harness.appendToBody(footer);
+        runAutoOpenScript(harness);
+        harness.dispatchDocumentEvent('DOMContentLoaded');
+        const navs = harness.document.querySelectorAll('.auto-open-new-articles-date-nav');
+        assert.equal(navs.length, 2);
+        for (const nav of navs) {
+            assert.equal(nav.children[0].href, '/daily/2026-02-26/');
+            assert.equal(nav.children[0].textContent, '‹ 02-26');
+            assert.equal(nav.children[2].href, '/daily/2026-03-04/');
+            assert.equal(nav.children[2].textContent, '03-04 ›');
+        }
+        assert.equal(harness.document.documentElement.getAttribute('data-blog-bookmarks-custom-pager'), 'true');
+        assert.match(harness.document.getElementById('auto-open-new-articles-style').textContent, /html\[data-blog-bookmarks-custom-pager\] \.day-pager/);
     });
 
     test('treats the homepage as Latest rather than the newest dated archive', () => {
