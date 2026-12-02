@@ -3,7 +3,7 @@ import {suggestBookmarkTags,mergeBookmarkTags,CLASSIFIER_MODEL,CLASSIFIER_VERSIO
 import {bulkStatus,updateTags} from './ingest.js';
 import {review,invalidSummary} from './metadata.js';
 import {safeArticleUrl} from './auto-summary.js';
-import {lookupReference} from './references.js';
+import {lookupReference,previewReferenceSummary} from './references.js';
 import {needsSummaryRepair,repairCandidates,readSubmittedContent,commitArticleSummary,summarizeSubmittedArticle} from './summary-repair.js';
 import {autoReviewNewSummary} from './auto-summary.js';
 import {autoCompleteImage,backfillMissingImages} from './auto-image.js';
@@ -209,6 +209,9 @@ export async function api(req,env,url,ctx){
   }
   if(p==='/bookmarks/api/admin/reference/lookup' && req.method==='POST'){
     return json(await lookupReference(await input(req)));
+  }
+  if(p==='/bookmarks/api/admin/reference/summary' && req.method==='POST'){
+    return json(await previewReferenceSummary(env,await input(req)));
   }
   if(p==='/bookmarks/api/admin/enrich' && req.method==='POST'){
     const body=await input(req);
