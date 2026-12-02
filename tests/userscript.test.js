@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../tampermonkey/BlogBookmarks.user.js', imp
 test('userscript installs from blog-bookmarks and parses', () => {
   assert.doesNotThrow(() => new Function(source));
   assert.match(source, /\/\/ @name\s+Blog Bookmarks\n/);
-  assert.match(source, /\/\/ @version\s+0\.5\.43\n/);
+  assert.match(source, /\/\/ @version\s+0\.5\.44\n/);
   assert.match(source, /raw\.githubusercontent\.com\/ChrisTorng\/blog-bookmarks\/main\/tampermonkey\/BlogBookmarks\.user\.js/);
   assert.match(source, /\/\/ @match\s+https:\/\/hackernews\.betacat\.io\/\*/);
   assert.doesNotMatch(source, /cloudmark-christorng|cloudmark\.site/);
@@ -281,14 +281,17 @@ test('reading controls freeze document coordinates and scale during pinch zoom',
  });
 
 test('compact BetaCat title and translation-preserving collapsed layout', () => {
-  assert.match(source, /float: left !important/);
+  assert.match(source, /display: inline-block !important/);
   assert.match(source, /height: 0 !important; min-height: 0 !important; max-height: 0 !important/);
   assert.match(source, /if \(meta\) meta\.appendChild\(readingBadge\)/);
-  assert.match(source, /-webkit-text-fill-color: #16130a !important/);
+  assert.match(source, /-webkit-text-fill-color: var\(--tm-reading-foreground/);
   const fn = source.match(/    function readingAppearance\(reading\) \{[\s\S]*?\n    \}/)[0];
   const appearance = new Function(fn + ';return readingAppearance')();
   assert.equal(appearance({english:539,minutes:3}).label,'539 words');
   assert.equal(appearance({cjk:1500,english:50}).label,'1,500 字 / 50 words');
   assert.equal(appearance(null).label,'長度未知');
   assert.notEqual(appearance({english:539}).color,appearance({english:2000}).color);
+  assert.equal(appearance({english:539}).foreground,'#ffffff');
+  assert.equal(appearance({english:2971}).foreground,'#000000');
+  assert.match(source, /--tm-betacat-content-padding/);
 });
