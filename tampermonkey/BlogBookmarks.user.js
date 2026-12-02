@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.42
+// @version      0.5.43
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -261,8 +261,8 @@ function preserveBookmarkMath(root) {
     const ENDPOINT = 'https://christorng.idv.tw/bookmarks/api/ingest';
     const TOKEN_KEY = 'blog-bookmarks-ingest-token';
     const BUTTON_CLASS = 'tm-blog-bookmarks-save';
-    const STAR_WIDTH = 38;
-    const STAR_HEIGHT = 52;
+    const STAR_WIDTH = 30;
+    const STAR_HEIGHT = 56;
     const ERROR_CLASS = 'tm-bookmarks-error-notice';
     const controls = new Map();
     const saved = new Map();
@@ -600,6 +600,20 @@ function preserveBookmarkMath(root) {
         };
     }
 
+    function readingAppearance(reading) {
+        const english = Number(reading?.english);
+        const cjk = Number(reading?.cjk);
+        const words = Number.isFinite(english) && english > 0 ? english : 0;
+        const chars = Number.isFinite(cjk) && cjk > 0 ? cjk : 0;
+        if (!words && !chars) return { label: '長度未知', color: '#e8eaed' };
+        // Compare length, not reading time. Mixed-language counts stay separate.
+        const ratio = Math.min(1, (words + chars) / 3000);
+        return {
+            label: [chars ? chars.toLocaleString('en-US') + ' 字' : '', words ? words.toLocaleString('en-US') + ' words' : ''].filter(Boolean).join(' / '),
+            color: `hsl(50 ${88 + 12 * ratio}% ${96 - 42 * ratio}%)`
+        };
+    }
+
     function render() {
         for (const [link, control] of controls) {
             if (!link.isConnected || !control.button.isConnected) {
@@ -623,9 +637,10 @@ function preserveBookmarkMath(root) {
             }
             const insight=previewScores.get(url);
             if (control.readingBadge) {
-                const r=insight?.reading;
-                const label=r?.minutes!=null?((r.cjk||0)>0?(r.cjk+' 字'+(r.english?' / '+r.english+' words':'')):r.english+' words')+' · 約 '+r.minutes+' 分鐘':'長度未知';
-                if(control.readingBadge.textContent!==label)control.readingBadge.textContent=label;
+                const appearance = readingAppearance(insight?.reading);
+                if (control.readingBadge.textContent !== appearance.label)
+                    control.readingBadge.textContent = appearance.label;
+                control.readingBadge.style.setProperty('--tm-reading-color', appearance.color);
             }
             const chip=control.scoreBadge;
             const score = insight && Number.isFinite(Number(insight.publish))
@@ -697,7 +712,7 @@ function preserveBookmarkMath(root) {
         const summaryRect = article.querySelector('.post-summary')?.getBoundingClientRect();
         const collapsed = article.classList?.contains('auto-open-new-articles-collapsed') ||
             !summaryRect || summaryRect.width <= 0 || summaryRect.height <= 0;
-        const titleTop = Math.max(0, titleRect.bottom - articleRect.top - STAR_HEIGHT / 2 - 2);
+        const titleTop = Math.max(0, titleRect.top - articleRect.top);
         const bottomStop = Math.max(titleTop,
             articleRect.bottom - articleRect.top - STAR_HEIGHT - 4);
         const targetTop = pinnedStarY() - articleRect.top - STAR_HEIGHT / 2;
@@ -1052,9 +1067,9 @@ function preserveBookmarkMath(root) {
             const readingBadge=document.createElement('span');
             readingBadge.className='tm-bookmarks-reading-length notranslate';
             readingBadge.setAttribute('translate','no');
-            readingBadge.style.cssText='display:inline-block;font-size:.78em;opacity:.72;margin-inline-start:.5em;white-space:normal';
             readingBadge.textContent='長度未知';
-            link.insertAdjacentElement('afterend',readingBadge);
+            const meta = article.querySelector('.post-meta');
+            if (meta) meta.appendChild(readingBadge);
             const control = { link, button, glyph, scoreBadge, readingBadge, url: sourceAndTarget(link.href).url };
             controls.set(link, control);
             const previewSummary=article.querySelector('.post-summary');
@@ -1086,7 +1101,7 @@ function preserveBookmarkMath(root) {
                 display: flex !important; flex-direction: column !important;
                 align-items: center !important; justify-content: center !important;
                 gap: 0 !important;
-                box-sizing: border-box !important; width: 38px !important; height: 52px !important;
+                box-sizing: border-box !important; width: 30px !important; height: 56px !important;
                 margin: 0 !important; padding: 0 !important;
                 border: 1px solid rgba(135,166,194,.7) !important; border-radius: 6px !important;
                 font: 600 24px/1 system-ui,sans-serif !important;
@@ -1117,15 +1132,17 @@ function preserveBookmarkMath(root) {
                 opacity: 1 !important;
             }
             .tm-bookmarks-predict {
-                height: 18px !important; line-height: 18px !important;
-                font: 700 13px/18px system-ui,sans-serif !important;
+                height: 20px !important; line-height: 20px !important;
+                font: 700 12px/20px system-ui,sans-serif !important;
                 font-variant-numeric: tabular-nums !important;
                 color: var(--tm-bookmarks-score-fg, #ffffff) !important;
+                -webkit-text-fill-color: var(--tm-bookmarks-score-fg, #ffffff) !important;
+                color-scheme: only light !important;
                 background: var(--tm-bookmarks-score-bg, rgba(63,63,48,.82)) !important;
             }
             .tm-bookmarks-glyph {
-                height: 32px !important; line-height: 32px !important;
-                font: 600 26px/32px system-ui,sans-serif !important;
+                height: 34px !important; line-height: 34px !important;
+                font: 600 24px/34px system-ui,sans-serif !important;
                 color: #b9f4c9 !important;
                 background: rgba(37,68,50,.80) !important;
             }
@@ -1145,6 +1162,15 @@ function preserveBookmarkMath(root) {
                 border: 2px solid #d21d2b !important; outline: 2px solid #d21d2b !important;
                 outline-offset: 0 !important; box-shadow: 0 0 0 1px #fff !important;
                 opacity: 1 !important;
+            }
+            article.post-item .post-meta .tm-bookmarks-reading-length {
+                display: inline !important; margin-inline-start: .4em !important;
+                padding: 1px 3px !important; border-radius: 4px !important;
+                font-size: inherit !important; font-weight: 700 !important;
+                color: #16130a !important; -webkit-text-fill-color: #16130a !important;
+                background-color: var(--tm-reading-color, #e8eaed) !important;
+                color-scheme: only light !important; opacity: 1 !important;
+                white-space: nowrap !important; font-variant-numeric: tabular-nums !important;
             }
             #tm-bookmarks-errors-top, #tm-bookmarks-errors-bottom {
                 position: fixed !important; right: 8px !important;
@@ -1249,10 +1275,8 @@ function preserveBookmarkMath(root) {
     const STYLE_ID = 'auto-open-new-articles-style';
 
     function ensureStyles() {
-        if (document.getElementById(STYLE_ID)) {
-            return;
-        }
-
+        const previousStyle = document.getElementById(STYLE_ID);
+        if (previousStyle) previousStyle.remove();
         const style = document.createElement('style');
         style.id = STYLE_ID;
         style.textContent = `
@@ -1270,7 +1294,9 @@ function preserveBookmarkMath(root) {
                 padding: 1px 3px !important;
                 border-radius: 4px !important;
                 background-color: #e8eaed !important;
-                color: #202124 !important;
+                color: #16130a !important;
+                -webkit-text-fill-color: #16130a !important;
+                color-scheme: only light !important;
                 font-weight: 800 !important;
                 font-variant-numeric: tabular-nums !important;
                 text-shadow: none !important;
@@ -1280,7 +1306,8 @@ function preserveBookmarkMath(root) {
             }
             article.post-item .post-meta .${POPULARITY_CLASS}.${POPULARITY_HOT_CLASS} {
                 background-color: var(--tm-popularity-color, #fff1ce) !important;
-                color: #382b0b !important;
+                color: #16130a !important;
+                -webkit-text-fill-color: #16130a !important;
             }
             article.post-item .post-meta .score > i,
             article.post-item .post-meta .comment a > i {
@@ -1291,7 +1318,13 @@ function preserveBookmarkMath(root) {
                 color: #5687aa !important;
             }
             .${COLLAPSED_CLASS} > :not(.post-title):not(.${ITEM_TOGGLE_CLASS}):not(.tm-blog-bookmarks-save) {
-                display: none !important;
+                /* Keep the original text in layout/DOM for native Edge translation.
+                   A zero-height clipped box is not display:none or visibility:hidden. */
+                display: block !important;
+                height: 0 !important; min-height: 0 !important; max-height: 0 !important;
+                overflow: hidden !important;
+                padding-block: 0 !important; margin-block: 0 !important;
+                border-block-width: 0 !important; pointer-events: none !important;
             }
             .${MANAGED_CLASS} {
                 position: relative !important;
@@ -1316,18 +1349,27 @@ function preserveBookmarkMath(root) {
             article.post-item.${MANAGED_CLASS} { padding-left: 0 !important; }
             article.post-item.${MANAGED_CLASS} > .post-title {
                 position: relative !important;
-                padding-left: 34px !important;
+                display: flow-root !important;
+                padding-left: 0 !important;
                 box-sizing: border-box !important;
             }
             article.post-item > .post-title > .${ITEM_TOGGLE_CLASS} {
-                position: absolute !important;
-                left: 0 !important;
-                top: 50% !important;
-                transform: translateY(-50%) !important;
-                width: 28px !important;
-                height: 28px !important;
-                line-height: 26px !important;
-                z-index: 1 !important;
+                position: static !important;
+                float: left !important;
+                transform: none !important;
+                width: 24px !important;
+                height: 1em !important;
+                line-height: 1 !important;
+                font-size: inherit !important;
+                margin: 0 .22em 0 0 !important;
+                box-sizing: border-box !important;
+            }
+            article.post-item.${COLLAPSED_CLASS} {
+                min-height: 60px !important;
+                box-sizing: border-box !important;
+            }
+            article.post-item.${COLLAPSED_CLASS} > .post-title {
+                padding-right: 30px !important;
             }
             .day-nav > a.newer, .day-nav > a.older {
                 display: none !important;
@@ -1518,7 +1560,7 @@ function preserveBookmarkMath(root) {
     function createLatestControl() {
         const control = document.createElement('a');
         control.href = '/';
-        control.textContent = 'Latest ›';
+        control.textContent = '最新消息 ›';
         control.title = 'Open latest articles';
         return control;
     }
@@ -1635,13 +1677,14 @@ function preserveBookmarkMath(root) {
         }
 
         const navigation = document.createElement('nav');
-        navigation.className = DATE_NAV_CLASS;
+        navigation.className = DATE_NAV_CLASS + ' notranslate';
+        navigation.setAttribute('translate', 'no');
         navigation.setAttribute('aria-label', 'Hacker News Summary date navigation');
 
         const previous = createDateControl(availableDates[currentIndex - 1], 'previous');
         const current = document.createElement('a');
         current.href = isLatest ? '/' : `/daily/${displayedDate}`;
-        current.textContent = isLatest ? 'Latest' : formatShortDate(displayedDate);
+        current.textContent = isLatest ? '最新消息' : formatShortDate(displayedDate);
         current.title = isLatest ? 'Open latest articles' : 'Open this daily archive';
         const next = isLatest
             ? createDateControl(null, 'next')
@@ -1680,6 +1723,8 @@ function preserveBookmarkMath(root) {
             }
         });
 
+        // Keep canonical controls even if a translator clones children in-place.
+        const canonicalLinks = new Map([topNavigation, bottomNavigation].map(nav => [nav, Array.from(nav.children).slice(0, 3)]));
         // Translation/legacy scripts may clone or move the controls. Keep precisely one
         // at each end, without recomputing the acquisition time.
         function reconcileNavigation() {
@@ -1687,6 +1732,20 @@ function preserveBookmarkMath(root) {
             document.querySelectorAll(`.${DATE_NAV_CLASS}`).forEach(nav => {
                 if (nav !== topNavigation && nav !== bottomNavigation) nav.remove();
             });
+            for (const [nav, links] of canonicalLinks) {
+                const timeKinds = new Set();
+                for (const child of Array.from(nav.children)) {
+                    if (links.includes(child)) continue;
+                    const kind = child.classList.contains('previous') ? 'previous' : child.classList.contains('current') ? 'current' : null;
+                    if (child.classList.contains(UPDATE_TIME_CLASS) && kind && !timeKinds.has(kind)) {
+                        timeKinds.add(kind);
+                    } else child.remove();
+                }
+                links.forEach((link, index) => {
+                    if (nav.children[index] !== link)
+                        nav.insertBefore(link, nav.children[index] || null);
+                });
+            }
             const before = Array.from(first.parentNode.children);
             if (before[before.indexOf(first) - 1] !== topNavigation) {
                 topNavigation.remove();
@@ -1702,7 +1761,8 @@ function preserveBookmarkMath(root) {
             const touchesNavigation = node => node?.matches?.(`.${DATE_NAV_CLASS}`)
                 || node?.querySelector?.(`.${DATE_NAV_CLASS}`);
             const observer = new MutationObserver(records => {
-                if (records.some(record => [...record.addedNodes, ...record.removedNodes].some(touchesNavigation)))
+                if (records.some(record => record.target === topNavigation || record.target === bottomNavigation ||
+                    [...record.addedNodes, ...record.removedNodes].some(touchesNavigation)))
                     reconcileNavigation();
             });
             observer.observe(document.body, { childList: true, subtree: true });
@@ -1869,13 +1929,13 @@ function preserveBookmarkMath(root) {
         const articles = collectHackerNewsArticles(document);
         if (!articles.length) return;
         document.documentElement.setAttribute(NAV_OWNER_ATTR, 'true');
+        ensureStyles();
         // Older installed Auto Open New Articles may already own the collapse controls.
         // Take over only the date navigation rather than creating duplicate buttons.
         if (document.getElementById(ALL_TOGGLE_ID)) {
             addDateNavigation(articles, dated?.[1] || null);
             return;
         }
-        ensureStyles();
         const storageKey = STORAGE_PREFIX + ':hackernews-summary:listings';
         const stored = GM_getValue(storageKey, []);
         setupHackerNewsControls(articles, storageKey, Array.isArray(stored) ? stored : [], dated?.[1] || null);

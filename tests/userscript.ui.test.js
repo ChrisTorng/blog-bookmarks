@@ -137,8 +137,8 @@ test('expanded star uses native CSS fixed positioning between article stops and 
   // Entering from below: dock at the title; relative left extends to the viewport edge.
   placeAt(600, 1250);
   assert.equal(row.button.attrs['data-bookmarks-position'], 'title');
-  assert.equal(row.button.styles.top, '12px');
-  assert.equal(row.button.styles.left, '252px'); // viewport 390 - article left 100 - star 38
+  assert.equal(row.button.styles.top, '0px');
+  assert.equal(row.button.styles.left, '260px'); // viewport 390 - article left 100 - star 30
   assert.equal(row.button.parentNode, row.article);
 
   // The middle mode belongs to CSS, not to per-frame JS coordinate changes.
@@ -157,8 +157,8 @@ test('expanded star uses native CSS fixed positioning between article stops and 
   placeAt(-350, 300);
   assert.equal(row.button.attrs['data-bookmarks-position'], 'bottom');
   assert.equal(row.button.parentNode, row.article);
-  assert.equal(row.button.styles.top, '594px');
-  assert.equal(-350 + 594 + 52, 296);
+  assert.equal(row.button.styles.top, '590px');
+  assert.equal(-350 + 590 + 56, 296);
 });
 
 test('adjacent articles have independent fixed/title stops without competing center stars', () => {
@@ -174,7 +174,7 @@ test('adjacent articles have independent fixed/title stops without competing cen
   assert.equal(current.button.attrs['data-bookmarks-position'], 'center');
   assert.equal(current.button.parentNode, document.body);
   assert.equal(following.button.attrs['data-bookmarks-position'], 'title');
-  assert.equal(following.button.styles.top, '12px');
+  assert.equal(following.button.styles.top, '0px');
 });
 
 test('visual viewport midpoint still controls article transition thresholds', () => {
@@ -199,8 +199,8 @@ test('collapsed or visually hidden summaries pin the star to the title and never
   row.article.collapsed = true;
   api.positionControl(row.control);
   assert.equal(row.button.attrs['data-bookmarks-position'], 'title');
-  assert.equal(row.button.styles.left, '252px');
-  assert.equal(row.button.styles.top, '12px');
+  assert.equal(row.button.styles.left, '260px');
+  assert.equal(row.button.styles.top, '0px');
   assert.equal(row.button.parentNode, row.article);
   row.article.collapsed = false;
   api.positionControl(row.control);
@@ -208,7 +208,7 @@ test('collapsed or visually hidden summaries pin the star to the title and never
   row.summary.rect.width = 0;
   api.positionControl(row.control);
   assert.equal(row.button.attrs['data-bookmarks-position'], 'title');
-  assert.equal(row.button.styles.top, '12px');
+  assert.equal(row.button.styles.top, '0px');
 });
 
 test('changing viewport width recomputes absolute edge only without moving a centered star', () => {
@@ -216,10 +216,10 @@ test('changing viewport width recomputes absolute edge only without moving a cen
   const row = addArticle('https://example.org/narrow');
   row.article.collapsed = true;
   api.positionControl(row.control);
-  assert.equal(row.button.styles.left, '252px');
+  assert.equal(row.button.styles.left, '260px');
   document.documentElement.clientWidth = 420;
   api.positionControl(row.control);
-  assert.equal(row.button.styles.left, '282px');
+  assert.equal(row.button.styles.left, '290px');
   row.article.collapsed = false;
   api.positionControl(row.control);
   assert.equal(row.button.attrs['data-bookmarks-position'], 'center');

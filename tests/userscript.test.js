@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../tampermonkey/BlogBookmarks.user.js', imp
 test('userscript installs from blog-bookmarks and parses', () => {
   assert.doesNotThrow(() => new Function(source));
   assert.match(source, /\/\/ @name\s+Blog Bookmarks\n/);
-  assert.match(source, /\/\/ @version\s+0\.5\.42\n/);
+  assert.match(source, /\/\/ @version\s+0\.5\.43\n/);
   assert.match(source, /raw\.githubusercontent\.com\/ChrisTorng\/blog-bookmarks\/main\/tampermonkey\/BlogBookmarks\.user\.js/);
   assert.match(source, /\/\/ @match\s+https:\/\/hackernews\.betacat\.io\/\*/);
   assert.doesNotMatch(source, /cloudmark-christorng|cloudmark\.site/);
@@ -144,11 +144,11 @@ test('mobile screen anchor compensates Edge toolbar visibility in provided scree
 });
 
 
-test('single vertical score and star share the same 38px translucent button', () => {
-  assert.match(source, /const STAR_WIDTH = 38/);
-  assert.match(source, /const STAR_HEIGHT = 52/);
+test('single vertical score and star share the same 30px translucent button', () => {
+  assert.match(source, /const STAR_WIDTH = 30/);
+  assert.match(source, /const STAR_HEIGHT = 56/);
   assert.match(source, /flex-direction: column !important/);
-  assert.match(source, /width: 38px !important; height: 52px !important/);
+  assert.match(source, /width: 30px !important; height: 56px !important/);
   assert.match(source, /button\.append\(scoreBadge, glyph\)/);
   assert.doesNotMatch(source, /right:calc\(100% \+ 1px\)/);
   assert.match(source, /const red = Math\.round\(70 \+ 185 \* ratio\)/);
@@ -279,3 +279,16 @@ test('reading controls freeze document coordinates and scale during pinch zoom',
  assert.match(source,/notes\/editor\/\?bookmark=/);
  assert.match(source,/complete:true,title_original:original/);
  });
+
+test('compact BetaCat title and translation-preserving collapsed layout', () => {
+  assert.match(source, /float: left !important/);
+  assert.match(source, /height: 0 !important; min-height: 0 !important; max-height: 0 !important/);
+  assert.match(source, /if \(meta\) meta\.appendChild\(readingBadge\)/);
+  assert.match(source, /-webkit-text-fill-color: #16130a !important/);
+  const fn = source.match(/    function readingAppearance\(reading\) \{[\s\S]*?\n    \}/)[0];
+  const appearance = new Function(fn + ';return readingAppearance')();
+  assert.equal(appearance({english:539,minutes:3}).label,'539 words');
+  assert.equal(appearance({cjk:1500,english:50}).label,'1,500 字 / 50 words');
+  assert.equal(appearance(null).label,'長度未知');
+  assert.notEqual(appearance({english:539}).color,appearance({english:2000}).color);
+});
