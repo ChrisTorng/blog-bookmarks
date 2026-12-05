@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     paths:
+      - '.github/scripts/deploy-worker.mjs'
+      - '.github/workflows/deploy-worker.yml'
       - 'src/**'
       - 'shared/**'
       - 'package.json'

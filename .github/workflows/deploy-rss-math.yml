@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     paths:
+      - '.github/scripts/deploy-worker.mjs'
+      - '.github/workflows/deploy-rss-math.yml'
       - 'rss-math/*.mjs'
       - 'rss-math/package.json'
       - 'rss-math/package-lock.json'
