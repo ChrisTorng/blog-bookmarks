@@ -1,9 +1,7 @@
 import { safeArticleUrl } from './auto-summary.js';
 import { metadata, sameArticle, trustedTitle } from './metadata.js';
 import { readLimitedText } from './reading.js';
-import { REDIRECT_TITLE_KEY } from './redirect.js';
-
-const archiveTodayHost = /^(?:www\.)?archive\.(?:is|today|ph|fo|li|md|vn)$/i;
+import { archiveTodayHost, REDIRECT_TITLE_KEY } from './redirect.js';
 
 async function fetchTitle(target, original, transport) {
   const safe = safeArticleUrl(target);

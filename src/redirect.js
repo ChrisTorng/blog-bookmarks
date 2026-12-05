@@ -1,6 +1,7 @@
 // Derived from TampermonkeyScripts on 2026-11-05.
 // User tested all 11 overlapping hosts: Archive Today wins. They are now
 // removed from InternetArchive.user.js; no active @match overlap remains.
+export const archiveTodayHost = /^(?:www\.)?archive\.(?:is|today|ph|fo|li|md|vn)$/i;
 export const ARCHIVE_TODAY_HOSTS = new Set([
   'www.404media.co',
   'www.bloomberg.com',

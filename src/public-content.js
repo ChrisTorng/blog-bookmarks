@@ -1,6 +1,7 @@
 import MarkdownIt from 'markdown-it';
 import { mathMarkdown, renderMathTitle } from './math-content.js';
 import { esc } from './data.js';
+import { archiveTodayHost } from './redirect.js';
 
 // Mirrors the public site's SafeMarkdown: untrusted inline HTML is inert,
 // CommonMark/GFM tables and autolinks work, and soft line breaks stay legible.
@@ -39,8 +40,11 @@ function alternateSource(item) {
     original.hash='';
     url.hash='';
     if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.href===original.href)return '';
-    const reference=item.references?.find(ref=>ref.url===url.href && ref.title!==url.hostname);
-    const label=item.redirect_title?.trim() || reference?.title?.trim() || url.href;
+    // Keep the visible service names in sync with the main site's BookmarkPublicItem.
+    const host=url.hostname.replace(/\.$/,'');
+    let label=host;
+    if(host==='web.archive.org')label='Web Archive';
+    else if(archiveTodayHost.test(host))label='Archive.today';
     return '<p class="mt-1 text-xs text-gray-600 dark:text-gray-300">替代網址 <a href="'+esc(url.href)+
       '" target="_blank" rel="noopener noreferrer" class="text-primary-500 hover:text-primary-600 underline" style="overflow-wrap:anywhere">'+esc(label)+'</a></p>';
   }catch{return ''}
