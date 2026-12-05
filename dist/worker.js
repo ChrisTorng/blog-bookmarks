@@ -9,6 +9,7 @@ var __export = (target, all) => {
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 // src/redirect.js
+var archiveTodayHost = /^(?:www\.)?archive\.(?:is|today|ph|fo|li|md|vn)$/i;
 var ARCHIVE_TODAY_HOSTS = /* @__PURE__ */ new Set([
   "www.404media.co",
   "www.bloomberg.com",
@@ -46443,8 +46444,10 @@ function alternateSource(item) {
     original.hash = "";
     url.hash = "";
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.href === original.href) return "";
-    const reference2 = item.references?.find((ref) => ref.url === url.href && ref.title !== url.hostname);
-    const label = item.redirect_title?.trim() || reference2?.title?.trim() || url.href;
+    const host = url.hostname.replace(/\.$/, "");
+    let label = host;
+    if (host === "web.archive.org") label = "Web Archive";
+    else if (archiveTodayHost.test(host)) label = "Archive.today";
     return '<p class="mt-1 text-xs text-gray-600 dark:text-gray-300">\u66FF\u4EE3\u7DB2\u5740 <a href="' + esc(url.href) + '" target="_blank" rel="noopener noreferrer" class="text-primary-500 hover:text-primary-600 underline" style="overflow-wrap:anywhere">' + esc(label) + "</a></p>";
   } catch {
     return "";
@@ -48132,7 +48135,6 @@ async function relatedNoteHtml(env, items, mathMode = "web") {
 __name(relatedNoteHtml, "relatedNoteHtml");
 
 // src/redirect-title.js
-var archiveTodayHost = /^(?:www\.)?archive\.(?:is|today|ph|fo|li|md|vn)$/i;
 async function fetchTitle(target, original, transport) {
   const safe = safeArticleUrl(target);
   if (!safe) return "";
