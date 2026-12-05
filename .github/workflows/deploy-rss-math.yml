@@ -1,0 +1,39 @@
+name: Deploy RSS Math Worker
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'rss-math/*.mjs'
+      - 'rss-math/package.json'
+      - 'rss-math/package-lock.json'
+permissions:
+  contents: read
+concurrency:
+  group: blog-rss-math-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.repository == 'ChrisTorng/blog-bookmarks' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rss-math
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+      - run: cp node_modules/@resvg/resvg-wasm/index_bg.wasm dist/resvg.wasm
+      - name: Update existing Worker content only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          cd dist
+          node ../../.github/scripts/deploy-worker.mjs blog-rss-math worker.js resvg.wasm
+      - run: node live.test.mjs
