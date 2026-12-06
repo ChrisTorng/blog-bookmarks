@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.47
+// @version      0.5.48
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -415,8 +415,7 @@ function structuredBookmarkText() {
     let errorLayoutScheduled = false;
     let positionObserver;
     let collapseObserver;
-    let topErrorStack;
-    let bottomErrorStack;
+    let errorNotices;
     let lastScreenHeight = 0;
 
     function normalize(value) {
@@ -901,52 +900,111 @@ function structuredBookmarkText() {
         requestAnimationFrame(() => {
             positionScheduled = false;
             for (const control of controls.values()) positionControl(control);
-            if (errors.size) scheduleErrorLayout();
+            if (errors.size) layoutErrors();
         });
     }
 
-    function ensureErrorStacks() {
-        if (topErrorStack) return;
-        topErrorStack = document.createElement('div');
-        topErrorStack.id = 'tm-bookmarks-errors-top';
-        bottomErrorStack = document.createElement('div');
-        bottomErrorStack.id = 'tm-bookmarks-errors-bottom';
-        document.body.append(topErrorStack, bottomErrorStack);
+    function ensureErrorNotices() {
+        if (errorNotices) return;
+        errorNotices = Object.fromEntries(['top', 'center', 'bottom'].map(position => {
+            const notice = document.createElement('div');
+            notice.id = 'tm-bookmarks-errors-' + position;
+            notice.className = ERROR_CLASS;
+            notice.setAttribute('translate', 'no');
+            notice.hidden = true;
+            const jump = document.createElement('button');
+            jump.type = 'button';
+            const label = document.createElement('span');
+            label.setAttribute('aria-live', 'polite');
+            jump.appendChild(label);
+            const count = document.createElement('span');
+            const dismiss = document.createElement('button');
+            dismiss.type = 'button';
+            dismiss.textContent = '×';
+            dismiss.setAttribute('aria-label', '關閉這則書籤提示');
+            const slot = { notice, jump, label, count };
+            jump.addEventListener('click', () => {
+                slot.article?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
+            dismiss.addEventListener('click', () => {
+                clearError(slot.url);
+                render();
+            });
+            notice.append(jump, count, dismiss);
+            document.body.appendChild(notice);
+            return [position, slot];
+        }));
     }
 
-    // Every failed URL owns a message. Offscreen failures are kept in
-    // independently scrollable top/bottom stacks, never dismissed on a timer.
     function layoutErrors() {
-        if (!errors.size) return;
-        ensureErrorStacks();
-        const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
-        const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
-        const above = [], below = [], visible = [];
-        for (const [url, entry] of errors) {
-            const matching = [...controls.values()].filter(control =>
-                control.url === url && control.button.isConnected);
-            const control = matching.find(({ button }) => {
-                const rect = button.getBoundingClientRect();
-                return rect.bottom > 0 && rect.top < viewportHeight;
-            }) || matching[0];
-            const rect = control?.button.getBoundingClientRect();
-            if (!rect || rect.bottom <= 0) above.push(entry);
-            else if (rect.top >= viewportHeight) below.push(entry);
-            else visible.push({ entry, rect });
+        if (!errors.size && !errorNotices) return;
+        ensureErrorNotices();
+        const visual = window.visualViewport;
+        const viewportWidth = visual?.width || document.documentElement.clientWidth || window.innerWidth;
+        const viewportHeight = visual?.height || window.innerHeight || document.documentElement.clientHeight;
+        const viewportLeft = visual?.offsetLeft || 0;
+        const viewportTop = visual?.offsetTop || 0;
+        const anchor = pinnedStarY();
+        const targets = new Map();
+        const consider = (url, link) => {
+            if (!link.isConnected) return;
+            const article = link.closest('article.post-item');
+            if (!article?.isConnected) return;
+            const { top, bottom } = article.getBoundingClientRect();
+            if (bottom <= top) return;
+            const middleDistance = Math.abs((top + bottom) / 2 - anchor);
+            const distance = Math.max(top - anchor, anchor - bottom, 0);
+            const previous = targets.get(url);
+            if (!previous || distance < previous.distance ||
+                (distance === previous.distance && middleDistance < previous.middleDistance)) {
+                targets.set(url, { article, top, bottom, distance, middleDistance });
+            }
+        };
+        for (const [url, entry] of errors) consider(url, entry.link);
+        for (const control of controls.values()) {
+            if (errors.has(control.url)) consider(control.url, control.link);
         }
-        for (const entry of above) topErrorStack.appendChild(entry.notice);
-        for (const entry of below) bottomErrorStack.appendChild(entry.notice);
-        for (const { entry, rect } of visible) {
-            if (entry.notice.parentNode !== document.body) document.body.appendChild(entry.notice);
-            const noticeWidth = entry.notice.offsetWidth || 300;
-            const noticeHeight = entry.notice.offsetHeight || 60;
-            const left = Math.max(8, Math.min(rect.left, viewportWidth - noticeWidth - 8));
-            // Prefer below the star; place above only if the message would be clipped.
-            const lowerEdge = rect.bottom + 6;
-            const top = lowerEdge + noticeHeight <= viewportHeight - 8
-                ? lowerEdge : Math.max(8, rect.top - noticeHeight - 6);
-            entry.notice.style.setProperty('left', Math.round(left) + 'px', 'important');
-            entry.notice.style.setProperty('top', Math.round(top) + 'px', 'important');
+
+        // Group by the article bounds, which stay put when its star changes hosts.
+        const above = [], current = [], below = [];
+        for (const [url, entry] of errors) {
+            const target = targets.get(url);
+            const item = { url, entry, target };
+            if (!target || target.bottom <= anchor) above.push(item);
+            else if (target.top > anchor) below.push(item);
+            else current.push(item);
+        }
+        current.sort((a, b) => a.target.middleDistance - b.target.middleDistance);
+        for (const item of current.slice(1)) {
+            (item.target.top + item.target.bottom <= 2 * anchor
+                ? above : below).push(item);
+        }
+        above.sort((a, b) => (b.target?.bottom ?? -Infinity) - (a.target?.bottom ?? -Infinity));
+        below.sort((a, b) => a.target.top - b.target.top);
+
+        for (const [position, items, y] of [
+            ['top', above, viewportTop + 8],
+            ['center', current.slice(0, 1), anchor],
+            ['bottom', below, viewportTop + viewportHeight - 8]
+        ]) {
+            const slot = errorNotices[position];
+            const item = items[0];
+            slot.notice.hidden = !item;
+            if (!item) continue;
+            slot.url = item.url;
+            slot.article = item.target?.article;
+            const text = item.entry.message + ' · ' + item.entry.title;
+            if (slot.label.textContent !== text) slot.label.textContent = text;
+            slot.jump.disabled = !slot.article;
+            slot.jump.title = slot.article ? text + '（返回書籤星號）' : text;
+            const badge = items.length > 1 ? items.length + ' 則' : '';
+            if (slot.count.textContent !== badge) slot.count.textContent = badge;
+            slot.count.hidden = !badge;
+            const gap = position === 'center' ? STAR_WIDTH + 8 : 8;
+            const width = Math.max(0, Math.min(320, viewportWidth - gap - 8));
+            slot.notice.style.setProperty('width', width + 'px', 'important');
+            slot.notice.style.setProperty('left', (viewportLeft + viewportWidth - gap - width) + 'px', 'important');
+            slot.notice.style.setProperty('top', y + 'px', 'important');
         }
     }
 
@@ -960,41 +1018,13 @@ function structuredBookmarkText() {
     }
 
     function showError(url, link, message) {
-        ensureErrorStacks();
-        let entry = errors.get(url);
-        if (!entry) {
-            const notice = document.createElement('div');
-            notice.className = ERROR_CLASS;
-            notice.setAttribute('role', 'alert');
-            notice.tabIndex = 0;
-            notice.addEventListener('click', () => {
-                const control = [...controls.values()].find(item =>
-                    item.url === url && item.button.isConnected);
-                // A center star is fixed in body; scroll the source article.
-                (control?.link.closest('article.post-item') || control?.button)
-                    ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            });
-            notice.addEventListener('keydown', event => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    notice.click();
-                }
-            });
-            entry = { notice, title: '' };
-            errors.set(url, entry);
-        }
-        entry.title = (link.textContent || entry.title || url).replace(/\s+/g, ' ').trim().slice(0, 70);
-        entry.notice.textContent = 'Bookmarks｜' + entry.title + '：' +
-            (message || '操作失敗') + '。點此返回星號重試。';
+        const title = (link.textContent || url).replace(/\s+/g, ' ').trim();
+        errors.set(url, { link, title, message: message || '操作失敗' });
         scheduleErrorLayout();
     }
 
     function clearError(url) {
-        const entry = errors.get(url);
-        if (!entry) return;
-        entry.notice.remove();
-        errors.delete(url);
-        scheduleErrorLayout();
+        if (errors.delete(url)) scheduleErrorLayout();
     }
 
     async function toggleArticle(link) {
@@ -1320,36 +1350,38 @@ function structuredBookmarkText() {
                 color-scheme: only light !important; opacity: 1 !important;
                 white-space: nowrap !important; font-variant-numeric: tabular-nums !important;
             }
-            #tm-bookmarks-errors-top, #tm-bookmarks-errors-bottom {
-                position: fixed !important; right: 8px !important;
-                z-index: 2147483647 !important; width: min(320px, calc(100vw - 16px)) !important;
-                max-height: calc(45vh - 12px) !important; overflow-y: auto !important;
-                display: flex !important; flex-direction: column !important; gap: 6px !important;
-                pointer-events: none !important;
-            }
-            #tm-bookmarks-errors-top { top: 8px !important; }
-            #tm-bookmarks-errors-bottom { bottom: 8px !important; flex-direction: column-reverse !important; }
             .${ERROR_CLASS} {
                 all: unset !important; position: fixed !important;
                 z-index: 2147483647 !important; box-sizing: border-box !important;
-                width: min(320px, calc(100vw - 16px)) !important; max-height: 150px !important;
-                overflow-y: auto !important; padding: 8px 10px !important;
-                border: 2px solid #b91c1c !important; border-radius: 7px !important;
-                background: #fff !important; color: #8f1616 !important;
-                box-shadow: 0 3px 12px #0005 !important;
-                font: 13px/1.4 system-ui,sans-serif !important;
-                pointer-events: auto !important; cursor: pointer !important;
-                overflow-wrap: anywhere !important;
+                display: flex !important; align-items: center !important; gap: 4px !important;
+                border: 1px solid #c74c4c !important; border-radius: 6px !important;
+                background: #211616 !important; color: #ffb0a1 !important;
+                box-shadow: 0 2px 6px #0005 !important;
+                font: 13px/1.25 system-ui,sans-serif !important;
             }
-            #tm-bookmarks-errors-top > .${ERROR_CLASS},
-            #tm-bookmarks-errors-bottom > .${ERROR_CLASS} {
-                position: relative !important; top: auto !important; left: auto !important;
-                flex: 0 0 auto !important;
+            .${ERROR_CLASS}[hidden], .${ERROR_CLASS} > span[hidden] { display: none !important; }
+            #tm-bookmarks-errors-center { transform: translateY(-50%) !important; }
+            #tm-bookmarks-errors-bottom { transform: translateY(-100%) !important; }
+            .${ERROR_CLASS} > button {
+                all: unset !important; display: block !important; box-sizing: border-box !important;
+                min-height: 32px !important; text-align: center !important;
+                cursor: pointer !important;
             }
+            .${ERROR_CLASS} > button:focus-visible { outline: 2px solid currentColor !important; }
+            .${ERROR_CLASS} > button:first-child {
+                flex: 1 1 auto !important; min-width: 0 !important; padding-left: 7px !important;
+                text-align: left !important;
+            }
+            .${ERROR_CLASS} > button:first-child > span {
+                display: block !important; overflow: hidden !important;
+                white-space: nowrap !important; text-overflow: ellipsis !important;
+            }
+            .${ERROR_CLASS} > button:disabled { cursor: default !important; }
+            .${ERROR_CLASS} > button:last-child { width: 32px !important; flex: none !important; font-size: 18px !important; }
+            .${ERROR_CLASS} > span { flex: none !important; white-space: nowrap !important; }
         `;
         document.head.appendChild(style);
         updateScreenHeightVariable();
-        ensureErrorStacks();
         positionObserver = typeof ResizeObserver === 'function'
             ? new ResizeObserver(schedulePositions) : null;
         collapseObserver = new MutationObserver(schedulePositions);

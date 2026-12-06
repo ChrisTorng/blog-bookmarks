@@ -20,7 +20,8 @@ function element(tag = 'div') {
     },
     setAttribute(key, value) { el.attrs[key] = value; },
     removeAttribute(key) { delete el.attrs[key]; },
-    addEventListener() {},
+    listeners: {},
+    addEventListener(type, handler) { el.listeners[type] = handler; },
     getBoundingClientRect() { return el.rect || { left: 0, right: 0, top: 0, bottom: 0 }; },
     appendChild(child) {
       if (child.parentNode) child.parentNode.children = child.parentNode.children.filter(x => x !== child);
@@ -43,7 +44,8 @@ function harness() {
     documentElement: { clientWidth: 390, clientHeight: 760 },
     body: element('body'),
     querySelectorAll: () => [],
-    addEventListener() {},
+    listeners: {},
+    addEventListener(type, handler) { document.listeners[type] = handler; },
     createElement: element
   };
   const replies = [];
@@ -228,24 +230,80 @@ test('changing viewport width recomputes absolute edge only without moving a cen
   assert.equal(row.button.styles.left, undefined);
 });
 
-test('three independent errors attach to visible star or top/bottom viewport corners', () => {
-  const { api, document, addArticle } = harness();
-  const above = addArticle('https://example.org/above', { y: -100 });
-  const visible = addArticle('https://example.org/visible', { y: 180 });
-  const below = addArticle('https://example.org/below', { y: 900 });
-  api.showError(above.link.href, above.link, 'Top error');
-  api.showError(visible.link.href, visible.link, 'Visible error');
-  api.showError(below.link.href, below.link, 'Bottom error');
+test('bookmark errors stay on their article side of the center and reveal the next item after dismissal', () => {
+  const { api, document, window, addArticle } = harness();
+  window.visualViewport = { offsetTop: 40, offsetLeft: 12, width: 288, height: 439 };
+  const rows = [
+    ['upper-far', -120, 20],
+    ['upper-near', 130, 230],
+    ['current', 230, 310],
+    ['lower-near', 310, 390],
+    ['lower-far', 390, 470]
+  ].map(([label, top, bottom]) => {
+    const row = addArticle('https://example.org/' + label);
+    Object.assign(row.article.rect, { top, bottom, height: bottom - top });
+    row.link.textContent = label;
+    api.showError(row.link.href, row.link, '伺服器錯誤');
+    return row;
+  });
+  const [upperFar, upperNear, current, lowerNear] = rows;
+  api.showError(upperNear.link.href, upperNear.link, '連線逾時');
+  const slots = Object.fromEntries(document.body.children.map(child => [child.id, child]));
+  const top = slots['tm-bookmarks-errors-top'];
+  const center = slots['tm-bookmarks-errors-center'];
+  const bottom = slots['tm-bookmarks-errors-bottom'];
+  const label = slot => slot.children[0].children[0].textContent;
+  const count = slot => slot.children[1].textContent;
+  assert.equal(api.errors.size, 5);
+  assert.equal(document.body.children.length, 3);
+  assert.equal(label(top), '連線逾時 · upper-near');
+  assert.equal(label(center), '伺服器錯誤 · current');
+  assert.equal(label(bottom), '伺服器錯誤 · lower-near');
+  assert.equal(top.styles.top, '48px');
+  assert.equal(center.styles.top, '259.5px');
+  assert.equal(center.styles.width, '242px');
+  assert.equal(bottom.styles.top, '471px');
+  assert.equal(count(top), '2 則');
+  assert.equal(count(bottom), '2 則');
+
+  top.children[0].listeners.click();
+  assert.equal(upperNear.article.scrolledIntoView, true);
+  top.children[2].listeners.click();
+  assert.equal(api.errors.has(upperNear.link.href), false);
+  assert.equal(api.errors.has(upperFar.link.href), true);
+  assert.equal(label(top), '伺服器錯誤 · upper-far');
+  assert.equal(top.children[1].hidden, true);
+
+  // The current article leaves the center while its fixed star still has
+  // the old geometry. Group membership follows the article immediately.
+  Object.assign(current.article.rect, { top: 150, bottom: 230 });
+  Object.assign(lowerNear.article.rect, { top: 230, bottom: 310 });
   api.layoutErrors();
-  const topStack = document.body.children.find(child => child.id === 'tm-bookmarks-errors-top');
-  const bottomStack = document.body.children.find(child => child.id === 'tm-bookmarks-errors-bottom');
-  assert.equal(api.errors.get(above.link.href).notice.parentNode, topStack);
-  assert.equal(api.errors.get(below.link.href).notice.parentNode, bottomStack);
-  assert.equal(api.errors.get(visible.link.href).notice.parentNode, document.body);
-  assert.equal(api.errors.get(visible.link.href).notice.styles.top, '238px');
-  api.clearError(visible.link.href);
-  assert.equal(api.errors.size, 2);
-  assert.equal(api.errors.get(above.link.href).notice.parentNode, topStack);
+  assert.equal(document.body.children.length, 3);
+  assert.equal(label(top), '伺服器錯誤 · current');
+  assert.equal(label(center), '伺服器錯誤 · lower-near');
+  assert.equal(label(bottom), '伺服器錯誤 · lower-far');
+  rows.forEach(row => api.clearError(row.link.href));
+  assert.ok(document.body.children.every(slot => slot.hidden));
+});
+
+test('opening a title adds a private unread bookmark and never toggles it off', async () => {
+  const { api, document, replies, requests, addArticle } = harness();
+  const row = addArticle('https://example.org/click-title');
+  const click = () => document.listeners.click({ target: { closest: () => row.link }, button: 0 });
+  replies.push(
+    { status: 201, body: { item: { id: 'opened-bookmark', status: 0, tags: [] } } },
+    { status: 200, body: {} }
+  );
+  click();
+  click();
+  await new Promise(resolve => setImmediate(resolve));
+  click();
+  assert.equal(api.saved.get(row.link.href)?.status, 0);
+  assert.equal(row.button.textContent, '★');
+  assert.equal(requests.length, 2);
+  assert.ok(requests[0].endsWith('/bookmarks/api/ingest'));
+  assert.ok(requests[1].endsWith('/bookmarks/api/ingest/preview'));
 });
 
 test('first removal failure restores server-known filled star and later success clears error', async () => {

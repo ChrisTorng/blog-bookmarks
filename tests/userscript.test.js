@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../tampermonkey/BlogBookmarks.user.js', imp
 test('userscript installs from blog-bookmarks and parses', () => {
   assert.doesNotThrow(() => new Function(source));
   assert.match(source, /\/\/ @name\s+Blog Bookmarks\n/);
-  assert.match(source, /\/\/ @version\s+0\.5\.47\n/);
+  assert.match(source, /\/\/ @version\s+\d+\.\d+\.\d+\n/);
   assert.match(source, /raw\.githubusercontent\.com\/ChrisTorng\/blog-bookmarks\/main\/tampermonkey\/BlogBookmarks\.user\.js/);
   assert.match(source, /\/\/ @match\s+https:\/\/hackernews\.betacat\.io\/\*/);
   assert.doesNotMatch(source, /cloudmark-christorng|cloudmark\.site/);
@@ -141,21 +141,6 @@ test('Archive Today uses generic submit URLs and contains no hardcoded snapshots
  assert.doesNotMatch(source,/const KNOWN_ARCHIVE_SNAPSHOTS|const ORIGINAL_BY_SNAPSHOT/);
  assert.ok(source.includes('encodeURIComponent(url.href)'));
  assert.ok(source.includes('https://archive.is/submit/?url='));
-});
-
-test('per-URL failures persist with scroll-aware top/bottom messages and red stars', () => {
-  assert.match(source, /const errors = new Map\(\)/);
-  assert.match(source, /data-bookmarks-error/);
-  assert.match(source, /function layoutErrors\(\)/);
-  assert.match(source, /rect\.bottom <= 0\) above\.push\(entry\)/);
-  assert.match(source, /rect\.top >= viewportHeight\) below\.push\(entry\)/);
-  assert.match(source, /bottomErrorStack\.appendChild\(entry\.notice\)/);
-  assert.match(source, /topErrorStack\.appendChild\(entry\.notice\)/);
-  assert.match(source, /window\.addEventListener\('scroll', schedulePositions/);
-  assert.match(source, /for \(const control of controls\.values\(\)\) positionControl\(control\);\s*if \(errors\.size\) scheduleErrorLayout\(\)/);
-  assert.match(source, /entry\.notice\.textContent = 'Bookmarks｜' \+ entry\.title/);
-  assert.match(source, /clearError\(key\)/);
-  assert.doesNotMatch(source, /tm-bookmarks-error';/);
 });
 
 test('failed removal restores known server state and success clears only its own error', () => {
