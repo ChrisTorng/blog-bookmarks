@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import {readFileSync, readdirSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
+import {list,publicFeedItems} from '../src/data.js';
+
+function fixture(){
+ const sql=new DatabaseSync(':memory:');
+ const migrations=new URL('../migrations/',import.meta.url);
+ for(const path of readdirSync(migrations).filter(p=>p.endsWith('.sql')&&!p.startsWith('0015')).sort())
+  sql.exec(readFileSync(new URL(path,migrations),'utf8'));
+ const migration=readFileSync(new URL('0015_public_total.sql',migrations),'utf8');
+ const insert=sql.prepare("INSERT INTO bookmarks(id,url,normalized_url,title,created_at,updated_at,stage,slug) VALUES(?,?,?,?,?,?,?,?)");
+ const insertRow=(id,stage,stamp)=>insert.run(id,'https://example.org/'+id,'https://example.org/'+id,id,stamp,stamp,stage,id);
+ sql.exec("INSERT INTO tags(id,name) VALUES ('alpha','Alpha');");
+ for(let n=0;n<250;n++){
+  const id=String(n).padStart(3,'0');
+  insertRow(id,n%5,'2026-11-'+String(1+n%25).padStart(2,'0')+'T12:00:00Z');
+  if(n%2)sql.prepare("INSERT INTO bookmark_tags(bookmark_id,tag_id) VALUES(?,'alpha')").run(id);
+ }
+ const log=[];
+ return {sql,migration,insertRow,log,db:{prepare(text){
+  log.push(text);
+  const stmt=sql.prepare(text);
+  const make=(params=[])=>({bind:(...ps)=>make(ps),first:async()=>stmt.get(...params),all:async()=>({results:stmt.all(...params)})});
+  return make();
+ }}};
+}
+
+test('public totals stay exact across visibility changes, insertions and deletion',async()=>{
+ const {sql,migration,insertRow,db,log}=fixture();
+ const baseline=await list(db,{includeReading:false});
+ assert.equal(baseline.total,100);
+ sql.exec(migration);
+ log.length=0;
+ const viaCounter=await list(db,{includeReading:false});
+ assert.deepEqual(viaCounter,baseline);
+ assert.ok(!log.some(x=>x.includes('COUNT(*)')));
+ sql.exec("UPDATE bookmarks SET stage=3 WHERE id='002'; UPDATE bookmarks SET stage=2 WHERE id='003'; UPDATE bookmarks SET stage=3 WHERE id='004'; DELETE FROM bookmarks WHERE id='008'");
+ insertRow('extra',4,'2026-11-02T12:00:00Z');
+ assert.equal(sql.prepare('SELECT n FROM bookmark_public_total').get().n,100);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM bookmarks WHERE stage>=3').get().n,100);
+});
+
+test('selected IDs preserve pagination, categories, date filters and feed order',async()=>{
+ const {sql,migration,db,log}=fixture();sql.exec(migration);
+ const ord="CASE WHEN stage=4 THEN COALESCE(starred_at,published_at,created_at) WHEN stage=3 THEN COALESCE(published_at,created_at) ELSE created_at END";
+ const all=sql.prepare("SELECT id FROM bookmarks WHERE stage>=3 ORDER BY "+ord+" DESC,id DESC").all().map(x=>x.id);
+ assert.deepEqual((await list(db,{page:2,includeReading:false})).items.map(x=>x.id),all.slice(20,40));
+ assert.ok(log.some(x=>x.includes('selected AS MATERIALIZED')));
+ const tag=await list(db,{tag:'ALPHA',includeReading:false,sort:'old'});
+ assert.equal(tag.total,50);
+ assert.deepEqual(tag.items.map(x=>x.id),[...all].reverse().filter(id=>Number(id)%2).slice(0,20));
+ const date=await list(db,{from:'2026-11-25',to:'2026-11-25',includeReading:false});
+ assert.equal(date.total,10);
+ const feed=await publicFeedItems(db);
+ assert.deepEqual(feed.map(x=>x.id),all);
+});
