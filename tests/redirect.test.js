@@ -50,14 +50,14 @@ test('NYMag defaults to Archive.today and respects an explicit override', () => 
  const original = 'https://nymag.com/intelligencer/article/substack-hamish-mckenzie-emily-sundberg-max-stein.html?ref=home&source=feed';
  const source = original + '#article';
  const expected = 'https://archive.is/submit/?url=' + encodeURIComponent(original);
- const wayback = 'https://web.archive.org/' + source;
+ const wayback = 'https://web.archive.org/' + original;
  assert.equal(preferredRedirect(source), expected);
  const bookmark = validate({ url: source });
  assert.equal(bookmark.url, source);
  assert.equal(bookmark.redirect_url, expected);
  assert.equal(validate({ url: source, redirect_url: wayback }).redirect_url, wayback);
  assert.equal(validate({ url: source, redirect_url: null }).redirect_url, null);
- assert.equal(correctLegacyRedirect(source, wayback), wayback);
+ assert.equal(correctLegacyRedirect(original, wayback), wayback);
 });
 
 test('English-only title stays original; Chinese title is stored only when available',()=>{
