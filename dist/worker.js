@@ -10,7 +10,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 
 // src/redirect.js
 var archiveTodayHost = /^(?:www\.)?archive\.(?:is|today|ph|fo|li|md|vn)$/i;
-var ARCHIVE_TODAY_HOSTS = /* @__PURE__ */ new Set([
+var LEGACY_ARCHIVE_TODAY_HOSTS = /* @__PURE__ */ new Set([
   "www.404media.co",
   "www.bloomberg.com",
   "www.economist.com",
@@ -23,6 +23,7 @@ var ARCHIVE_TODAY_HOSTS = /* @__PURE__ */ new Set([
   "www.wired.com",
   "www.wsj.com"
 ]);
+var ARCHIVE_TODAY_HOSTS = /* @__PURE__ */ new Set(["nymag.com", ...LEGACY_ARCHIVE_TODAY_HOSTS]);
 var INTERNET_ARCHIVE_HOSTS = /* @__PURE__ */ new Set([
   "fortune.com",
   "nautil.us",
@@ -67,8 +68,10 @@ function preferredRedirect(input2) {
     const id = url.pathname.replace(/^\/(abs|pdf)\//, "").replace(/\.pdf$/, "");
     if (id) return "https://arxiv.org/html/" + id;
   }
-  if (ARCHIVE_TODAY_HOSTS.has(host))
+  if (ARCHIVE_TODAY_HOSTS.has(host)) {
+    url.hash = "";
     return "https://archive.is/submit/?url=" + encodeURIComponent(url.href);
+  }
   if (INTERNET_ARCHIVE_HOSTS.has(host))
     return "https://web.archive.org/" + url.href;
   return null;
