@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.46
+// @version      0.5.47
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -431,8 +431,9 @@ function structuredBookmarkText() {
     // X's first mirror is a preferred URL, not a verified reachable final destination.
 
     // Mirrors the @match domains in InternetArchive.user.js and ArchiveToday.user.js.
-    // All 11 hosts were tested to reach Archive Today; there is no overlap now.
+    // Keep these publisher hosts in sync with ../src/redirect.js.
     const ARCHIVE_TODAY_HOSTS = new Set([
+        "nymag.com",
         "www.404media.co",
         "www.bloomberg.com",
         "www.economist.com",

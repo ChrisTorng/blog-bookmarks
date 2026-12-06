@@ -1,8 +1,7 @@
-// Derived from TampermonkeyScripts on 2026-11-05.
-// User tested all 11 overlapping hosts: Archive Today wins. They are now
-// removed from InternetArchive.user.js; no active @match overlap remains.
+// Keep these publisher hosts in sync with ArchiveToday.user.js and
+// InternetArchive.user.js in TampermonkeyScripts and tampermonkey/BlogBookmarks.user.js.
 export const archiveTodayHost = /^(?:www\.)?archive\.(?:is|today|ph|fo|li|md|vn)$/i;
-export const ARCHIVE_TODAY_HOSTS = new Set([
+const LEGACY_ARCHIVE_TODAY_HOSTS = new Set([
   'www.404media.co',
   'www.bloomberg.com',
   'www.economist.com',
@@ -15,6 +14,7 @@ export const ARCHIVE_TODAY_HOSTS = new Set([
   'www.wired.com',
   'www.wsj.com'
 ]);
+export const ARCHIVE_TODAY_HOSTS = new Set(['nymag.com', ...LEGACY_ARCHIVE_TODAY_HOSTS]);
 export const INTERNET_ARCHIVE_HOSTS = new Set([
   'fortune.com',
   'nautil.us',
@@ -63,8 +63,10 @@ export function preferredRedirect(input) {
   }
 
   // Every original publisher URL belongs to exactly one archive service.
-  if (ARCHIVE_TODAY_HOSTS.has(host))
+  if (ARCHIVE_TODAY_HOSTS.has(host)) {
+    url.hash = '';
     return 'https://archive.is/submit/?url=' + encodeURIComponent(url.href);
+  }
   if (INTERNET_ARCHIVE_HOSTS.has(host))
     return 'https://web.archive.org/' + url.href;
   return null;
@@ -74,7 +76,7 @@ export function preferredRedirect(input) {
 export function correctLegacyRedirect(url, redirectUrl) {
   try {
     const normalized = new URL(url);
-    if (ARCHIVE_TODAY_HOSTS.has(normalized.hostname.toLowerCase()) &&
+    if (LEGACY_ARCHIVE_TODAY_HOSTS.has(normalized.hostname) &&
         redirectUrl === 'https://web.archive.org/' + normalized.href)
       return preferredRedirect(url);
   } catch {}

@@ -28,8 +28,9 @@
 
 ### 3. ArchiveToday.user.js
 
-11 個 HTTPS 網域，一律轉 `https://archive.is/submit/?url=<URL 編碼後原始網址>`：
+12 個 HTTPS 網域，一律轉 `https://archive.is/submit/?url=<URL 編碼後原始網址>`：
 
+- `nymag.com`（2026-12-06 新增）
 - `www.404media.co`、`www.bloomberg.com`、`www.economist.com`
 - `www.ft.com`、`www.nature.com`、`www.newscientist.com`
 - `www.newyorker.com`、`www.nytimes.com`
