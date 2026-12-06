@@ -27,7 +27,7 @@ test('validate saves both title languages and both URLs',()=>{
 });
 
 test('archival redirects cover all @match domains from both userscripts',()=>{
- assert.equal(ARCHIVE_TODAY_HOSTS.size,11);
+ assert.equal(ARCHIVE_TODAY_HOSTS.size,12);
  assert.equal(INTERNET_ARCHIVE_HOSTS.size,13);
  for(const host of ARCHIVE_TODAY_HOSTS) {
    assert.ok(!INTERNET_ARCHIVE_HOSTS.has(host),'Collision should be resolved for '+host);
@@ -44,6 +44,20 @@ test('archival redirects cover all @match domains from both userscripts',()=>{
  assert.equal(preferredRedirect('https://www.bbc.co.uk/a'),null);
  assert.equal(preferredRedirect('http://www.bbc.com/a'),null);
  assert.equal(preferredRedirect('https://web.archive.org/https://www.bbc.com/a'),null);
+});
+
+test('NYMag defaults to Archive.today and respects an explicit override', () => {
+ const original = 'https://nymag.com/intelligencer/article/substack-hamish-mckenzie-emily-sundberg-max-stein.html?ref=home&source=feed';
+ const source = original + '#article';
+ const expected = 'https://archive.is/submit/?url=' + encodeURIComponent(original);
+ const wayback = 'https://web.archive.org/' + source;
+ assert.equal(preferredRedirect(source), expected);
+ const bookmark = validate({ url: source });
+ assert.equal(bookmark.url, source);
+ assert.equal(bookmark.redirect_url, expected);
+ assert.equal(validate({ url: source, redirect_url: wayback }).redirect_url, wayback);
+ assert.equal(validate({ url: source, redirect_url: null }).redirect_url, null);
+ assert.equal(correctLegacyRedirect(source, wayback), wayback);
 });
 
 test('English-only title stays original; Chinese title is stored only when available',()=>{

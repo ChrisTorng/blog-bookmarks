@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../tampermonkey/BlogBookmarks.user.js', imp
 test('userscript installs from blog-bookmarks and parses', () => {
   assert.doesNotThrow(() => new Function(source));
   assert.match(source, /\/\/ @name\s+Blog Bookmarks\n/);
-  assert.match(source, /\/\/ @version\s+0\.5\.46\n/);
+  assert.match(source, /\/\/ @version\s+0\.5\.47\n/);
   assert.match(source, /raw\.githubusercontent\.com\/ChrisTorng\/blog-bookmarks\/main\/tampermonkey\/BlogBookmarks\.user\.js/);
   assert.match(source, /\/\/ @match\s+https:\/\/hackernews\.betacat\.io\/\*/);
   assert.doesNotMatch(source, /cloudmark-christorng|cloudmark\.site/);
@@ -125,6 +125,16 @@ test('pending URL moves require a matching same-origin immediate HTML redirect',
   assert.equal(options.credentials,'omit');
   assert.equal(options.redirect,'error');
  }
+});
+
+test('the bookmark star preserves the NYMag source and chooses the Worker archive target', () => {
+ const rules = source.slice(source.indexOf('    function normalize(value)'), source.indexOf('    function request(path'));
+ const sourceAndTarget = new Function('location', rules + '\nreturn sourceAndTarget;')({ href: 'https://hackernews.betacat.io/' });
+ const original = 'https://nymag.com/intelligencer/article/substack-hamish-mckenzie-emily-sundberg-max-stein.html?ref=home&source=feed';
+ assert.deepEqual(sourceAndTarget(original + '#article'), {
+  url: original,
+  redirect_url: 'https://archive.is/submit/?url=' + encodeURIComponent(original)
+ });
 });
 
 test('Archive Today uses generic submit URLs and contains no hardcoded snapshots',()=>{
