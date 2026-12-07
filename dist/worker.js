@@ -31457,7 +31457,8 @@ async function attachPublicReading(db, items) {
 __name(attachPublicReading, "attachPublicReading");
 
 // src/data.js
-var fields = `b.id,b.slug,b.rss_guid,b.url,b.normalized_url,b.redirect_url,b.title,b.title_original,b.title_zh,b.summary,b.image_url,b.source,b.reference_links,CASE WHEN b.stage=1 AND b.deferred=1 THEN 5 ELSE b.stage END AS status,b.created_at,b.updated_at,b.read_at,b.published_at,b.starred_at, CASE WHEN b.stage=4 THEN COALESCE(b.starred_at,b.published_at,b.created_at) WHEN b.stage=3 THEN COALESCE(b.published_at,b.created_at) ELSE b.created_at END AS status_at,COALESCE((SELECT json_group_array(t.name) FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id),'[]') AS tags,
+var publicStamp = `CASE WHEN b.stage=4 THEN COALESCE(b.starred_at,b.published_at,b.created_at) WHEN b.stage=3 THEN COALESCE(b.published_at,b.created_at) ELSE b.created_at END`;
+var fields = `b.id,b.slug,b.rss_guid,b.url,b.normalized_url,b.redirect_url,b.title,b.title_original,b.title_zh,b.summary,b.image_url,b.source,b.reference_links,CASE WHEN b.stage=1 AND b.deferred=1 THEN 5 ELSE b.stage END AS status,b.created_at,b.updated_at,b.read_at,b.published_at,b.starred_at, ${publicStamp} AS status_at,COALESCE((SELECT json_group_array(t.name) FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id),'[]') AS tags,
   NULLIF((SELECT value FROM bookmark_settings WHERE key='${REDIRECT_TITLE_KEY}'||b.redirect_url),'') AS redirect_title`;
 var decode3 = /* @__PURE__ */ __name((row) => {
   if (!row) return row;
@@ -31583,7 +31584,7 @@ async function list2(db, { privateList = false, filter = "pending", page = 1, ta
     conditions.push("(" + searchable.map((col) => `INSTR(LOWER(COALESCE(b.${col},'')),LOWER(?))>0`).join(" OR ") + ")");
     params.push(...Array(searchable.length).fill(q.slice(0, 100)));
   }
-  const dateExpression = privateList ? "b.created_at" : `CASE WHEN b.stage=4 THEN COALESCE(b.starred_at,b.published_at,b.created_at) WHEN b.stage=3 THEN COALESCE(b.published_at,b.created_at) ELSE b.created_at END`;
+  const dateExpression = privateList ? "b.created_at" : publicStamp;
   if (/^\d{4}-\d{2}-\d{2}$/.test(from)) {
     conditions.push(`date(${dateExpression}, '+8 hours') >= ?`);
     params.push(from);
@@ -31593,10 +31594,24 @@ async function list2(db, { privateList = false, filter = "pending", page = 1, ta
     params.push(to);
   }
   const where = conditions.length ? " WHERE " + conditions.join(" AND ") : "";
-  const total = (await db.prepare("SELECT COUNT(*) n FROM bookmarks b" + where).bind(...params).first()).n;
-  const dateCol = privateList ? "b.created_at" : "status_at";
+  const publicCountOnly = !privateList && !q && !/^\d{4}-\d{2}-\d{2}$/.test(from) && !/^\d{4}-\d{2}-\d{2}$/.test(to);
+  let total;
+  if (publicCountOnly) {
+    if (tag) total = (await db.prepare("SELECT public_count AS n FROM bookmark_tag_counts WHERE tag_id=?").bind(tag.toLowerCase()).first())?.n ?? 0;
+    else {
+      try {
+        total = (await db.prepare("SELECT n FROM bookmark_public_total WHERE singleton=1").first())?.n;
+      } catch (error2) {
+        if (!/no such table: (?:main\.)?bookmark_public_total/i.test(String(error2?.message ?? error2))) throw error2;
+      }
+    }
+  }
+  if (total === void 0) total = (await db.prepare("SELECT COUNT(*) n FROM bookmarks b" + where).bind(...params).first()).n;
+  const dateCol = privateList ? "b.created_at" : publicStamp;
   const order = sort === "old" ? `${dateCol} ASC,b.id ASC` : sort === "title" ? "b.title COLLATE NOCASE ASC,b.id DESC" : sort === "recommended" ? `b.stage DESC,${dateCol} DESC,b.id DESC` : `${dateCol} DESC,b.id DESC`;
-  const rows = await db.prepare(`SELECT ${fields} FROM bookmarks b${where} ORDER BY ${order} LIMIT 20 OFFSET ?`).bind(...params, (n - 1) * 20).all();
+  const pageSql = privateList ? `SELECT ${fields} FROM bookmarks b${where} ORDER BY ${order} LIMIT 20 OFFSET ?` : `WITH selected AS MATERIALIZED (SELECT b.id FROM bookmarks b${where} ORDER BY ${order} LIMIT 20 OFFSET ?)
+       SELECT ${fields} FROM selected s CROSS JOIN bookmarks b ON b.id=s.id ORDER BY ${order}`;
+  const rows = await db.prepare(pageSql).bind(...params, (n - 1) * 20).all();
   const items = rows.results.map(decode3).map((row) => privateList ? row : publicEntry(row));
   return { items: privateList || !includeReading ? items : await attachPublicReading(db, items), page: n, pages: Math.max(1, Math.ceil(total / 20)), total };
 }
@@ -31769,7 +31784,9 @@ async function createAndAttachTag(db, raw) {
 __name(createAndAttachTag, "createAndAttachTag");
 async function publicFeedItems(db, tag = "") {
   const filter = tag ? " AND EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id=b.id AND bt.tag_id=?)" : "";
-  const statement = db.prepare(`SELECT ${fields} FROM bookmarks b WHERE b.stage>=3${filter} ORDER BY status_at DESC,b.id DESC LIMIT 100`);
+  const order = `${publicStamp} DESC,b.id DESC`;
+  const statement = db.prepare(`WITH selected AS MATERIALIZED (SELECT b.id FROM bookmarks b WHERE b.stage>=3${filter} ORDER BY ${order} LIMIT 100)
+    SELECT ${fields} FROM selected s CROSS JOIN bookmarks b ON b.id=s.id ORDER BY ${order}`);
   const rows = await (tag ? statement.bind(tag.toLowerCase()) : statement).all();
   return attachPublicReading(db, rows.results.map(decode3).map(publicEntry));
 }
