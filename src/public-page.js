@@ -10,6 +10,17 @@ function adjacentNavigation({prev,next}={}) {
   return '<nav aria-label="上下一篇" class="my-2 grid grid-cols-1 gap-1 text-sm sm:grid-cols-2 sm:gap-3">'+link(prev,'prev')+link(next,'next')+'</nav>';
 }
 
+// The old static origin may no longer provide notes-shell after an Astro cutover.
+// A private preview must remain readable even if that unrelated origin is down.
+function privatePreviewFallback(title,body) {
+  const css=`html{color-scheme:light dark}body{margin:0;background:#fff;color:#1f2937;font:16px/1.65 system-ui,sans-serif}main,header{max-width:860px;margin:auto;padding:1rem 1.25rem}header{border-bottom:1px solid #9ca3af55}header a{font-weight:700}a{color:#2563eb;text-decoration:none}a:hover{text-decoration:underline}h1{font-size:1.4rem;line-height:1.4;margin:.5rem 0}p{margin:.5rem 0}img{max-width:100%;height:auto;vertical-align:middle}article{overflow-wrap:anywhere}pre,table{max-width:100%;overflow:auto}pre{white-space:pre-wrap}blockquote{border-left:3px solid #94a3b8;padding-left:1rem}.text-xs{font-size:.8rem}.text-sm{font-size:.9rem}.text-gray-500{color:#6b7280}.flex{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}.justify-between{justify-content:space-between}.inline-flex{display:inline-flex;align-items:center;gap:.35rem}.my-2,.my-3,.mt-4{margin-block:1rem}.max-w-56{max-width:14rem}.max-h-40{max-height:160px}.prose img{object-fit:contain}.min-w-0{min-width:0}@media(prefers-color-scheme:dark){body{background:#111827;color:#e5e7eb}a{color:#60a5fa}.text-gray-500{color:#9ca3af}}`;
+  return new Response('<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><title>'+esc(title)+'</title><style>'+css+'</style></head><body><header><a href="/">ChrisTorng 學習天地</a></header><main>'+body+'</main></body></html>',{headers:{
+    'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store',
+    'X-Robots-Tag':'noindex, nofollow, noarchive','Referrer-Policy':'no-referrer',
+    'X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data:; base-uri 'none'; frame-ancestors 'none'"
+  }});
+}
+
 export async function publicBookmarkPage(request,item,categories=[],relatedNotesHtml='',adjacent={}, {preview=false}={}) {
   const siteUrl = new URL(request.url).origin;
   const permalink = preview ? '/bookmarks/api/admin/preview/?id=' + encodeURIComponent(item.id) : pageUrl(item);
@@ -31,7 +42,19 @@ export async function publicBookmarkPage(request,item,categories=[],relatedNotes
     '<link rel="alternate" type="application/rss+xml" title="所有書籤 RSS | '+siteTitle+'" href="/bookmarks/feed.xml">';
   // A static GitHub Pages shell provides the same navigation, typography, color
   // scheme and responsive layout used by the bookmark list.
-  const response=await fetch(siteUrl+'/notes-shell/',{headers:{Accept:'text/html'}});
+  let response;
+  try {
+    response=await fetch(siteUrl+'/notes-shell/',{headers:{Accept:'text/html'},signal:AbortSignal.timeout(5000)});
+    if(preview){
+      if(!response.ok || !(response.headers.get('Content-Type')||'').includes('text/html')) return privatePreviewFallback(title,body);
+      const html=await response.text();
+      if(!/\bid=["']notes-content["']/i.test(html)) return privatePreviewFallback(title,body);
+      response=new Response(html,{status:200,headers:response.headers});
+    }
+  } catch(error) {
+    if(preview)return privatePreviewFallback(title,body);
+    throw error;
+  }
   if(!response.ok)return new Response('網站版型暫時無法取得',{status:503});
   let rewrite=new HTMLRewriter()
     .on('#notes-content',{element(el){el.setInnerContent(body,{html:true});}})
