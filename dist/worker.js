@@ -46544,13 +46544,14 @@ function adjacentNavigation({ prev, next } = {}) {
   return '<nav aria-label="\u4E0A\u4E0B\u4E00\u7BC7" class="my-2 grid grid-cols-1 gap-1 text-sm sm:grid-cols-2 sm:gap-3">' + link2(prev, "prev") + link2(next, "next") + "</nav>";
 }
 __name(adjacentNavigation, "adjacentNavigation");
-async function publicBookmarkPage(request, item, categories = [], relatedNotesHtml = "", adjacent = {}) {
+async function publicBookmarkPage(request, item, categories = [], relatedNotesHtml = "", adjacent = {}, { preview = false } = {}) {
   const siteUrl = new URL(request.url).origin;
-  const canonical = siteUrl + pageUrl(item);
-  const title = item.title + " | " + siteTitle;
+  const permalink = preview ? "/bookmarks/api/admin/preview/?id=" + encodeURIComponent(item.id) : pageUrl(item);
+  const canonical = siteUrl + permalink;
+  const title = (preview ? "\u9810\u89BD\uFF1A" : "") + item.title + " | " + siteTitle;
   const description = String(item.summary || item.title).replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*_~#]/g, "").slice(0, 180);
-  const body = '<section class="w-full py-5 pb-12"><a class="text-primary-500 text-sm" href="/bookmarks/"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="inline-block align-text-bottom"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg> \u66F8\u7C64\u5217\u8868</a>' + adjacentNavigation(adjacent) + '<div class="mt-4" data-blog-entry data-kind="bookmarks" data-id="' + esc(item.id) + '" data-slug="' + esc(item.slug) + '" data-staged="true">' + bookmarkArticleHtml(item, categories, relatedNotesHtml, "", false) + "</div>" + adjacentNavigation(adjacent) + "</section>";
-  const meta = '<meta name="description" content="' + esc(description) + '"><meta name="robots" content="index,follow"><link rel="canonical" href="' + esc(canonical) + '"><meta property="og:type" content="article"><meta property="og:title" content="' + esc(item.title) + '"><meta property="og:url" content="' + esc(canonical) + '"><meta property="og:description" content="' + esc(description) + '">' + (item.image_url && /^https:\/\/[^/]+/i.test(item.image_url) ? '<meta property="og:image" content="' + esc(item.image_url) + '">' : "") + '<link rel="alternate" type="application/rss+xml" title="\u6240\u6709\u66F8\u7C64 RSS | ' + siteTitle + '" href="/bookmarks/feed.xml">';
+  const body = '<section class="w-full py-5 pb-12"><a class="text-primary-500 text-sm" href="/bookmarks/"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="inline-block align-text-bottom"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg> \u66F8\u7C64\u5217\u8868</a>' + (preview ? '<p class="my-2 text-sm text-gray-500">\u7BA1\u7406\u54E1\u9810\u89BD\uFF08\u672A\u516C\u958B\uFF09</p>' : adjacentNavigation(adjacent)) + '<div class="mt-4" data-blog-entry data-kind="bookmarks" data-id="' + esc(item.id) + '" data-slug="' + esc(item.slug) + '" data-staged="true">' + bookmarkArticleHtml(item, categories, relatedNotesHtml, preview ? permalink : "", false) + "</div>" + (preview ? "" : adjacentNavigation(adjacent)) + "</section>";
+  const meta = preview ? '<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">' : '<meta name="description" content="' + esc(description) + '"><meta name="robots" content="index,follow"><link rel="canonical" href="' + esc(canonical) + '"><meta property="og:type" content="article"><meta property="og:title" content="' + esc(item.title) + '"><meta property="og:url" content="' + esc(canonical) + '"><meta property="og:description" content="' + esc(description) + '">' + (item.image_url && /^https:\/\/[^/]+/i.test(item.image_url) ? '<meta property="og:image" content="' + esc(item.image_url) + '">' : "") + '<link rel="alternate" type="application/rss+xml" title="\u6240\u6709\u66F8\u7C64 RSS | ' + siteTitle + '" href="/bookmarks/feed.xml">';
   const response = await fetch(siteUrl + "/notes-shell/", { headers: { Accept: "text/html" } });
   if (!response.ok) return new Response("\u7DB2\u7AD9\u7248\u578B\u66AB\u6642\u7121\u6CD5\u53D6\u5F97", { status: 503 });
   let rewrite = new HTMLRewriter().on("#notes-content", { element(el) {
@@ -46571,7 +46572,17 @@ async function publicBookmarkPage(request, item, categories = [], relatedNotesHt
     } });
   }
   const headers = new Headers(response.headers);
-  headers.set("Cache-Control", "no-store");
+  headers.set("Cache-Control", preview ? "private, no-store" : "no-store");
+  if (preview) {
+    headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    headers.set("Referrer-Policy", "no-referrer");
+    headers.delete("Cache-Tag");
+    headers.delete("CDN-Cache-Control");
+    headers.delete("Cloudflare-CDN-Cache-Control");
+    headers.delete("Surrogate-Control");
+    headers.delete("ETag");
+    headers.delete("Last-Modified");
+  }
   headers.delete("content-length");
   return rewrite.transform(new Response(response.body, { status: 200, headers }));
 }
@@ -48711,6 +48722,9 @@ function cachedXml(_req, _env, _ctx, _ttl, produce) {
   return produce();
 }
 __name(cachedXml, "cachedXml");
+var previewPath = "/bookmarks/api/admin/preview/";
+var validId = /* @__PURE__ */ __name((id) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id), "validId");
+var previewRedirect = /* @__PURE__ */ __name((url, id) => new Response(null, { status: 302, headers: { Location: url.origin + previewPath + "?id=" + encodeURIComponent(id), "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" } }), "previewRedirect");
 var isPublicPage = /* @__PURE__ */ __name((path2) => path2 === "/bookmarks/" || path2 === "/bookmarks" || path2 === "/bookmarks/feed.xml" || path2 === "/bookmarks/sitemap.xml" || /^\/bookmarks\/[a-z0-9-]{1,100}\/?$/.test(path2) && !["view", "admin", "api"].includes(path2.split("/")[2]), "isPublicPage");
 var worker = {
   async scheduled(event, env, ctx) {
@@ -48739,6 +48753,16 @@ var worker = {
     if (path2 === "/bookmarks/" || path2 === "/bookmarks") {
       if (req.method === "GET") return publicBookmarksList(req, env);
     }
+    if ((path2 === previewPath || path2 === previewPath.slice(0, -1)) && req.method === "GET") {
+      if (inner2 || !await isAdmin(req, env)) return reply("\u672A\u7D93\u7BA1\u7406\u54E1\u9A57\u8B49", "text/plain; charset=utf-8", 401);
+      const id = url.searchParams.get("id");
+      if (!validId(id)) return reply("\u627E\u4E0D\u5230\u66F8\u7C64", "text/plain; charset=utf-8", 404);
+      const item = await get(env.DB, id, true);
+      if (!item) return reply("\u627E\u4E0D\u5230\u66F8\u7C64", "text/plain; charset=utf-8", 404);
+      if ([3, 4].includes(item.status) && item.slug) return Response.redirect(url.origin + "/bookmarks/" + encodeURIComponent(item.slug) + "/", 302);
+      const [tags, items] = await Promise.all([tagsList(env.DB, true), attachPublicReading(env.DB, [item])]);
+      return publicBookmarkPage(req, items[0], tags, "", {}, { preview: true });
+    }
     if (path2 === "/bookmarks/api" || path2 === "/bookmarks/api/" || path2.startsWith("/bookmarks/api/")) return api(req, env, url, ctx);
     if (path2 === "/bookmarks/feed.xml" && req.method === "GET") {
       return cachedXml(req, env, ctx, 60, async () => {
@@ -48766,10 +48790,12 @@ var worker = {
     if (req.method === "GET") {
       const legacy = path2 === "/bookmarks/view/" || path2 === "/bookmarks/view";
       const oldId = legacy ? url.searchParams.get("id") : null;
-      if (oldId && /^[0-9a-f-]{36}$/.test(oldId)) {
+      if (validId(oldId)) {
         const published = await get(env.DB, oldId);
         if (published?.slug)
           return Response.redirect(url.origin + "/bookmarks/" + encodeURIComponent(published.slug) + "/", 308);
+        if (!inner2) return previewRedirect(url, oldId);
+        return reply("\u627E\u4E0D\u5230\u66F8\u7C64", "text/plain; charset=utf-8", 404);
       }
       const match2 = path2.match(/^\/bookmarks\/([a-z0-9-]{1,100})\/?$/);
       if (match2 && !["view", "admin", "api"].includes(match2[1])) {
