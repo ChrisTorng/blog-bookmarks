@@ -18,7 +18,7 @@ export async function publicBookmarkPage(request,item,categories=[],relatedNotes
     .replace(/[*_~#]/g,'').slice(0,180);
   const body = '<section class="w-full py-5 pb-12">'+
     '<a class="text-primary-500 text-sm" href="/bookmarks/"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="inline-block align-text-bottom"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg> 書籤列表</a>'+
-    adjacentNavigation(adjacent)+'<div class="mt-4">'+bookmarkArticleHtml(item,categories,relatedNotesHtml,'',true)+'</div>'+adjacentNavigation(adjacent)+'</section>';
+    adjacentNavigation(adjacent)+'<div class="mt-4" data-blog-entry data-kind="bookmarks" data-id="'+esc(item.id)+'" data-slug="'+esc(item.slug)+'" data-staged="true">'+bookmarkArticleHtml(item,categories,relatedNotesHtml,'',false)+'</div>'+adjacentNavigation(adjacent)+'</section>';
   const meta = '<meta name="description" content="'+esc(description)+'">'+
     '<meta name="robots" content="index,follow">'+
     '<link rel="canonical" href="'+esc(canonical)+'">'+
