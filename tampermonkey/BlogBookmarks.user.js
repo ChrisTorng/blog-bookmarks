@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.48
+// @version      0.5.49
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -201,6 +201,7 @@ function structuredBookmarkText() {
   return;
  }
  if(!/^https?:$/.test(location.protocol))return;
+ if(['christorng.idv.tw','blog-staging.christorng.idv.tw'].includes(location.hostname)&&!viewer)return;
  let active=null,scanRevision=0;
  const identity=value=>{
   try{
@@ -2503,7 +2504,8 @@ function structuredBookmarkText() {
   });
   return;
  }
- if(location.hostname==='christorng.idv.tw'&&/^\/(?:notes\/editor|notes\/admin|bookmarks\/api)(?:\/|$)/.test(location.pathname))return;
+ // Public pages of our own blog are never external reading targets.
+ if(['christorng.idv.tw','blog-staging.christorng.idv.tw'].includes(location.hostname) && !(location.hostname==='christorng.idv.tw'&&location.pathname==='/TampermonkeyScripts/IframeViewer.html'))return;
  const currentUrl=()=>location.hostname==='christorng.idv.tw'&&location.pathname==='/TampermonkeyScripts/IframeViewer.html'
   ?norm(new URL(location.href).searchParams.get('url')):norm(location.href);
  function candidateIds(){
