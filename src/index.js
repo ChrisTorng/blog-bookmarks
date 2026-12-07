@@ -1,5 +1,7 @@
 import { list, tagsList, get, getBySlug, getByOldSlug, esc, publicFeedItems, publicSitemapEntries, adjacentBookmarks } from './data.js';
 import { publicBookmarkPage } from './public-page.js';
+import { isAdmin } from './auth.js';
+import { attachPublicReading } from './reading-format.js';
 import { api, opts } from './api.js';
 import { rss } from './feeds.js';
 import { relatedNoteHtml } from './note-references.js';
@@ -20,6 +22,10 @@ const reply = (body, type='text/plain; charset=utf-8', status=200) =>
 // Legacy per-PoP Cache API is intentionally disabled; public XML is now
 // cached exclusively by the globally-purgeable PublicCache entrypoint.
 function cachedXml(_req,_env,_ctx,_ttl,produce) { return produce(); }
+
+const previewPath = '/bookmarks/api/admin/preview/';
+const validId = id => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id);
+const previewRedirect = (url,id) => new Response(null,{status:302,headers:{Location:url.origin+previewPath+'?id='+encodeURIComponent(id),'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}});
 
 const isPublicPage = (path) =>
   path === '/bookmarks/' || path === '/bookmarks' ||
@@ -57,6 +63,16 @@ const worker = {
   if (path === '/bookmarks/' || path === '/bookmarks') {
     if (req.method === 'GET') return publicBookmarksList(req,env);
   }
+  if ((path === previewPath || path === previewPath.slice(0,-1)) && req.method === 'GET') {
+    if (inner || !await isAdmin(req,env)) return reply('未經管理員驗證','text/plain; charset=utf-8',401);
+    const id = url.searchParams.get('id');
+    if (!validId(id)) return reply('找不到書籤','text/plain; charset=utf-8',404);
+    const item = await get(env.DB,id,true);
+    if (!item) return reply('找不到書籤','text/plain; charset=utf-8',404);
+    if ([3,4].includes(item.status) && item.slug) return Response.redirect(url.origin+'/bookmarks/'+encodeURIComponent(item.slug)+'/',302);
+    const [tags,items] = await Promise.all([tagsList(env.DB,true),attachPublicReading(env.DB,[item])]);
+    return publicBookmarkPage(req,items[0],tags,'',{}, {preview:true});
+  }
   if (path==='/bookmarks/api' || path==='/bookmarks/api/' || path.startsWith('/bookmarks/api/')) return api(req,env,url,ctx);
   if (path==='/bookmarks/feed.xml' && req.method==='GET') {
     return cachedXml(req,env,ctx,60,async () => {
@@ -89,10 +105,14 @@ const worker = {
   if (req.method === 'GET') {
     const legacy = path === '/bookmarks/view/' || path === '/bookmarks/view';
     const oldId = legacy ? url.searchParams.get('id') : null;
-    if (oldId && /^[0-9a-f-]{36}$/.test(oldId)) {
+    if (validId(oldId)) {
       const published = await get(env.DB, oldId);
       if (published?.slug)
         return Response.redirect(url.origin + '/bookmarks/' + encodeURIComponent(published.slug) + '/', 308);
+      // Every non-public or missing UUID follows the same protected route.
+      // Do not query private records or cache the response before authorization.
+      if (!inner) return previewRedirect(url,oldId);
+      return reply('找不到書籤','text/plain; charset=utf-8',404);
     }
     const match = path.match(/^\/bookmarks\/([a-z0-9-]{1,100})\/?$/);
     if (match && !['view','admin','api'].includes(match[1])) {
