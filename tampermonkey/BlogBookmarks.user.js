@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.54
+// @version      0.5.55
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -1687,12 +1687,32 @@ function manualBookmarkPageText() {
             article.post-item.${COLLAPSED_CLASS} > .post-title h3 {
                 margin-block: 0 !important;
                 padding-block: 0 !important;
-                font-size: 0.875rem !important;
-                line-height: 1.3 !important;
+                /* Match the article's ordinary body text, not the root rem size. */
+                font-size: inherit !important;
+                line-height: 1.4 !important;
             }
             article.post-item.${COLLAPSED_CLASS} > .post-title a {
                 font-size: inherit !important;
                 line-height: inherit !important;
+            }
+            /* Reserve the toggle column for every wrapped title line. Leave
+               expanded titles in their original inline flow. */
+            article.post-item.${COLLAPSED_CLASS} > .post-title h3,
+            article.post-item.${COLLAPSED_CLASS} > .post-title:has(> .${ITEM_TOGGLE_CLASS}) {
+                display: block !important;
+                position: relative !important;
+                box-sizing: border-box !important;
+                min-height: 26px !important;
+                padding-left: 31px !important;
+                padding-block: 3px !important;
+                overflow-wrap: anywhere !important;
+            }
+            article.post-item.${COLLAPSED_CLASS} > .post-title > .${ITEM_TOGGLE_CLASS},
+            article.post-item.${COLLAPSED_CLASS} > .post-title h3 > .${ITEM_TOGGLE_CLASS} {
+                position: absolute !important;
+                top: 0 !important;
+                left: 0 !important;
+                margin: 0 !important;
             }
             @media (min-width: 769px), (orientation: landscape) {
                 article.post-item.${COLLAPSED_CLASS} > .post-title { padding-right: 30px !important; }

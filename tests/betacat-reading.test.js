@@ -137,7 +137,9 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
         const injectedStyle = harness.document.getElementById('auto-open-new-articles-style').textContent;
         assert.match(injectedStyle, /\.auto-open-new-articles-seen > \.post-title a\s*\{\s*opacity: 0\.68 !important;/);
         assert.match(injectedStyle, /article\.post-item\.auto-open-new-articles-collapsed\s*\{[^}]*min-height: 40px !important;[^}]*margin-block: 2px !important;[^}]*padding-block: 2px !important;/);
-        assert.match(injectedStyle, /article\.post-item\.auto-open-new-articles-collapsed > \.post-title h3\s*\{[^}]*font-size: 0\.875rem !important;/);
+        assert.match(injectedStyle, /article\.post-item\.auto-open-new-articles-collapsed > \.post-title h3\s*\{[^}]*font-size: inherit !important;/);
+        assert.match(injectedStyle, /article\.post-item\.auto-open-new-articles-collapsed > \.post-title h3,\s*article\.post-item\.auto-open-new-articles-collapsed > \.post-title:has\([^)]*\)\s*\{[^}]*padding-left: 31px !important;/);
+        assert.match(injectedStyle, /article\.post-item\.auto-open-new-articles-collapsed > \.post-title h3 > \.auto-open-new-articles-item-toggle\s*\{[^}]*position: absolute !important;[^}]*left: 0 !important;/);
         assert.match(injectedStyle, /\.post-title h3 > \.auto-open-new-articles-item-toggle\s*\{[^}]*width: 26px !important;[^}]*height: 26px !important;[^}]*font-size: 16px !important;/);
         assert.match(injectedStyle, /article\.post-item\.auto-open-new-articles-managed > \.post-title/);
         assert.match(injectedStyle, /display: inline-block !important/);
