@@ -11,7 +11,7 @@ import {triageList,scoreTriage,inspectTriage,countText} from './triage.js';
 import {previewInsights} from './preview.js';
 import {readingRequest,readingStreamResponse,attachReading,cachedBrowserBody} from './reading.js';
 import {validIngestToken,rotateIngestToken} from './token.js';
-import {list,get,byUrl,create,patch,remove,tagsList,renameTag,reviewWindow,createAndAttachTag} from './data.js';
+import {list,get,byUrl,create,patch,remove,tagsList,renameTag,reviewWindow,createAndAttachTag,normalizeImageUrl} from './data.js';
 import {bookmarkArticleHtml,bookmarkPermalink} from './public-content.js';
 import {relatedNoteHtml} from './note-references.js';
 import {cacheRedirectTitle} from './redirect-title.js';
@@ -60,6 +60,10 @@ async function recordClassifierFeedback(db,item,inferred,manual,basis) {
    .bind('classifier-history:'+CLASSIFIER_VERSION+':'+item.id,JSON.stringify(snapshot),at).run();
  }catch(error){console.warn('Classifier feedback snapshot failed',String(error));}
 }
+// Astronomy news is always Space; preserve other AI and manual tags.
+function sourceTags(url){
+ try{const u=new URL(url);return u.hostname==='tam.gov.taipei'&&/^\/News_Content\.aspx$/i.test(u.pathname)?['Space']:[];}catch{return [];}
+}
 async function createCategorized(env,raw,ctx) {
   // Check duplicates before spending inference or altering an existing manual decision.
   const exists=await byUrl(env.DB,raw.url);
@@ -71,7 +75,7 @@ async function createCategorized(env,raw,ctx) {
     console.warn('Bookmark auto-categorization failed',String(error));
   }
   // Preserve manual tags. The placeholder allows the user to revisit AI failures.
-  const tags=mergeBookmarkTags(raw.tags,inferred);
+  const tags=mergeBookmarkTags(mergeBookmarkTags(raw.tags,sourceTags(raw.url)),inferred);
   const saved=await create(env.DB,{...raw,tags:tags.length?tags:['default']});
   if(!saved.alreadyExists)await recordClassifierFeedback(env.DB,saved.item,inferred,Array.isArray(raw.tags)?raw.tags:[],'summary');
   if(!saved.alreadyExists)refreshRedirectTitle(env,ctx,saved.item);
@@ -107,7 +111,9 @@ async function pageIngest(env,raw,ctx) {
   throw Error('未取得可信的完整文章正文，請完成驗證後重試');
  const original=String(raw.title_original||raw.title||'').trim().slice(0,500);
  if(!original)throw Error('缺少文章標題');
- const candidate={url,title:original,title_original:original,source:'browser-page'};
+ let image_url=null;
+ try{image_url=normalizeImageUrl(raw.image_url);}catch{}
+ const candidate={url,title:original,title_original:original,source:'browser-page',image_url};
  const translate=async()=>{
   if(/[\u3400-\u9fff]/.test(original))return original;
   const response=await env.AI.run(CLASSIFIER_MODEL,{
@@ -120,14 +126,16 @@ async function pageIngest(env,raw,ctx) {
  };
  if(!env.AI)throw Error('Workers AI 尚未設定');
  const [summary,title_zh]=await Promise.all([summarizeSubmittedArticle(env,candidate,content,85000),translate()]);
- const tags=await suggestBookmarkTags(env,{...candidate,title_zh,summary});
+ const inferred=await suggestBookmarkTags(env,{...candidate,title_zh,summary});
+ const tags=mergeBookmarkTags(sourceTags(url),inferred);
  // Do not run the BetaCats background summary review a second time.
  const saved=await create(env.DB,{...candidate,title:title_zh,title_zh,summary,tags:tags.length?tags:['default']});
  if(!saved.alreadyExists){
-  await recordClassifierFeedback(env.DB,saved.item,tags,[],'summary-from-fulltext');
+  saved.item=await patch(env.DB,saved.item.id,{status:1},()=>env.NOTE_REFERENCES?.hasReference(saved.item.id),env.AI);
+  await recordClassifierFeedback(env.DB,saved.item,inferred,sourceTags(url),'summary-from-fulltext');
   await readingRequest(env,{mode:'store',url:saved.item.url,content,complete:true},ctx);
   refreshRedirectTitle(env,ctx,saved.item);
-  if(ctx?.waitUntil)ctx.waitUntil(autoCompleteImage(env,saved.item).catch(e=>console.warn('Browser bookmark image:',String(e))));
+  if(!saved.item.image_url&&ctx?.waitUntil)ctx.waitUntil(autoCompleteImage(env,saved.item).catch(e=>console.warn('Browser bookmark image:',String(e))));
  }
  return saved;
 }
