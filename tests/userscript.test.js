@@ -324,3 +324,26 @@ test('compact BetaCat title and translation-preserving collapsed layout', () => 
   assert.equal(appearance({english:2971}).foreground,'#000000');
   assert.match(source, /--tm-betacat-content-padding/);
 });
+
+test('manual bookmark image uses article social metadata and publisher CMS image URLs',()=>{
+ const helpers=source.slice(source.indexOf('function astronomyArticleRoot()'),source.indexOf('function manualBookmarkPageText()'));
+ const image=(src)=>({getAttribute:key=>key==='src'?src:null,currentSrc:'',naturalWidth:750,naturalHeight:392});
+ const inside='https://bucket-image.inkmaginecms.com/version/social/9dde7c0f-a597-445c-80dd-9a93db8a4006/image/2025/12/7f24163c-cde2-4d3c-a0df-dd3a08685afb.png';
+ const evaluate=(href,metas,root)=>{
+  const location=new URL(href);
+  const document={querySelector(selector){
+   if(selector.startsWith('#CCMS_Content'))return root;
+   const name=selector.match(/meta\[property="([^"]+)"\]/)?.[1];
+   return name&&metas[name]?{content:metas[name]}:null;
+  },querySelectorAll(){return [];}};
+  return new Function('document','location','BOOKMARK_PAGE_CHROME',helpers+';return browserBookmarkImage();')(document,location,'nav,footer');
+ };
+ assert.equal(evaluate('https://www.inside.com.tw/article/40278-is-taiwan-the-worlds-best-use-case-for-stablecoins',{'og:image':inside},null),inside);
+ const relative='/001/Upload/439/relpic/56694/9715127/f0292ba3-ba40-45cd-aa36-ee75cb8b2467.jpg';
+ const root={querySelectorAll(){return [image('/logo.png'),image(relative)];}};
+ assert.equal(evaluate('https://tam.gov.taipei/News_Content.aspx?n=EF86D8AF23B9A85B',{'og:image':'https://tam.gov.taipei/logo.png'},root),'https://tam.gov.taipei'+relative);
+ assert.equal(evaluate('https://example.org/story',{'og:image':'https://example.org/logo.png'},null),null);
+ assert.match(source,/image_url:browserBookmarkImage\(\)/);
+ assert.match(source,/\/bookmarks\/admin\/quick\/\?id=/);
+ assert.match(source,/\/bookmarks\/api\/admin\/preview\/\?id=/);
+});
