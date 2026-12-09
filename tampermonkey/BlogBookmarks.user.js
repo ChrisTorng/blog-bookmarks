@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.49
+// @version      0.5.50
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -2586,7 +2586,20 @@ function structuredBookmarkText() {
  }
  let pageItem=null,pageChecked=false,pageBusy=false,pageError='',pageActions,pageState;
  let source='',host,root,icon,panel,body,meta,retry,manage,expanded=false,hidden=false,touched=false,data=null,busy=false,lastError='',partialSummary='',starting=false,started=false,attempt=0,pollTimer;
- let normalScale=Math.min(1,window.visualViewport?.scale||1),orientation=window.screen?.orientation?.type,pinched=false,documentAnchor=null;
+ // A viewport scale change during page load, responsive layout, or browser
+ // toolbar motion is not a pinch. Only an actual multi-touch gesture may
+ // switch the control from viewport positioning to document positioning.
+ let normalScale=window.visualViewport?.scale||1,orientation=window.screen?.orientation?.type,pinched=false,documentAnchor=null;
+ let pinchSession=false,pinchActive=false;
+ function startPinch(event){
+  if((event.touches?.length||0)<2||pinchActive)return;
+  if(!pinchSession)normalScale=window.visualViewport?.scale||1;
+  pinchSession=true;pinchActive=true;
+ }
+ function endPinch(event){
+  if((event.touches?.length||0)>=2||!pinchActive)return;
+  pinchActive=false;place();
+ }
  function pageRequest(mode,extra={}){
   return new Promise((resolve,reject)=>GM_xmlhttpRequest({
    method:'POST',url:endpoint.replace(/\/reading$/,'/page'),anonymous:true,redirect:'error',timeout:115000,
@@ -2639,9 +2652,12 @@ function structuredBookmarkText() {
  function place(){
   if(!host)return;
   const currentScale=window.visualViewport?.scale||1,currentOrientation=window.screen?.orientation?.type;
-  if(currentOrientation!==orientation){orientation=currentOrientation;normalScale=1;}
-  normalScale=Math.min(normalScale,currentScale);
-  pinched=currentScale>normalScale*1.05;
+  if(currentOrientation!==orientation){
+   orientation=currentOrientation;pinchSession=pinchActive=false;documentAnchor=null;
+  }
+  if(!pinchActive&&pinchSession&&currentScale<=normalScale*1.05)pinchSession=false;
+  if(!pinchSession)normalScale=currentScale;
+  pinched=pinchSession&&currentScale>normalScale*1.05;
   syncVisibility();
   if(pinched&&documentAnchor){
    // Freeze document coordinates and the original CSS scale, not the apparent size.
@@ -2684,6 +2700,11 @@ function structuredBookmarkText() {
   close.addEventListener('click',()=>{touched=true;hidden=true;expanded=false;render();});
   retry.addEventListener('click',()=>{touched=true;expanded=true;void generate(true);});
   window.addEventListener('scroll',place,{passive:true});window.addEventListener('resize',place,{passive:true});window.visualViewport?.addEventListener('resize',place,{passive:true});window.visualViewport?.addEventListener('scroll',place,{passive:true});
+  document.addEventListener('touchstart',startPinch,{capture:true,passive:true});
+  document.addEventListener('touchmove',startPinch,{capture:true,passive:true});
+  document.addEventListener('touchend',endPinch,{capture:true,passive:true});
+  document.addEventListener('touchcancel',endPinch,{capture:true,passive:true});
+  window.addEventListener('pageshow',place);window.addEventListener('focus',place);
   render();place();
  }
  async function openBookmark(){
@@ -2850,7 +2871,7 @@ function structuredBookmarkText() {
     else{prev=text;stable=0;}
    },750);
    setTimeout(()=>clearInterval(timer),60000);
-  }catch(e){started=false;console.warn('Reading insights:',e.message);if(manual||location.hash==='#blog-bookmarks-reading'){make();lastError=e.message;expanded=true;render();}}
+  }catch(e){started=false;console.warn('Reading insights:',e.message);source=source||currentUrl();if(source)make();if(manual||location.hash==='#blog-bookmarks-reading'){lastError=e.message;expanded=true;render();}}
   finally{starting=false;}
  }
  if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('書籤管理：顯示／恢復',()=>{if(host){hidden=false;touched=true;expanded=true;render();if(!pageChecked&&!pageBusy)void pageOperation('lookup');}else void begin(true);});

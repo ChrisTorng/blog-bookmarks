@@ -282,16 +282,20 @@ test('cross-archive capture requires matching original URL and renders Markdown 
  assert.match(source,/1\/\(v\?\.scale\|\|1\)/);
 });
 
-test('reading controls freeze document coordinates and scale during pinch zoom',()=>{
+test('reading controls only freeze document coordinates for actual pinch gestures',()=>{
  const code=source.slice(source.indexOf(' let normalScale='),source.indexOf(' const svg=',source.indexOf(' let normalScale=')));
  const vv={scale:0.5,width:780,height:1200,offsetLeft:0,offsetTop:0};
  const styles={},host={style:{setProperty:(k,v)=>styles[k]=v}},panel={style:{}};
  const window={visualViewport:vv,scrollX:0,scrollY:240};
- const api=new Function('window','host','panel','innerWidth','innerHeight', 'let hidden=false;'+code+';return {place,hide(){hidden=true;syncVisibility();}};')(window,host,panel,780,1200);
+ const api=new Function('window','host','panel','innerWidth','innerHeight', 'let hidden=false;'+code+';return {place,startPinch,endPinch,hide(){hidden=true;syncVisibility();}};')(window,host,panel,780,1200);
  api.place();assert.equal(styles.display,'block');assert.equal(styles.position,'fixed');assert.equal(styles.left,'16px');assert.equal(styles.top,'16px');
- vv.scale=0.8;api.place();assert.equal(styles.display,'block');assert.equal(styles.position,'absolute');assert.equal(styles.top,'256px');assert.equal(styles.transform,'scale(2)');
- vv.offsetLeft=100;window.scrollY=600;api.place();assert.equal(styles.left,'16px');assert.equal(styles.top,'256px');assert.equal(styles.transform,'scale(2)');
- vv.scale=0.5;vv.offsetLeft=0;api.place();assert.equal(styles.position,'fixed');assert.equal(styles.top,'16px');assert.equal(styles.display,'block');
+ // Mobile layout/toolbar changes scale without a two-finger gesture.
+ vv.scale=0.8;window.scrollY=600;api.place();assert.equal(styles.position,'fixed');assert.equal(styles.top,'10px');
+ window.scrollY=200;api.place();assert.equal(styles.position,'fixed');assert.equal(styles.top,'10px');
+ vv.scale=0.5;window.scrollY=240;api.place();
+ api.startPinch({touches:[{},{}]});vv.scale=0.8;api.place();assert.equal(styles.display,'block');assert.equal(styles.position,'absolute');assert.equal(styles.top,'256px');assert.equal(styles.transform,'scale(2)');
+ api.endPinch({touches:[]});vv.offsetLeft=100;window.scrollY=600;api.place();assert.equal(styles.left,'16px');assert.equal(styles.top,'256px');assert.equal(styles.transform,'scale(2)');
+ api.startPinch({touches:[{},{}]});vv.scale=0.5;vv.offsetLeft=0;api.place();api.endPinch({touches:[]});assert.equal(styles.position,'fixed');assert.equal(styles.top,'16px');assert.equal(styles.display,'block');
  api.hide();vv.scale=2;api.place();vv.scale=0.5;api.place();assert.equal(styles.display,'none');
 });
 
