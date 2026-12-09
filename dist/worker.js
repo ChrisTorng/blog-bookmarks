@@ -46544,6 +46544,18 @@ function adjacentNavigation({ prev, next } = {}) {
   return '<nav aria-label="\u4E0A\u4E0B\u4E00\u7BC7" class="my-2 grid grid-cols-1 gap-1 text-sm sm:grid-cols-2 sm:gap-3">' + link2(prev, "prev") + link2(next, "next") + "</nav>";
 }
 __name(adjacentNavigation, "adjacentNavigation");
+function privatePreviewFallback(title, body) {
+  const css = `html{color-scheme:light dark}body{margin:0;background:#fff;color:#1f2937;font:16px/1.65 system-ui,sans-serif}main,header{max-width:860px;margin:auto;padding:1rem 1.25rem}header{border-bottom:1px solid #9ca3af55}header a{font-weight:700}a{color:#2563eb;text-decoration:none}a:hover{text-decoration:underline}h1{font-size:1.4rem;line-height:1.4;margin:.5rem 0}p{margin:.5rem 0}img{max-width:100%;height:auto;vertical-align:middle}article{overflow-wrap:anywhere}pre,table{max-width:100%;overflow:auto}pre{white-space:pre-wrap}blockquote{border-left:3px solid #94a3b8;padding-left:1rem}.text-xs{font-size:.8rem}.text-sm{font-size:.9rem}.text-gray-500{color:#6b7280}.flex{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}.justify-between{justify-content:space-between}.inline-flex{display:inline-flex;align-items:center;gap:.35rem}.my-2,.my-3,.mt-4{margin-block:1rem}.max-w-56{max-width:14rem}.max-h-40{max-height:160px}.prose img{object-fit:contain}.min-w-0{min-width:0}@media(prefers-color-scheme:dark){body{background:#111827;color:#e5e7eb}a{color:#60a5fa}.text-gray-500{color:#9ca3af}}`;
+  return new Response('<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><title>' + esc(title) + "</title><style>" + css + '</style></head><body><header><a href="/">ChrisTorng \u5B78\u7FD2\u5929\u5730</a></header><main>' + body + "</main></body></html>", { headers: {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "private, no-store",
+    "X-Robots-Tag": "noindex, nofollow, noarchive",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data:; base-uri 'none'; frame-ancestors 'none'"
+  } });
+}
+__name(privatePreviewFallback, "privatePreviewFallback");
 async function publicBookmarkPage(request, item, categories = [], relatedNotesHtml = "", adjacent = {}, { preview = false } = {}) {
   const siteUrl = new URL(request.url).origin;
   const permalink = preview ? "/bookmarks/api/admin/preview/?id=" + encodeURIComponent(item.id) : pageUrl(item);
@@ -46552,7 +46564,19 @@ async function publicBookmarkPage(request, item, categories = [], relatedNotesHt
   const description = String(item.summary || item.title).replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*_~#]/g, "").slice(0, 180);
   const body = '<section class="w-full py-5 pb-12"><a class="text-primary-500 text-sm" href="/bookmarks/"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="inline-block align-text-bottom"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg> \u66F8\u7C64\u5217\u8868</a>' + (preview ? '<p class="my-2 text-sm text-gray-500">\u7BA1\u7406\u54E1\u9810\u89BD\uFF08\u672A\u516C\u958B\uFF09</p>' : adjacentNavigation(adjacent)) + '<div class="mt-4" data-blog-entry data-kind="bookmarks" data-id="' + esc(item.id) + '" data-slug="' + esc(item.slug) + '" data-staged="true">' + bookmarkArticleHtml(item, categories, relatedNotesHtml, preview ? permalink : "", false) + "</div>" + (preview ? "" : adjacentNavigation(adjacent)) + "</section>";
   const meta = preview ? '<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">' : '<meta name="description" content="' + esc(description) + '"><meta name="robots" content="index,follow"><link rel="canonical" href="' + esc(canonical) + '"><meta property="og:type" content="article"><meta property="og:title" content="' + esc(item.title) + '"><meta property="og:url" content="' + esc(canonical) + '"><meta property="og:description" content="' + esc(description) + '">' + (item.image_url && /^https:\/\/[^/]+/i.test(item.image_url) ? '<meta property="og:image" content="' + esc(item.image_url) + '">' : "") + '<link rel="alternate" type="application/rss+xml" title="\u6240\u6709\u66F8\u7C64 RSS | ' + siteTitle + '" href="/bookmarks/feed.xml">';
-  const response = await fetch(siteUrl + "/notes-shell/", { headers: { Accept: "text/html" } });
+  let response;
+  try {
+    response = await fetch(siteUrl + "/notes-shell/", { headers: { Accept: "text/html" }, signal: AbortSignal.timeout(5e3) });
+    if (preview) {
+      if (!response.ok || !(response.headers.get("Content-Type") || "").includes("text/html")) return privatePreviewFallback(title, body);
+      const html = await response.text();
+      if (!/\bid=["']notes-content["']/i.test(html)) return privatePreviewFallback(title, body);
+      response = new Response(html, { status: 200, headers: response.headers });
+    }
+  } catch (error2) {
+    if (preview) return privatePreviewFallback(title, body);
+    throw error2;
+  }
   if (!response.ok) return new Response("\u7DB2\u7AD9\u7248\u578B\u66AB\u6642\u7121\u6CD5\u53D6\u5F97", { status: 503 });
   let rewrite = new HTMLRewriter().on("#notes-content", { element(el) {
     el.setInnerContent(body, { html: true });
@@ -48287,6 +48311,15 @@ async function recordClassifierFeedback(db, item, inferred, manual, basis) {
   }
 }
 __name(recordClassifierFeedback, "recordClassifierFeedback");
+function sourceTags(url) {
+  try {
+    const u = new URL(url);
+    return u.hostname === "tam.gov.taipei" && /^\/News_Content\.aspx$/i.test(u.pathname) ? ["Space"] : [];
+  } catch {
+    return [];
+  }
+}
+__name(sourceTags, "sourceTags");
 async function createCategorized(env, raw, ctx) {
   const exists = await byUrl(env.DB, raw.url);
   if (exists) return { item: exists, alreadyExists: true };
@@ -48296,7 +48329,7 @@ async function createCategorized(env, raw, ctx) {
   } catch (error2) {
     console.warn("Bookmark auto-categorization failed", String(error2));
   }
-  const tags = mergeBookmarkTags(raw.tags, inferred);
+  const tags = mergeBookmarkTags(mergeBookmarkTags(raw.tags, sourceTags(raw.url)), inferred);
   const saved = await create(env.DB, { ...raw, tags: tags.length ? tags : ["default"] });
   if (!saved.alreadyExists) await recordClassifierFeedback(env.DB, saved.item, inferred, Array.isArray(raw.tags) ? raw.tags : [], "summary");
   if (!saved.alreadyExists) refreshRedirectTitle(env, ctx, saved.item);
@@ -48331,7 +48364,12 @@ async function pageIngest(env, raw, ctx) {
     throw Error("\u672A\u53D6\u5F97\u53EF\u4FE1\u7684\u5B8C\u6574\u6587\u7AE0\u6B63\u6587\uFF0C\u8ACB\u5B8C\u6210\u9A57\u8B49\u5F8C\u91CD\u8A66");
   const original = String(raw.title_original || raw.title || "").trim().slice(0, 500);
   if (!original) throw Error("\u7F3A\u5C11\u6587\u7AE0\u6A19\u984C");
-  const candidate = { url, title: original, title_original: original, source: "browser-page" };
+  let image_url = null;
+  try {
+    image_url = normalizeImageUrl(raw.image_url);
+  } catch {
+  }
+  const candidate = { url, title: original, title_original: original, source: "browser-page", image_url };
   const translate = /* @__PURE__ */ __name(async () => {
     if (/[\u3400-\u9fff]/.test(original)) return original;
     const response = await env.AI.run(CLASSIFIER_MODEL, {
@@ -48346,13 +48384,15 @@ async function pageIngest(env, raw, ctx) {
   }, "translate");
   if (!env.AI) throw Error("Workers AI \u5C1A\u672A\u8A2D\u5B9A");
   const [summary, title_zh] = await Promise.all([summarizeSubmittedArticle(env, candidate, content, 85e3), translate()]);
-  const tags = await suggestBookmarkTags(env, { ...candidate, title_zh, summary });
+  const inferred = await suggestBookmarkTags(env, { ...candidate, title_zh, summary });
+  const tags = mergeBookmarkTags(sourceTags(url), inferred);
   const saved = await create(env.DB, { ...candidate, title: title_zh, title_zh, summary, tags: tags.length ? tags : ["default"] });
   if (!saved.alreadyExists) {
-    await recordClassifierFeedback(env.DB, saved.item, tags, [], "summary-from-fulltext");
+    saved.item = await patch(env.DB, saved.item.id, { status: 1 }, () => env.NOTE_REFERENCES?.hasReference(saved.item.id), env.AI);
+    await recordClassifierFeedback(env.DB, saved.item, inferred, sourceTags(url), "summary-from-fulltext");
     await readingRequest(env, { mode: "store", url: saved.item.url, content, complete: true }, ctx);
     refreshRedirectTitle(env, ctx, saved.item);
-    if (ctx?.waitUntil) ctx.waitUntil(autoCompleteImage(env, saved.item).catch((e) => console.warn("Browser bookmark image:", String(e))));
+    if (!saved.item.image_url && ctx?.waitUntil) ctx.waitUntil(autoCompleteImage(env, saved.item).catch((e) => console.warn("Browser bookmark image:", String(e))));
   }
   return saved;
 }
