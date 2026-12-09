@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.51
+// @version      0.5.52
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -156,6 +156,46 @@ function structuredBookmarkText() {
 
 // Explicit capture fallback for non-semantic CMS layouts. Only the live DOM
 // is consulted; no publisher fetch or server-side content retrieval.
+
+function astronomyArticleRoot(){
+ if(location.hostname!=='tam.gov.taipei'||!/^\/News_Content\.aspx$/i.test(location.pathname))return null;
+ return document.querySelector('#CCMS_Content .area-essay.page-caption-p')||document.querySelector('#CCMS_Content .area-essay');
+}
+function browserBookmarkImage(){
+ const valid=value=>{
+  try{const u=new URL(value,location.href);if(!value||u.protocol!=='https:'||u.username||u.password||u.href.length>4096||/(?:favicon|logo|avatar|placeholder|spacer|pixel|transparent\.gif|loading|default[-_]?image)/i.test(u.pathname))return '';
+   u.hash='';return u.href;
+  }catch{return '';}
+ };
+ const astronomy=astronomyArticleRoot();
+ const imageFrom=img=>valid(img.getAttribute('data-src')||img.getAttribute('data-original')||img.currentSrc||img.getAttribute('src'));
+ // Taipei CMS often exposes its actual illustration as a relative relpic URL.
+ if(astronomy){
+  for(const img of astronomy.querySelectorAll('img')){
+   const url=imageFrom(img);if(url&&new URL(url).hostname==='tam.gov.taipei'&&/\/relpic\//i.test(new URL(url).pathname))return url;
+  }
+ }
+ const meta=name=>document.querySelector('meta[property="'+name+'"],meta[name="'+name+'"]')?.content;
+ const w=Number(meta('og:image:width')||0),h=Number(meta('og:image:height')||0);
+ if((!w||w>=260)&&(!h||h>=125)){
+  for(const name of ['og:image:secure_url','og:image','twitter:image','twitter:image:src']){
+   const url=valid(meta(name));if(url)return url;
+  }
+ }
+ const link=valid(document.querySelector('link[rel="image_src"]')?.href);if(link)return link;
+ const roots=astronomy?[astronomy]:[...document.querySelectorAll('[itemprop="articleBody"],article,.article-body,.article-content,.entry-content,.post-content,main,[role="main"]')];
+ const seen=new Set();
+ for(const root of roots){
+  for(const img of root.querySelectorAll('img')){
+   if(seen.has(img)||img.closest(BOOKMARK_PAGE_CHROME+',header,.share,.social-share,.author,.advertisement'))continue;
+   seen.add(img);
+   const url=imageFrom(img),width=img.naturalWidth||Number(img.getAttribute('width'))||img.width,height=img.naturalHeight||Number(img.getAttribute('height'))||img.height;
+   if(url&&width>=260&&height>=125)return url;
+  }
+ }
+ return null;
+}
+
 function manualBookmarkPageText() {
  const body=document.body;
  if(!body)return '';
@@ -2620,7 +2660,8 @@ function manualBookmarkPageText() {
   const pageText=(document.body.textContent||'').slice(0,4000);
   if(pageText.length<3500&&/(?:verify (?:you are|that you are) (?:a )?human|complete (?:the )?captcha|checking if the site connection is secure|機器人驗證|請完成驗證)/i.test(pageText))return '';
   if(!manual&&document.querySelector('meta[property="article:isAccessibleForFree"][content="false"]'))return '';
-  const roots=[...document.querySelectorAll('[itemprop="articleBody"],[data-testid="article-body"],.article-body,.article-content,.entry-content,.post-content,.publication-content,article,main,[role="main"]')];
+  const astronomy=astronomyArticleRoot();
+  const roots=astronomy?[astronomy]:[...document.querySelectorAll('[itemprop="articleBody"],[data-testid="article-body"],.article-body,.article-content,.entry-content,.post-content,.publication-content,article,main,[role="main"]')];
   const ranked=roots.map(el=>{
    const copy=el.cloneNode(true);
   preserveBookmarkMath(copy);
@@ -2678,8 +2719,8 @@ function manualBookmarkPageText() {
     const content=extract(true);
     if(!content)throw Error('目前頁面尚無可辨識的正文，請確認文章已顯示後再試。');
     if(content.length>150000)throw Error('正文超過 15 萬字元，請使用書籤管理處理。');
-    const original=(document.querySelector('meta[property="og:title"]')?.content||document.title||'').trim();
-    extra={content,complete:true,title_original:original};
+    const original=(astronomyArticleRoot()&&document.querySelector('#CCMS_Content .simple-text.title h3')?.textContent||document.querySelector('meta[property="og:title"]')?.content||document.title||'').trim();
+    extra={content,complete:true,title_original:original,image_url:browserBookmarkImage()};
    }else if(mode==='status')extra={status};
    const value=await pageRequest(mode,extra);pageItem=value.item||null;pageChecked=true;
    if(pageItem){source=pageItem.url;try{data=await request('lookup',source);}catch{}}
@@ -2701,6 +2742,9 @@ function manualBookmarkPageText() {
   const ready=!!pageItem.summary&&(pageItem.tags||[]).some(t=>String(t).toLowerCase()!=='default');
   if(status<3)add('公開',()=>void pageOperation('status',3),!ready);
   if(status!==4)add('推薦',()=>void pageOperation('status',4),!ready);
+  const published=status===3||status===4;
+  const preview=published?(pageItem.slug?'/bookmarks/'+encodeURIComponent(pageItem.slug)+'/':'/bookmarks/view/?id='+encodeURIComponent(pageItem.id)):'/bookmarks/api/admin/preview/?id='+encodeURIComponent(pageItem.id);
+  add(published?'公開書籤 ↗':'預覽書籤 ↗',()=>openTab('https://christorng.idv.tw'+preview));
   add('寫隨筆 ↗',()=>openTab('https://christorng.idv.tw/notes/editor/?bookmark='+encodeURIComponent(pageItem.id)));
   if(!ready&&status<3)pageState.textContent+='；摘要或分類未完成，請至管理頁補齊。';
  }
@@ -2747,11 +2791,11 @@ function manualBookmarkPageText() {
   const close=document.createElement('button');close.type='button';close.textContent='×';close.title='隱藏本頁圖示';close.setAttribute('aria-label',close.title);
   head.append(title,collapse,close);meta=document.createElement('div');meta.id='meta';body=document.createElement('div');body.id='body';body.setAttribute('aria-live','polite');
   retry=document.createElement('button');retry.id='retry';retry.type='button';retry.textContent='產生精讀摘要';retry.hidden=true;
-  manage=document.createElement('button');manage.type='button';manage.textContent='前往書籤管理 ↗';manage.style.cssText='width:100%;margin:4px 0 8px';
+  manage=document.createElement('button');manage.type='button';manage.textContent='快速書籤管理 ↗';manage.style.cssText='width:100%;margin:4px 0 8px';
   manage.addEventListener('click',()=>void openBookmark());
   pageState=document.createElement('div');pageState.setAttribute('aria-live','polite');pageState.style.cssText='font-size:13px;margin:4px 0';
   pageActions=document.createElement('div');pageActions.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px';
-  panel.append(head,pageState,pageActions,manage,meta,body,retry);root.append(style,icon,panel);document.documentElement.append(host);
+  panel.append(head,pageState,manage,pageActions,meta,body,retry);root.append(style,icon,panel);document.documentElement.append(host);
   icon.addEventListener('click',()=>{touched=true;expanded=!expanded;render();if(expanded&&!pageChecked&&!pageBusy)void pageOperation('lookup');});
   collapse.addEventListener('click',()=>{touched=true;expanded=false;render();});
   close.addEventListener('click',()=>{touched=true;hidden=true;expanded=false;render();});
@@ -2765,6 +2809,7 @@ function manualBookmarkPageText() {
   render();place();
  }
  async function openBookmark(){
+  if(pageItem?.id){openTab('https://christorng.idv.tw/bookmarks/admin/quick/?id='+encodeURIComponent(pageItem.id));return;}
   manage.disabled=true;manage.textContent='查詢書籤中…';
   try{
    const items=await new Promise((resolve,reject)=>GM_xmlhttpRequest({
@@ -2776,10 +2821,10 @@ function manualBookmarkPageText() {
    }));
    const id=items?.[0]?.id;
    if(!id){manage.textContent='尚未加入或正在新增，請重試';return;}
-   const url='https://christorng.idv.tw/bookmarks/admin/?edit='+encodeURIComponent(id);
+   const url='https://christorng.idv.tw/bookmarks/admin/quick/?id='+encodeURIComponent(id);
    if(typeof GM_openInTab==='function')GM_openInTab(url,{active:true,insert:true});
    else window.open(url,'_blank','noopener');
-   manage.textContent='前往書籤管理 ↗';
+   manage.textContent='快速書籤管理 ↗';
   }catch(e){manage.textContent='查詢失敗，按此重試';}
   finally{manage.disabled=false;}
  }
