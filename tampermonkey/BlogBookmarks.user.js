@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.50
+// @version      0.5.51
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -151,6 +151,63 @@ function structuredBookmarkText() {
  copy.querySelectorAll('p,li,blockquote,br,section').forEach(el => el.after(document.createTextNode('\n')));
  const output = copy.textContent.split('\n').map(line=>line.trim()).join('\n').replace(/\n{3,}/g,'\n\n').trim();
  return output.length>=300 && output.length<=90000 ? output : '';
+}
+
+
+// Explicit capture fallback for non-semantic CMS layouts. Only the live DOM
+// is consulted; no publisher fetch or server-side content retrieval.
+function manualBookmarkPageText() {
+ const body=document.body;
+ if(!body)return '';
+ const chrome=BOOKMARK_PAGE_CHROME+',header,[role="navigation"],[role="banner"],[role="contentinfo"],.breadcrumb,.breadcrumbs,.menu,.pagination,.share,.social-share,.toolbar,.header,.footer';
+ const visibleCache=new WeakMap();
+ const visible=el=>{
+  if(!el)return true;
+  if(visibleCache.has(el))return visibleCache.get(el);
+  const style=getComputedStyle(el);
+  const value=style.display!=='none'&&style.visibility!=='hidden'&&style.visibility!=='collapse'&&visible(el.parentElement);
+  visibleCache.set(el,value);return value;
+ };
+ const usable=el=>!el.closest(chrome)&&visible(el);
+ const normalize=value=>String(value||'').replace(/[ \t]+/g,' ').replace(/\n[ \t]*\n(?:[ \t]*\n)+/g,'\n\n').trim();
+ const liveText=el=>normalize(el.innerText||'');
+ const blocks=[...body.querySelectorAll('p,blockquote,pre,div,td,li')].filter(el=>{
+  if(!usable(el)||el.querySelector('p,blockquote,pre,div,td,li'))return false;
+  const t=liveText(el);if(t.length<40)return false;
+  const linked=[...el.querySelectorAll('a')].reduce((n,a)=>n+liveText(a).length,0);
+  return linked<t.length*.6;
+ });
+ const roots=new Map();
+ for(const block of blocks){
+  const size=liveText(block).length;
+  for(let el=block;el;el=el.parentElement){
+   roots.set(el,(roots.get(el)||0)+size);
+   if(el===body)break;
+  }
+ }
+ const preferred='.area-essay,.area-editor,.news-content,.article-detail,.news-detail,.content-article,[itemprop="articleBody"],article,main,[role="main"]';
+ const ranked=[...roots].map(([el,prose])=>{
+  const total=liveText(el).length;
+  const linkLength=[...el.querySelectorAll('a')].filter(usable).reduce((n,a)=>n+liveText(a).length,0);
+  const noise=Math.max(0,total-prose);
+  return {el,score:prose-noise*.65-linkLength*.8+(el.matches(preferred)?Math.min(80,prose*.08):0)};
+ }).sort((a,b)=>b.score-a.score);
+ for(const {el} of ranked){
+  const copy=el.cloneNode(true);
+  const originals=[...el.querySelectorAll('*')],clones=[...copy.querySelectorAll('*')];
+  const math='.katex-display,.katex,mjx-container,.MathJax,.ltx_Math,math,script[type^="math/tex"]';
+  originals.forEach((node,i)=>{if(!visible(node)&&!node.closest(math))clones[i].remove();});
+  preserveBookmarkMath(copy);
+  copy.querySelectorAll(chrome+',svg').forEach(node=>node.remove());
+  for(const h of copy.querySelectorAll('h1,h2,h3,h4,h5,h6')){
+   const title=normalize(h.textContent);
+   if(title)h.textContent='\n'+'#'.repeat(Number(h.localName[1]))+' '+title+'\n';
+  }
+  copy.querySelectorAll('p,li,blockquote,pre,br,tr,section,div,td,figcaption').forEach(node=>node.append(document.createTextNode('\n')));
+  const text=normalize(copy.textContent);
+  if(text.length>=120)return text;
+ }
+ return '';
 }
 
 // Cross-tab article capture. Idle on all non-BetaCat sites unless the admin
@@ -2557,12 +2614,12 @@ function structuredBookmarkText() {
   try{const ref=new URL(document.referrer);if(ref.hostname==='hackernews.betacat.io'||(ref.hostname==='christorng.idv.tw'&&/^\/bookmarks\/admin(?:\/|$)/.test(ref.pathname)))return currentUrl();}catch{}
   return '';
  }
- function extract(){
-  if(!document.body||document.body.querySelector('input[type="password"]'))return '';
+ function extract(manual=false){
+  if(!document.body||(!manual&&document.body.querySelector('input[type="password"]')))return '';
   if(/^(?:just a moment|attention required|verify you are human|access denied|checking your browser|security verification|安全驗證)/i.test(document.title))return '';
   const pageText=(document.body.textContent||'').slice(0,4000);
   if(pageText.length<3500&&/(?:verify (?:you are|that you are) (?:a )?human|complete (?:the )?captcha|checking if the site connection is secure|機器人驗證|請完成驗證)/i.test(pageText))return '';
-  if(document.querySelector('meta[property="article:isAccessibleForFree"][content="false"]'))return '';
+  if(!manual&&document.querySelector('meta[property="article:isAccessibleForFree"][content="false"]'))return '';
   const roots=[...document.querySelectorAll('[itemprop="articleBody"],[data-testid="article-body"],.article-body,.article-content,.entry-content,.post-content,.publication-content,article,main,[role="main"]')];
   const ranked=roots.map(el=>{
    const copy=el.cloneNode(true);
@@ -2582,7 +2639,7 @@ function structuredBookmarkText() {
   }).filter(x=>x.text.length>=120&&x.text.length<=160000&&x.paragraphs>=1);
   const semantic=ranked.filter(x=>x.semantic);
   const result=(semantic.length?semantic:ranked).sort((a,b)=>b.text.length-a.text.length)[0];
-  return result?.text||structuredBookmarkText();
+  return result?.text||structuredBookmarkText()||(manual?manualBookmarkPageText():'');
  }
  let pageItem=null,pageChecked=false,pageBusy=false,pageError='',pageActions,pageState;
  let source='',host,root,icon,panel,body,meta,retry,manage,expanded=false,hidden=false,touched=false,data=null,busy=false,lastError='',partialSummary='',starting=false,started=false,attempt=0,pollTimer;
@@ -2618,8 +2675,8 @@ function structuredBookmarkText() {
   try{
    let extra={};
    if(mode==='capture'){
-    const content=extract();
-    if(!content)throw Error('尚未取得完整正文，請完成驗證或等待文章載入後重試。');
+    const content=extract(true);
+    if(!content)throw Error('目前頁面尚無可辨識的正文，請確認文章已顯示後再試。');
     if(content.length>150000)throw Error('正文超過 15 萬字元，請使用書籤管理處理。');
     const original=(document.querySelector('meta[property="og:title"]')?.content||document.title||'').trim();
     extra={content,complete:true,title_original:original};
