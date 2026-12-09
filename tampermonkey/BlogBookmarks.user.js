@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.52
+// @version      0.5.53
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -1564,7 +1564,7 @@ function manualBookmarkPageText() {
                 margin-right: 0.35em;
                 text-shadow: 0 0 1px rgba(0, 0, 0, 0.25);
             }
-            .${SEEN_CLASS} {
+            .${SEEN_CLASS} > .post-title a {
                 opacity: 0.68 !important;
             }
             article.post-item .post-meta .${POPULARITY_CLASS} {
@@ -1663,8 +1663,22 @@ function manualBookmarkPageText() {
                 }
             }
             article.post-item.${COLLAPSED_CLASS} {
+                /* The bookmark control is 56px high; retain its 4px bottom clearance. */
                 min-height: 60px !important;
+                margin-block: 2px !important;
+                padding-block: 2px !important;
                 box-sizing: border-box !important;
+            }
+            article.post-item.${COLLAPSED_CLASS} > .post-title,
+            article.post-item.${COLLAPSED_CLASS} > .post-title h3 {
+                margin-block: 0 !important;
+                padding-block: 0 !important;
+                font-size: 0.875rem !important;
+                line-height: 1.3 !important;
+            }
+            article.post-item.${COLLAPSED_CLASS} > .post-title a {
+                font-size: inherit !important;
+                line-height: inherit !important;
             }
             @media (min-width: 769px), (orientation: landscape) {
                 article.post-item.${COLLAPSED_CLASS} > .post-title { padding-right: 30px !important; }
@@ -2234,18 +2248,11 @@ function manualBookmarkPageText() {
                 if (event.stopImmediatePropagation) {
                     event.stopImmediatePropagation();
                 }
+                // Preserve read IDs saved from another listing/tab since this page opened.
+                const currentSeen = GM_getValue(storageKey, []);
+                if (Array.isArray(currentSeen)) currentSeen.forEach(id => seenIds.add(id));
                 seenIds = saveSeenIds(storageKey, articles, seenIds);
-                articles.forEach((article) => {
-                    article.link.classList.add(SEEN_CLASS);
-                    article.link.classList.remove(COLLAPSED_CLASS);
-                    const button = article.link.querySelector(`.${ITEM_TOGGLE_CLASS}`);
-                    if (button) {
-                        button.textContent = '▼';
-                        button.title = 'Collapse this item';
-                        button.setAttribute('aria-label', button.title);
-                        button.setAttribute('aria-expanded', 'true');
-                    }
-                });
+                articles.forEach((article) => setArticleCollapsed(article.link, true));
                 updateAllToggle();
                 window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
             }, true);

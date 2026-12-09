@@ -135,7 +135,10 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
         harness.dispatchDocumentEvent('DOMContentLoaded');
 
         const injectedStyle = harness.document.getElementById('auto-open-new-articles-style').textContent;
-        assert.match(injectedStyle, /\.auto-open-new-articles-seen\s*\{\s*opacity: 0\.68 !important;/);
+        assert.match(injectedStyle, /\.auto-open-new-articles-seen > \.post-title a\s*\{\s*opacity: 0\.68 !important;/);
+        assert.match(injectedStyle, /article\.post-item\.auto-open-new-articles-collapsed\s*\{[^}]*min-height: 60px !important;[^}]*margin-block: 2px !important;[^}]*padding-block: 2px !important;/);
+        assert.match(injectedStyle, /article\.post-item\.auto-open-new-articles-collapsed > \.post-title h3\s*\{[^}]*font-size: 0\.875rem !important;/);
+        assert.match(injectedStyle, /\.post-title h3 > \.auto-open-new-articles-item-toggle\s*\{[^}]*width: 26px !important;[^}]*height: 26px !important;[^}]*font-size: 16px !important;/);
         assert.match(injectedStyle, /article\.post-item\.auto-open-new-articles-managed > \.post-title/);
         assert.match(injectedStyle, /display: inline-block !important/);
         assert.match(injectedStyle, /:not\(\.tm-blog-bookmarks-save\)/);
@@ -205,7 +208,7 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
         assert.deepEqual(Array.from(secondRun.gmStore.get(storageKey)), ['hackernews:401']);
     });
 
-    test('marks every item as seen and jumps immediately to the top when scrollUp is clicked', () => {
+    test('marks every item as seen, collapses immediately and jumps to the top when scrollUp is clicked', () => {
         const storageKey = 'autoOpenNewArticles:lastSeen:hackernews-summary:listings';
         const openCalls = [];
         const { harness, gmStore } = createAutoOpenHarness(
@@ -223,13 +226,21 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
 
         runAutoOpenScript(harness);
         harness.dispatchDocumentEvent('DOMContentLoaded');
+        // Simulate an older listing being marked read in another tab.
+        gmStore.set(storageKey, ['hackernews:200']);
         scrollUp.click();
 
-        assert.equal(first.classList.contains('auto-open-new-articles-seen'), true);
-        assert.equal(second.classList.contains('auto-open-new-articles-seen'), true);
-        assert.equal(first.classList.contains('auto-open-new-articles-collapsed'), false);
-        assert.equal(first.querySelector('.auto-open-new-articles-item-toggle').textContent, '▼');
-        assert.deepEqual(Array.from(gmStore.get(storageKey)), ['hackernews:202', 'hackernews:201']);
+        for (const article of [first, second]) {
+            assert.equal(article.classList.contains('auto-open-new-articles-seen'), true);
+            assert.equal(article.classList.contains('auto-open-new-articles-collapsed'), true);
+            const toggle = article.querySelector('.auto-open-new-articles-item-toggle');
+            assert.equal(toggle.textContent, '▶');
+            assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+        }
+        const allToggle = harness.document.getElementById('auto-open-new-articles-all-toggle');
+        assert.equal(allToggle.textContent, '+');
+        assert.equal(allToggle.getAttribute('aria-pressed'), 'false');
+        assert.deepEqual(Array.from(gmStore.get(storageKey)), ['hackernews:202', 'hackernews:201', 'hackernews:200']);
         assert.equal(scrollCalls.length, 1);
         assert.equal(scrollCalls[0].top, 0);
         assert.equal(scrollCalls[0].left, 0);
