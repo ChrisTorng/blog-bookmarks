@@ -199,14 +199,18 @@ test('collapsed or visually hidden summaries pin the star to the title and never
   assert.equal(row.button.attrs['data-bookmarks-position'], 'center');
   assert.equal(row.button.parentNode, document.body);
   row.article.collapsed = true;
+  row.article.rect.bottom = row.article.rect.top + 40;
   api.positionControl(row.control);
   assert.equal(row.button.attrs['data-bookmarks-position'], 'title');
+  assert.equal(row.button.attrs['data-bookmarks-compact'], 'true');
   assert.equal(row.button.styles.left, '260px');
   assert.equal(row.button.styles.top, '0px');
   assert.equal(row.button.parentNode, row.article);
   row.article.collapsed = false;
+  row.article.rect.bottom = 650;
   api.positionControl(row.control);
   assert.equal(row.button.attrs['data-bookmarks-position'], 'center');
+  assert.equal(row.button.attrs['data-bookmarks-compact'], 'false');
   row.summary.rect.width = 0;
   api.positionControl(row.control);
   assert.equal(row.button.attrs['data-bookmarks-position'], 'title');
@@ -445,4 +449,10 @@ test('saved and unsaved stars differ while score tint remains independent',()=>{
   assert.equal(glyph.textContent,'☆');
   assert.equal(row.button.children.length,2,
     'Translation and rerenders must not create extra glyphs');
+});
+
+test('compact bookmark hides prediction while preserving full-size star glyph', () => {
+  assert.match(source, /data-bookmarks-compact="true"\][^{}]*\{\s*height: 36px !important;/);
+  assert.match(source, /data-bookmarks-compact="true"\] > \.tm-bookmarks-predict,[^{}]*\{\s*display: none !important;/);
+  assert.match(source, /\.tm-bookmarks-glyph\s*\{[^{}]*height: 34px !important;/);
 });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.53
+// @version      0.5.54
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -489,6 +489,7 @@ function manualBookmarkPageText() {
     const BUTTON_CLASS = 'tm-blog-bookmarks-save';
     const STAR_WIDTH = 30;
     const STAR_HEIGHT = 56;
+    const COLLAPSED_STAR_HEIGHT = 36;
     const ERROR_CLASS = 'tm-bookmarks-error-notice';
     const controls = new Map();
     const saved = new Map();
@@ -953,13 +954,18 @@ function manualBookmarkPageText() {
         if (!titleRect) return;
         const articleRect = article.getBoundingClientRect();
         const summaryRect = article.querySelector('.post-summary')?.getBoundingClientRect();
-        const collapsed = article.classList?.contains('auto-open-new-articles-collapsed') ||
-            !summaryRect || summaryRect.width <= 0 || summaryRect.height <= 0;
+        const explicitlyCollapsed = !!article.classList?.contains('auto-open-new-articles-collapsed');
+        const collapsed = explicitlyCollapsed || !summaryRect || summaryRect.width <= 0 || summaryRect.height <= 0;
+        const starHeight = explicitlyCollapsed ? COLLAPSED_STAR_HEIGHT : STAR_HEIGHT;
+        if (control.compact !== explicitlyCollapsed) {
+            control.button.setAttribute('data-bookmarks-compact', String(explicitlyCollapsed));
+            control.compact = explicitlyCollapsed;
+        }
         const titleTop = Math.max(0, Math.min(titleRect.top - articleRect.top,
-            articleRect.bottom - articleRect.top - STAR_HEIGHT - 4));
+            articleRect.bottom - articleRect.top - starHeight - 4));
         const bottomStop = Math.max(titleTop,
-            articleRect.bottom - articleRect.top - STAR_HEIGHT - 4);
-        const targetTop = pinnedStarY() - articleRect.top - STAR_HEIGHT / 2;
+            articleRect.bottom - articleRect.top - starHeight - 4);
+        const targetTop = pinnedStarY() - articleRect.top - starHeight / 2;
         const mode = collapsed || targetTop <= titleTop ? 'title'
             : targetTop >= bottomStop ? 'bottom' : 'center';
 
@@ -1386,6 +1392,14 @@ function manualBookmarkPageText() {
                 opacity: 1 !important;
                 text-align: center !important; cursor: pointer !important; touch-action: manipulation !important;
             }
+            .${BUTTON_CLASS}[data-bookmarks-compact="true"],
+            article.post-item.auto-open-new-articles-collapsed > .${BUTTON_CLASS} {
+                height: 36px !important;
+            }
+            .${BUTTON_CLASS}[data-bookmarks-compact="true"] > .tm-bookmarks-predict,
+            article.post-item.auto-open-new-articles-collapsed > .${BUTTON_CLASS} > .tm-bookmarks-predict {
+                display: none !important;
+            }
             .${BUTTON_CLASS}[data-bookmarks-position="center"] {
                 position: fixed !important; left: auto !important; right: 0 !important;
                 top: 50vh !important; top: 50dvh !important; bottom: auto !important;
@@ -1663,8 +1677,8 @@ function manualBookmarkPageText() {
                 }
             }
             article.post-item.${COLLAPSED_CLASS} {
-                /* The bookmark control is 56px high; retain its 4px bottom clearance. */
-                min-height: 60px !important;
+                /* Compact star is 36px high; retain its 4px bottom clearance. */
+                min-height: 40px !important;
                 margin-block: 2px !important;
                 padding-block: 2px !important;
                 box-sizing: border-box !important;
@@ -2241,22 +2255,20 @@ function manualBookmarkPageText() {
         window.addEventListener?.('resize', reserveReportSlot, { passive: true });
         updateAllToggle();
 
-        const scrollUp = document.querySelector('#scrollUp');
-        if (scrollUp) {
-            scrollUp.addEventListener('click', (event) => {
-                event.preventDefault();
-                if (event.stopImmediatePropagation) {
-                    event.stopImmediatePropagation();
-                }
-                // Preserve read IDs saved from another listing/tab since this page opened.
-                const currentSeen = GM_getValue(storageKey, []);
-                if (Array.isArray(currentSeen)) currentSeen.forEach(id => seenIds.add(id));
-                seenIds = saveSeenIds(storageKey, articles, seenIds);
-                articles.forEach((article) => setArticleCollapsed(article.link, true));
-                updateAllToggle();
-                window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-            }, true);
-        }
+        // BetaCat replaced #scrollUp with button.scroll-top (including nested SVG/icon).
+        // Capture on the document so a newly inserted/replaced button also works.
+        document.addEventListener('click', (event) => {
+            const target = event.target;
+            if (!target?.closest?.('#scrollUp') && !target?.closest?.('button.scroll-top')) return;
+            event.preventDefault();
+            event.stopImmediatePropagation?.();
+            const currentSeen = GM_getValue(storageKey, []);
+            if (Array.isArray(currentSeen)) currentSeen.forEach(id => seenIds.add(id));
+            seenIds = saveSeenIds(storageKey, articles, seenIds);
+            articles.forEach((article) => setArticleCollapsed(article.link, true));
+            updateAllToggle();
+            window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+        }, true);
 
         addDateNavigation(articles, displayedDate);
     }

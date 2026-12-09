@@ -136,7 +136,7 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
 
         const injectedStyle = harness.document.getElementById('auto-open-new-articles-style').textContent;
         assert.match(injectedStyle, /\.auto-open-new-articles-seen > \.post-title a\s*\{\s*opacity: 0\.68 !important;/);
-        assert.match(injectedStyle, /article\.post-item\.auto-open-new-articles-collapsed\s*\{[^}]*min-height: 60px !important;[^}]*margin-block: 2px !important;[^}]*padding-block: 2px !important;/);
+        assert.match(injectedStyle, /article\.post-item\.auto-open-new-articles-collapsed\s*\{[^}]*min-height: 40px !important;[^}]*margin-block: 2px !important;[^}]*padding-block: 2px !important;/);
         assert.match(injectedStyle, /article\.post-item\.auto-open-new-articles-collapsed > \.post-title h3\s*\{[^}]*font-size: 0\.875rem !important;/);
         assert.match(injectedStyle, /\.post-title h3 > \.auto-open-new-articles-item-toggle\s*\{[^}]*width: 26px !important;[^}]*height: 26px !important;[^}]*font-size: 16px !important;/);
         assert.match(injectedStyle, /article\.post-item\.auto-open-new-articles-managed > \.post-title/);
@@ -228,7 +228,7 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
         harness.dispatchDocumentEvent('DOMContentLoaded');
         // Simulate an older listing being marked read in another tab.
         gmStore.set(storageKey, ['hackernews:200']);
-        scrollUp.click();
+        harness.document.dispatchEvent(Object.assign(createMouseEvent('click'), { target: scrollUp }));
 
         for (const article of [first, second]) {
             assert.equal(article.classList.contains('auto-open-new-articles-seen'), true);
@@ -245,6 +245,35 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
         assert.equal(scrollCalls[0].top, 0);
         assert.equal(scrollCalls[0].left, 0);
         assert.equal(scrollCalls[0].behavior, 'auto');
+    });
+
+    test('new BetaCat scroll-top button added after initialization handles nested icon clicks', () => {
+        const storageKey = 'autoOpenNewArticles:lastSeen:hackernews-summary:listings';
+        const { harness, gmStore } = createAutoOpenHarness('https://hackernews.betacat.io/', {}, []);
+        const article = buildHackerNewsArticle(harness, '303', 'New site layout');
+        const scrollCalls = [];
+        harness.context.window.scrollTo = options => scrollCalls.push(options);
+        runAutoOpenScript(harness);
+        harness.dispatchDocumentEvent('DOMContentLoaded');
+        const unrelated = harness.document.createElement('button');
+        harness.appendToBody(unrelated);
+        harness.document.dispatchEvent(Object.assign(createMouseEvent('click'), { target: unrelated }));
+        assert.equal(article.classList.contains('auto-open-new-articles-collapsed'), false);
+        assert.equal(scrollCalls.length, 0);
+        const scrollTop = harness.document.createElement('button');
+        scrollTop.className = 'scroll-top';
+        const icon = harness.document.createElement('i');
+        icon.className = 'fa fa-arrow-up';
+        scrollTop.appendChild(icon);
+        harness.appendToBody(scrollTop);
+        const event = Object.assign(createMouseEvent('click'), { target: icon });
+        harness.document.dispatchEvent(event);
+        assert.equal(event.defaultPrevented, true);
+        assert.equal(article.classList.contains('auto-open-new-articles-collapsed'), true);
+        assert.equal(article.querySelector('.auto-open-new-articles-item-toggle').textContent, '▶');
+        assert.deepEqual(Array.from(gmStore.get(storageKey)), ['hackernews:303']);
+        assert.equal(scrollCalls.length, 1);
+        assert.equal(scrollCalls[0].top, 0);
     });
 
     test('adds larger short-date navigation using only dates available in the archive menu', () => {
