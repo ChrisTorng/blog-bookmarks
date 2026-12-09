@@ -1,0 +1,49 @@
+name: Verify production preview boundary
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-production-preview.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check anonymous production routing without reading private data
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import urllib.request, urllib.error
+          from urllib.parse import urljoin, urlparse
+          base = 'https://christorng.idv.tw'
+          dummy = '00000000-0000-4000-8000-000000000001'
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          def request(path):
+              req = urllib.request.Request(base + path, headers={'User-Agent': 'BlogProductionPreviewSmoke/1.0'})
+              try:
+                  r = opener.open(req, timeout=20)
+              except urllib.error.HTTPError as e:
+                  r = e
+              with r:
+                  print(f'{path.split("?")[0]}: HTTP {r.code}')
+                  return r.code, r.headers
+          endpoint = '/bookmarks/api/admin/preview/?id=' + dummy
+          code, headers = request('/bookmarks/view/?id=' + dummy)
+          assert code == 302, ('legacy private preview redirect', code)
+          assert urljoin(base, headers['Location']) == base + endpoint
+          assert 'no-store' in headers.get('Cache-Control', '')
+          for path in (endpoint, '/bookmarks/api/admin/', '/notes/api/admin/whoami'):
+              code, headers = request(path)
+              assert code in (302, 303, 401, 403), ('anonymous access not denied', path, code)
+              if code in (302, 303):
+                  assert urlparse(urljoin(base, headers['Location'])).hostname == 'christorng.cloudflareaccess.com', ('unexpected login host', path)
+          for path in ('/bookmarks/', '/notes/'):
+              code, _ = request(path)
+              assert code == 200, ('public list', path, code)
+          PY
