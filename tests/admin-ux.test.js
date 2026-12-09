@@ -44,7 +44,7 @@ test('BetaCat star floats near viewport center within article bounds without cre
  assert.match(script,/article\.appendChild\(button\)/);
  assert.match(script,/position: absolute !important/);
  assert.match(script,/querySelector\('\.post-summary'\)/);
- assert.match(script,/const collapsed = article\.classList\?\.contains/);
+ assert.match(script,/const explicitlyCollapsed = !!article\.classList\?\.contains/);
  assert.match(script,/const targetTop = pinnedStarY\(\)/);
  assert.match(script,/--tm-bookmarks-screen-anchor-base/);
  assert.match(script,/32dvh/);

@@ -30,7 +30,7 @@ test('bookmark star is CSS-fixed at screen-right center with absolute per-articl
   assert.match(source, /article\.post-item \{ position: relative !important; \}/);
   assert.match(source, /article\.appendChild\(button\)/);
   assert.match(source, /querySelector\('\.post-summary'\)/);
-  assert.match(source, /const collapsed = article\.classList\?\.contains/);
+  assert.match(source, /const explicitlyCollapsed = !!article\.classList\?\.contains/);
   assert.match(source, /const targetTop = pinnedStarY\(\)/);
   assert.match(source, /--tm-bookmarks-screen-anchor-base/);
   assert.match(source, /32dvh/);

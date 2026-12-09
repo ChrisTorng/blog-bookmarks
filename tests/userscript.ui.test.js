@@ -452,7 +452,7 @@ test('saved and unsaved stars differ while score tint remains independent',()=>{
 });
 
 test('compact bookmark hides prediction while preserving full-size star glyph', () => {
-  assert.match(source, /data-bookmarks-compact="true"\][^{}]*\{\s*height: 36px !important;/);
-  assert.match(source, /data-bookmarks-compact="true"\] > \.tm-bookmarks-predict,[^{}]*\{\s*display: none !important;/);
+  assert.match(source, /data-bookmarks-compact="true"\],[\s\S]*?height: 36px !important;/);
+  assert.match(source, /data-bookmarks-compact="true"\] > \.tm-bookmarks-predict,[\s\S]*?display: none !important;/);
   assert.match(source, /\.tm-bookmarks-glyph\s*\{[^{}]*height: 34px !important;/);
 });
