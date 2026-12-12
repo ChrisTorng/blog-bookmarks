@@ -46843,7 +46843,7 @@ function splitByLength(value, max = 11e3) {
   return segments;
 }
 __name(splitByLength, "splitByLength");
-async function summarizeSubmittedArticle(env, item, text3, timeoutMs = 25e3) {
+async function summarizeSubmittedArticle(env, item, text3, timeoutMs = 85e3) {
   const source = String(text3 || "").replace(/\r\n?/g, "\n").trim();
   if (source.length > 15e4) throw Error("\u539F\u6587\u8D85\u904E 15 \u842C\u5B57\u5143\uFF0C\u8ACB\u5206\u6BB5\u7CBE\u7C21\u5F8C\u518D\u8CBC\u5165");
   if (source.length >= 60 && needsSummaryRepair(source) && source.length < 300) throw Error("\u8CBC\u5165\u7684\u5167\u5BB9\u7591\u4F3C\u4ECD\u70BA\u5C01\u9396\u6216\u9A57\u8B49\u756B\u9762");
