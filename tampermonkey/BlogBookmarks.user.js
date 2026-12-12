@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.55
+// @version      0.5.56
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -156,6 +156,52 @@ function structuredBookmarkText() {
 
 // Explicit capture fallback for non-semantic CMS layouts. Only the live DOM
 // is consulted; no publisher fetch or server-side content retrieval.
+
+// MSN renders cp-article through web components; cloning the light DOM loses its prose.
+function isMsnArticlePage(){
+ return /(^|\.)msn\.com$/i.test(location.hostname)&&/\/ar-[^/]+\/?$/i.test(location.pathname);
+}
+function msnBookmarkArticleText(manual=false){
+ if(!isMsnArticlePage())return null;
+ const root=document.querySelector('cp-article-reader article cp-article,cp-article-reader cp-article,msn-article-page cp-article');
+ if(!root)return '';
+ const ignored=BOOKMARK_PAGE_CHROME+',svg,header,[role="navigation"],[role="banner"],.articlePageIntraArticleFullWidth,.ad-slot-placeholder,.article-image-slot,display-ads,views-native-ad,cp-article-image,#tm-hacker-news-comments';
+ const children=node=>{
+  if(node.nodeType===1){
+   if(node.localName==='slot'){
+    const assigned=node.assignedNodes({flatten:true});
+    if(assigned.length)return assigned;
+   }
+   if(node.shadowRoot)return node.shadowRoot.childNodes;
+  }
+  return node.childNodes||[];
+ };
+ const skip=node=>node.nodeType===1&&(node.matches(ignored)||getComputedStyle(node).display==='none'||getComputedStyle(node).visibility==='hidden');
+ const inline=node=>{
+  if(node.nodeType===3)return node.nodeValue||'';
+  if(skip(node))return '';
+  if(node.nodeType===1&&node.localName==='br')return ' ';
+  return Array.from(children(node),inline).join('');
+ };
+ const blocks=[];let prose=0,proseChars=0;
+ const visit=node=>{
+  if(node.nodeType!==1&&node.nodeType!==11)return;
+  if(skip(node))return;
+  const tag=node.localName||'';
+  if(/^(p|li|blockquote|h[1-6]|pre)$/.test(tag)){
+   const value=inline(node).replace(/\s+/g,' ').trim();
+   if(value){
+    blocks.push(/^h[1-6]$/.test(tag)?'#'.repeat(Number(tag[1]))+' '+value:value);
+    if(!/^h[1-6]$/.test(tag)&&value.length>=25){prose++;proseChars+=value.length;}
+   }
+   return;
+  }
+  for(const child of children(node))visit(child);
+ };
+ visit(root);
+ const text=blocks.join('\n').slice(0,90000);
+ return prose>=(manual?1:2)&&proseChars>=(manual?120:300)?text:'';
+}
 
 function astronomyArticleRoot(){
  if(location.hostname!=='tam.gov.taipei'||!/^\/News_Content\.aspx$/i.test(location.pathname))return null;
@@ -406,6 +452,8 @@ function manualBookmarkPageText() {
  const extract=(manual=false)=>{
   if(!document.body||isChallenge())return null;
   if(viewer){const root=document.getElementById('iframe-viewer-content');if(!root||document.getElementById('iframe-viewer-status'))return null;const text=extractEmbedded(root,manual);return text?{text}:null;}
+  const msn=msnBookmarkArticleText(manual);
+  if(msn!==null)return msn?{text:msn}:null;
   const elements=[...document.querySelectorAll('article,[itemprop="articleBody"],[data-testid="article-body"],.article-body,.article-content,.entry-content,.post-content,.publication-content,.publication-body,.publication-abstract,.nova-legacy-e-text,main,[role="main"],#article')].slice(0,60);
   let best=null;
   for(const el of elements){
@@ -419,7 +467,7 @@ function manualBookmarkPageText() {
   return best;
  };
  const requestFrame=manual=>{
-  if(viewer)return false;
+  if(viewer||isMsnArticlePage())return false;
   const frames=[...document.querySelectorAll('iframe')].map(frame=>{
    if(!frame.contentWindow||!frame.getAttribute?.('src'))return {frame,area:0};
    try{const u=new URL(frame.getAttribute('src'),location.href);if(!/^https?:$/.test(u.protocol)||/(^|\.)(youtube\.com|youtube-nocookie\.com|vimeo\.com|google\.com|recaptcha\.net|doubleclick\.net)$/.test(u.hostname))return {frame,area:0};}catch{return {frame,area:0};}
@@ -2699,6 +2747,8 @@ function manualBookmarkPageText() {
   const pageText=(document.body.textContent||'').slice(0,4000);
   if(pageText.length<3500&&/(?:verify (?:you are|that you are) (?:a )?human|complete (?:the )?captcha|checking if the site connection is secure|機器人驗證|請完成驗證)/i.test(pageText))return '';
   if(!manual&&document.querySelector('meta[property="article:isAccessibleForFree"][content="false"]'))return '';
+  const msn=msnBookmarkArticleText(manual);
+  if(msn!==null)return msn;
   const astronomy=astronomyArticleRoot();
   const roots=astronomy?[astronomy]:[...document.querySelectorAll('[itemprop="articleBody"],[data-testid="article-body"],.article-body,.article-content,.entry-content,.post-content,.publication-content,article,main,[role="main"]')];
   const ranked=roots.map(el=>{
