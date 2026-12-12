@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.55
+// @version      0.5.56
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -266,6 +266,8 @@ function manualBookmarkPageText() {
  const viewer=location.hostname==='christorng.idv.tw'&&location.pathname==='/TampermonkeyScripts/IframeViewer.html';
  const sourceUrl=viewer?canonical(new URL(location.href).searchParams.get('url')):canonical(location.href);
  const frameChannel='blog-bookmarks:embedded-capture:v1';
+ const artifactSource=location.hostname==='claude.ai'&&/^\/artifact\/[A-Za-z0-9_-]+\/?$/.test(location.pathname);
+ const canvasMarker='[Captured Canvas snapshots; incomplete artifact]';
  const archive=host=>/^archive\.(?:is|today|ph|vn|md)$/.test(host);
  if(!inFrame&&location.hostname==='christorng.idv.tw'&&/^\/bookmarks\/admin\/quick\/?$/.test(location.pathname)){
   window.addEventListener(reqEvent,event=>{
@@ -333,6 +335,19 @@ function manualBookmarkPageText() {
    GM_setValue(resultsKey,results);
   });
   return;
+ }
+ function extractCanvasReaderText(root){
+  const seen=new Set(),parts=[];
+  for(const panel of root.querySelectorAll('[data-tm-image-ocr="panel"]')){
+   const columns=panel.querySelector('[data-tm-image-ocr="columns"]');
+   if(!columns)continue;
+   const text=Array.from(columns.querySelectorAll('strong,[data-tm-image-ocr="paragraph"]'))
+    .map(node=>(node.textContent||'').trim()).filter(Boolean).join('\n');
+   if(!text||seen.has(text))continue;
+   seen.add(text);parts.push(text);
+  }
+  const raw=parts.join('\n\n').slice(0,89000);
+  return raw.length>=60?canvasMarker+'\n'+raw:'';
  }
  function extractEmbedded(root,manual){
   const copy=root.cloneNode(true);
@@ -403,9 +418,18 @@ function manualBookmarkPageText() {
   const text=(blocks.length>=3?blocks.join('\n'):copy.textContent||'').trim().slice(0,90000);
   return {text,prose:blocks.filter(t=>t.length>=65).length};
  };
- const extract=(manual=false)=>{
+ const canvasRoot=()=>viewer&&document.getElementById('iframe-viewer-content')?.querySelector('img[data-tm-reader-canvas="true"]')
+  ?document.getElementById('iframe-viewer-content'):null;
+ const extract=(manual=false,explicit=false)=>{
   if(!document.body||isChallenge())return null;
-  if(viewer){const root=document.getElementById('iframe-viewer-content');if(!root||document.getElementById('iframe-viewer-status'))return null;const text=extractEmbedded(root,manual);return text?{text}:null;}
+  if(viewer){
+   const root=document.getElementById('iframe-viewer-content');
+   if(!root||document.getElementById('iframe-viewer-status'))return null;
+   if(canvasRoot()){const text=explicit?extractCanvasReaderText(root):'';return text?{text}:null;}
+   const text=extractEmbedded(root,manual);return text?{text}:null;
+  }
+  // Claude's outer artifact shell contains generic descriptions, not the artifact.
+  if(artifactSource)return null;
   const elements=[...document.querySelectorAll('article,[itemprop="articleBody"],[data-testid="article-body"],.article-body,.article-content,.entry-content,.post-content,.publication-content,.publication-body,.publication-abstract,.nova-legacy-e-text,main,[role="main"],#article')].slice(0,60);
   let best=null;
   for(const el of elements){
@@ -433,11 +457,17 @@ function manualBookmarkPageText() {
  const showButton=()=>{
   if(button||!document.body)return;
   button=document.createElement('button');
-  button.type='button';button.textContent='立即擷取本文送回書籤';
+  button.type='button';button.textContent=canvasRoot()?'送回已辨識畫面':'立即擷取本文送回書籤';
   button.id='tm-blog-bookmarks-capture-article';
   button.style.cssText='position:fixed!important;right:12px!important;bottom:max(16px,env(safe-area-inset-bottom))!important;z-index:2147483647!important;padding:11px 15px!important;border-radius:999px!important;border:2px solid #fff!important;background:#126a4f!important;color:#fff!important;font:600 14px/1.3 system-ui,sans-serif!important;box-shadow:0 2px 12px #0006!important;max-width:calc(100vw - 24px)!important;cursor:pointer!important';
   button.addEventListener('click',()=>{
    if(isChallenge()){button.textContent='先完成機器人驗證，再按此鈕';return;}
+   if(canvasRoot()){
+    const captured=extract(true,true);
+    if(captured)send(captured.text);
+    else button.textContent='畫面文字不足，請先圖譯更多畫面';
+    return;
+   }
    const normal=extract(false);
    if(normal){send(normal.text);return;}
    if(requestFrame(true)){button.textContent='正在擷取內嵌正文…';return;}
@@ -453,11 +483,12 @@ function manualBookmarkPageText() {
   const results=live(resultsKey);
   results[job.id]={id:job.id,nonce:job.nonce,url:viewer?job.url:location.href,content:text,capturedAt:Date.now()};
   GM_setValue(resultsKey,results);
-  if(button){button.disabled=true;button.textContent='全文已送回書籤頁';setTimeout(()=>button.remove(),3600);}
+  if(button){button.disabled=true;button.textContent=text.startsWith(canvasMarker)?'已送回擷取畫面（部分內容）':'全文已送回書籤頁';setTimeout(()=>button.remove(),3600);}
  }
  const check=()=>{
   if(done)return;
   if(live(jobsKey)[job.id]?.nonce!==job.nonce||live(resultsKey)[job.id]?.nonce===job.nonce){stop();return;}
+  if(canvasRoot()&&button?.textContent==='立即擷取本文送回書籤')button.textContent='送回已辨識畫面';
   let found=extract(false);
   if(!found&&!isChallenge()&&requestFrame(job.manual))return;
   if(!found&&job.manual)found=extract(true);
@@ -2695,6 +2726,8 @@ function manualBookmarkPageText() {
  }
  function extract(manual=false){
   if(!document.body||(!manual&&document.body.querySelector('input[type="password"]')))return '';
+  if(location.hostname==='christorng.idv.tw'&&location.pathname==='/TampermonkeyScripts/IframeViewer.html'&&
+   document.querySelector('img[data-tm-reader-canvas="true"]'))return '';
   if(/^(?:just a moment|attention required|verify you are human|access denied|checking your browser|security verification|安全驗證)/i.test(document.title))return '';
   const pageText=(document.body.textContent||'').slice(0,4000);
   if(pageText.length<3500&&/(?:verify (?:you are|that you are) (?:a )?human|complete (?:the )?captcha|checking if the site connection is secure|機器人驗證|請完成驗證)/i.test(pageText))return '';

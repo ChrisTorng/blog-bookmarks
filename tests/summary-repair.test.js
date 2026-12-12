@@ -137,3 +137,17 @@ test('rejects the CSS-only AI failure message without rejecting a technical arti
  ]) assert.equal(needsSummaryRepair(value),true,value);
  assert.equal(needsSummaryRepair('這篇文章討論 CSS 樣式代碼的最佳化方法，並介紹如何縮減網頁載入時間。'),false);
 });
+
+test('summarizes OCR snapshots with an explicit partial-content notice',async()=>{
+ const marker='[Captured Canvas snapshots; incomplete artifact]\n';
+ const body='This is a captured slide describing the visible design and the actual text shown on the screen.';
+ const response='這些畫面展示簡報版面與標題文字，並說明目前可見的設計範例及其具體內容。';
+ const env={AI:{run:async (_model,args)=>{
+  assert.match(args.messages[0].content,/並非完整作品/);
+  assert.equal(JSON.parse(args.messages[1].content).article,body);
+  return {response};
+ }}};
+ assert.equal(await summarizeSubmittedArticle(env,{title:'Artifact',url:'https://claude.ai/artifact/example'},marker+body),
+  '（僅依已擷取畫面，非完整內容）'+response);
+ await assert.rejects(()=>summarizeSubmittedArticle(env,{title:'Artifact'},marker+'The Future of AI'),/原文不足 60 字/);
+});

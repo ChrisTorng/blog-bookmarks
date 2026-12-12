@@ -347,3 +347,16 @@ test('manual bookmark image uses article social metadata and publisher CMS image
  assert.match(source,/\/bookmarks\/admin\/quick\/\?id=/);
  assert.match(source,/\/bookmarks\/api\/admin\/preview\/\?id=/);
 });
+
+test('Canvas reader only forwards explicit OCR text and rejects insufficient or duplicate snapshots',()=>{
+ const start=source.indexOf(' function extractCanvasReaderText(root){');
+ const end=source.indexOf(' function extractEmbedded(root,manual){',start);
+ const extract=new Function('canvasMarker',source.slice(start,end)+';return extractCanvasReaderText;')('[Captured Canvas snapshots; incomplete artifact]');
+ const panel=text=>({querySelector:()=>({querySelectorAll:()=>[{textContent:text}]})});
+ const root=panels=>({querySelectorAll:()=>panels});
+ assert.equal(extract(root([{querySelector:()=>null},panel('The Future of AI')])), '');
+ const enough='This slide describes a concrete presentation design example with readable text.';
+ assert.equal(extract(root([panel(enough),panel(enough)])),'[Captured Canvas snapshots; incomplete artifact]\n'+enough);
+ assert.match(source,/if\(canvasRoot\(\)\)\{const text=explicit\?/);
+ assert.match(source,/if\(artifactSource\)return null/);
+});
