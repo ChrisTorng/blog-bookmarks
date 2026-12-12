@@ -360,3 +360,12 @@ test('Canvas reader only forwards explicit OCR text and rejects insufficient or 
  assert.match(source,/if\(canvasRoot\(\)\)\{const text=explicit\?/);
  assert.match(source,/if\(artifactSource\)return null/);
 });
+
+test('public Claude artifact manual capture asks the local reader for OCR without opening a new tab',()=>{
+ assert.match(source,/function tryDirectCanvas\(event\)/);
+ assert.match(source,/if\(!artifactSource\|\|!event\?\.isTrusted\)return false/);
+ assert.match(source,/if\(tryDirectCanvas\(event\)\)return/);
+ assert.match(source,/tm-embedded-reader:summary-request/);
+ assert.match(source,/tm-embedded-reader:summary-result/);
+ assert.match(source,/combined\.length>=60\)\{send\(canvasMarker/);
+});

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.56
+// @version      0.5.57
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -402,7 +402,43 @@ function manualBookmarkPageText() {
  scan();
  function start(job){
  let done=false,button,timer,observer,last='',stableAt=0,checkTimeout,showTimeout;
- const stop=()=>{done=true;clearInterval(timer);clearTimeout(checkTimeout);clearTimeout(showTimeout);observer?.disconnect();button?.remove();document.removeEventListener('DOMContentLoaded',begin);};
+ let directId='',directTimer;
+ const directPieces=new Set();
+ const clearDirect=()=>{
+  clearTimeout(directTimer);directId='';
+  if(artifactSource)window.removeEventListener?.('tm-embedded-reader:summary-result',onDirectResult);
+ };
+ const stop=()=>{done=true;clearInterval(timer);clearTimeout(checkTimeout);clearTimeout(showTimeout);clearDirect();observer?.disconnect();button?.remove();document.removeEventListener('DOMContentLoaded',begin);};
+ function onDirectResult(event){
+  const detail=event.detail;
+  if(done||!directId||detail?.id!==directId||live(jobsKey)[job.id]?.nonce!==job.nonce)return;
+  clearTimeout(directTimer);directId='';
+  if(live(resultsKey)[job.id]?.nonce===job.nonce){stop();return;}
+  if(detail.error){
+   if(button)button.textContent=detail.error==='no-canvas-frame'?'正在擷取內嵌正文；若未回傳可另開':'畫面辨識失敗，請重試或另開';
+   return;
+  }
+  const raw=typeof detail.text==='string'?detail.text.trim().slice(0,89000):'';
+  if(raw)directPieces.add(raw);
+  const combined=Array.from(directPieces).join('\n\n').slice(0,89000);
+  if(combined.length>=60){send(canvasMarker+'\n'+combined);return;}
+  if(button)button.textContent='畫面文字不足，切換畫面再按或另開';
+ }
+ if(artifactSource)window.addEventListener('tm-embedded-reader:summary-result',onDirectResult);
+ function tryDirectCanvas(event){
+  if(!artifactSource||!event?.isTrusted)return false;
+  if(directId){if(button)button.textContent='正在辨識畫面…';return true;}
+  directId=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+  const id=directId;
+  if(button)button.textContent='正在擷取內嵌正文／辨識畫面…';
+  directTimer=setTimeout(()=>{
+   if(done||directId!==id)return;
+   directId='';
+   if(button)button.textContent='畫面辨識逾時，請重試或另開';
+  },300000);
+  window.dispatchEvent(new CustomEvent('tm-embedded-reader:summary-request',{detail:{id}}));
+  return true;
+ }
  const isChallenge=()=>{
   const title=document.title||'';
   if(/^(just a moment|attention required|verify you are human|checking your browser|access denied|security verification|安全驗證)/i.test(title.trim()))return true;
@@ -460,7 +496,7 @@ function manualBookmarkPageText() {
   button.type='button';button.textContent=canvasRoot()?'送回已辨識畫面':'立即擷取本文送回書籤';
   button.id='tm-blog-bookmarks-capture-article';
   button.style.cssText='position:fixed!important;right:12px!important;bottom:max(16px,env(safe-area-inset-bottom))!important;z-index:2147483647!important;padding:11px 15px!important;border-radius:999px!important;border:2px solid #fff!important;background:#126a4f!important;color:#fff!important;font:600 14px/1.3 system-ui,sans-serif!important;box-shadow:0 2px 12px #0006!important;max-width:calc(100vw - 24px)!important;cursor:pointer!important';
-  button.addEventListener('click',()=>{
+  button.addEventListener('click',event=>{
    if(isChallenge()){button.textContent='先完成機器人驗證，再按此鈕';return;}
    if(canvasRoot()){
     const captured=extract(true,true);
@@ -470,7 +506,9 @@ function manualBookmarkPageText() {
    }
    const normal=extract(false);
    if(normal){send(normal.text);return;}
-   if(requestFrame(true)){button.textContent='正在擷取內嵌正文…';return;}
+   const requested=requestFrame(true);
+   if(tryDirectCanvas(event))return;
+   if(requested){button.textContent='正在擷取內嵌正文…';return;}
    const article=extract(true);
    if(!article){button.textContent='尚未取得正文，請稍後再按';return;}
    send(article.text);
@@ -479,7 +517,7 @@ function manualBookmarkPageText() {
  };
  function send(text){
   if(done||!text||live(jobsKey)[job.id]?.nonce!==job.nonce)return;
-  done=true;clearInterval(timer);clearTimeout(checkTimeout);observer?.disconnect();
+  done=true;clearInterval(timer);clearTimeout(checkTimeout);clearDirect();observer?.disconnect();
   const results=live(resultsKey);
   results[job.id]={id:job.id,nonce:job.nonce,url:viewer?job.url:location.href,content:text,capturedAt:Date.now()};
   GM_setValue(resultsKey,results);
