@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.57
+// @version      0.5.58
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -29,7 +29,7 @@
             }));
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
-})({"name":"Blog Bookmarks","version":"0.5.57","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.58","namespace":"https://christorng.idv.tw/","bundledIn":null});
 // END TM SCRIPT VERSION REGISTRY
 
 // Share the existing no-store original-title response with the reading controls.
@@ -216,6 +216,14 @@ function msnBookmarkArticleText(manual=false){
  return prose>=(manual?1:2)&&proseChars>=(manual?120:300)?text:'';
 }
 
+// LessWrong renders the post separately from its dynamically loaded comments.
+function isLessWrongPost(){
+ return /^(?:www\.)?lesswrong\.com$/i.test(location.hostname)&&/^\/posts\/[^/]+(?:\/[^/]+)?\/?$/i.test(location.pathname)&&!/\/(?:edit|revisions)\/?$/i.test(location.pathname);
+}
+function lessWrongArticleRoot(){
+ if(!isLessWrongPost())return null;
+ return document.querySelector('#postBody #postContent')||document.querySelector('#postContent')||document.querySelector('.instapaper_body');
+}
 function astronomyArticleRoot(){
  if(location.hostname!=='tam.gov.taipei'||!/^\/News_Content\.aspx$/i.test(location.pathname))return null;
  return document.querySelector('#CCMS_Content .area-essay.page-caption-p')||document.querySelector('#CCMS_Content .area-essay');
@@ -467,6 +475,17 @@ function manualBookmarkPageText() {
   if(viewer){const root=document.getElementById('iframe-viewer-content');if(!root||document.getElementById('iframe-viewer-status'))return null;const text=extractEmbedded(root,manual);return text?{text}:null;}
   const msn=msnBookmarkArticleText(manual);
   if(msn!==null)return msn?{text:msn}:null;
+  if(isLessWrongPost()){
+   const root=lessWrongArticleRoot();
+   if(!root)return null;
+   const copy=root.cloneNode(true);
+   preserveBookmarkMath(copy);
+   copy.querySelectorAll(BOOKMARK_PAGE_CHROME+',svg,[class*="CommentsList"],[class*="CommentItem"],[class*="SideCommentIcon"],[class*="GlossarySidebar"]').forEach(el=>el.remove());
+   const paragraphs=[...copy.querySelectorAll('p,li,blockquote,pre')].filter(el=>(el.textContent||'').trim().length>=65).length;
+   copy.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,br,tr,figcaption').forEach(el=>el.append(document.createTextNode('\n')));
+   const text=(copy.textContent||'').replace(/[ \t]+/g,' ').replace(/\n\s*\n\s*\n/g,'\n\n').trim().slice(0,90000);
+   return text.length>=(manual?120:300)&&(manual||paragraphs>=2||paragraphs===1&&text.length>=450)?{text}:null;
+  }
   const elements=[...document.querySelectorAll('article,[itemprop="articleBody"],[data-testid="article-body"],.article-body,.article-content,.entry-content,.post-content,.publication-content,.publication-body,.publication-abstract,.nova-legacy-e-text,main,[role="main"],#article')].slice(0,60);
   let best=null;
   for(const el of elements){
@@ -2763,7 +2782,9 @@ function manualBookmarkPageText() {
   const msn=msnBookmarkArticleText(manual);
   if(msn!==null)return msn;
   const astronomy=astronomyArticleRoot();
-  const roots=astronomy?[astronomy]:[...document.querySelectorAll('[itemprop="articleBody"],[data-testid="article-body"],.article-body,.article-content,.entry-content,.post-content,.publication-content,article,main,[role="main"]')];
+  const lessWrong=lessWrongArticleRoot();
+  if(isLessWrongPost()&&!lessWrong)return '';
+  const roots=lessWrong?[lessWrong]:astronomy?[astronomy]:[...document.querySelectorAll('[itemprop="articleBody"],[data-testid="article-body"],.article-body,.article-content,.entry-content,.post-content,.publication-content,article,main,[role="main"]')];
   const ranked=roots.map(el=>{
    const copy=el.cloneNode(true);
   preserveBookmarkMath(copy);
