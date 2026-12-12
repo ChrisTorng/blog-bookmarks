@@ -83,7 +83,7 @@ function splitByLength(value,max=11000) {
   return segments;
 }
 
-export async function summarizeSubmittedArticle(env,item,text,timeoutMs=25000) {
+export async function summarizeSubmittedArticle(env,item,text,timeoutMs=85000) {
   const source=String(text||'').replace(/\r\n?/g,'\n').trim();
   if(source.length>150000)throw Error('原文超過 15 萬字元，請分段精簡後再貼入');
   if(source.length>=60 && needsSummaryRepair(source) && source.length<300)throw Error('貼入的內容疑似仍為封鎖或驗證畫面');
