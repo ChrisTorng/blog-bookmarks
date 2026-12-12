@@ -347,3 +347,32 @@ test('manual bookmark image uses article social metadata and publisher CMS image
  assert.match(source,/\/bookmarks\/admin\/quick\/\?id=/);
  assert.match(source,/\/bookmarks\/api\/admin\/preview\/\?id=/);
 });
+
+
+test('LessWrong waits for stable postContent and ignores changing comments',()=>{
+ const bridge=source.slice(source.indexOf('function preserveBookmarkMath(root)'),source.indexOf('\n\n(() => {'));
+ const jobsKey='blog-bookmarks:capture-jobs:v1',resultsKey='blog-bookmarks:capture-results:v1';
+ const id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+ const url='https://www.lesswrong.com/posts/f9PajMLmBYzmWzyDv/q3-5-timelines-update-looks-like-the-intelligence-explosion';
+ let now=100000,root=null,tick;
+ const job={id,url,nonce:'lesswrong',createdAt:now};
+ const store=new Map([[jobsKey,{[id]:job}]]);
+ const paragraphs=['First actual research paragraph. '.repeat(10),'Second actual research paragraph. '.repeat(10)];
+ const post={cloneNode(){const nodes=paragraphs.map(textContent=>({textContent,append(value){this.textContent+=value;}}));return {
+  querySelectorAll(selector){return selector.startsWith('p,li,')?nodes:[];},
+  get textContent(){return nodes.map(n=>n.textContent).join('');}
+ };}};
+ const doc={readyState:'complete',title:'Research post',body:{textContent:'Changing comment feed'},
+  querySelector(selector){return selector==='#postBody #postContent'?root:null;},
+  querySelectorAll(selector){if(selector==='iframe')return [];throw Error('Unexpected generic capture: '+selector);},
+  addEventListener(){},removeEventListener(){},createTextNode(value){return value;}};
+ const win={addEventListener(){}};
+ const run=new Function('document','window','location','GM_getValue','GM_setValue','GM_addValueChangeListener','setTimeout','clearTimeout','setInterval','clearInterval','MutationObserver','Date',bridge);
+ run(doc,win,new URL(url),(key,fallback)=>store.get(key)??fallback,(key,value)=>store.set(key,value),()=>{},()=>1,()=>{},fn=>{tick=fn;return 1;},()=>{},class{observe(){} disconnect(){}},{now:()=>now});
+ assert.equal(store.has(resultsKey),false);
+ root=post;now+=1700;tick();
+ assert.equal(store.has(resultsKey),false);
+ doc.body.textContent='More changing comments';now+=1700;tick();
+ assert.equal(store.get(resultsKey)[id].content,paragraphs.join('\n').trim());
+ assert.doesNotMatch(store.get(resultsKey)[id].content,/comment feed|changing comments/);
+});
