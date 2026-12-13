@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.58
+// @version      0.5.59
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -29,11 +29,52 @@
             }));
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
-})({"name":"Blog Bookmarks","version":"0.5.58","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.59","namespace":"https://christorng.idv.tw/","bundledIn":null});
 // END TM SCRIPT VERSION REGISTRY
 
 // Share the existing no-store original-title response with the reading controls.
 let blogBookmarksBetaCatPageTask;
+
+// BEGIN BETACAT_BOOKMARK_BATCH
+// One browsing session per tab; survives reload, dated navigation and back/forward.
+const blogBookmarksBatch = (() => {
+    const key = 'blog-bookmarks:betacat-star-batch:v1';
+    let fallback = { epoch: 0, pending: 0, last: null };
+    function read() {
+        try {
+            const raw = sessionStorage.getItem(key);
+            if (raw) {
+                const state = JSON.parse(raw);
+                if (Number.isSafeInteger(state.epoch) && Number.isSafeInteger(state.pending) &&
+                    (state.last === null || Number.isSafeInteger(state.last))) return state;
+            }
+        } catch (_) {}
+        return { ...fallback };
+    }
+    function write(state) {
+        fallback = state;
+        try { sessionStorage.setItem(key, JSON.stringify(state)); } catch (_) {}
+        batch.onChange?.();
+    }
+    const batch = {
+        onChange: null,
+        begin: () => read().epoch,
+        last: () => read().last,
+        record(epoch, delta) {
+            const state = read();
+            if (epoch === state.epoch) state.pending += delta;
+            else if (epoch === state.epoch - 1) state.last += delta;
+            else return; // A late response must not affect a later reading batch.
+            write(state);
+        },
+        finish() {
+            const state = read();
+            write({ epoch: state.epoch + 1, pending: 0, last: state.pending });
+        }
+    };
+    return batch;
+})();
+// END BETACAT_BOOKMARK_BATCH
 
 
 // Extract explicit TeX before removing hidden accessibility trees or MathJax SVGs.
@@ -1216,6 +1257,7 @@ function manualBookmarkPageText() {
         if (!controls.has(link)) return;
         const key = controls.get(link).url;
         if (pending.has(key)) return;
+        const batchEpoch = blogBookmarksBatch.begin();
         const previous = saved.get(key);
         const previouslyChecked = checked.has(key);
         const revision = (revisions.get(key) || 0) + 1;
@@ -1235,8 +1277,9 @@ function manualBookmarkPageText() {
                 statusKnown = true;
             }
             if (serverEntry) {
-                await request('/remove', 'POST', { url: key });
+                const result = await request('/remove', 'POST', { url: key });
                 saved.delete(key);
+                if (result.deleted) blogBookmarksBatch.record(batchEpoch, -1);
             } else {
                 // Use the title snapshot, never refetch or wait on a click.
                 const article = articleData(link);
@@ -1244,6 +1287,7 @@ function manualBookmarkPageText() {
                 const result = await request('', 'POST', article);
                 const item = result.item || result;
                 saved.set(key, { id: item.id, status: item.status, tags: item.tags || [] });
+                if (!result.alreadyExists) blogBookmarksBatch.record(batchEpoch, 1);
             }
             clearError(key);
             void request('/preview','POST',{mode:'selection',snapshot_id:snapshotId,items:[{url:key}],selected:!serverEntry})
@@ -1637,6 +1681,7 @@ function manualBookmarkPageText() {
     const ALL_TOGGLE_ID = 'auto-open-new-articles-all-toggle';
     const DATE_NAV_CLASS = 'auto-open-new-articles-date-nav';
     const UPDATE_TIME_CLASS = 'auto-open-new-articles-update-time';
+    const BATCH_COUNT_CLASS = 'auto-open-new-articles-bookmark-batch-count';
     const POPULARITY_CLASS = 'auto-open-new-articles-popularity';
     const POPULARITY_HOT_CLASS = 'auto-open-new-articles-popularity-hot';
     const LATEST_LOAD_HISTORY_KEY = 'autoOpenNewArticles:hackerNewsSummary:verifiedLatestLoads';
@@ -1843,6 +1888,21 @@ function manualBookmarkPageText() {
             .${DATE_NAV_CLASS} > .${UPDATE_TIME_CLASS}.current {
                 grid-column: 2 !important;
                 justify-self: center !important;
+            }
+            .${DATE_NAV_CLASS} > .${BATCH_COUNT_CLASS} {
+                grid-row: 2 !important;
+                grid-column: 3 !important;
+                justify-self: end !important;
+                min-width: 0 !important;
+                margin: 0 !important;
+                padding: 0 2px !important;
+                font-size: 11px !important;
+                font-weight: 600 !important;
+                line-height: 1.2 !important;
+                color: #4caf50 !important;
+                font-variant-numeric: tabular-nums !important;
+                white-space: nowrap !important;
+                pointer-events: none !important;
             }
             .${DATE_NAV_CLASS} .disabled {
                 opacity: 0.35 !important;
@@ -2182,6 +2242,23 @@ function manualBookmarkPageText() {
         last.insertAdjacentElement('afterend', bottomNavigation);
         document.documentElement.setAttribute('data-blog-bookmarks-custom-pager', 'true');
         const articleParent = first.parentNode;
+        // Only the upper pager shows the last completed batch. The Latest
+        // pager already has a free right-hand cell beside its retrieval times.
+        const batchCount = document.createElement('output');
+        batchCount.className = BATCH_COUNT_CLASS + ' notranslate';
+        batchCount.setAttribute('translate', 'no');
+        batchCount.title = '上次回頂端以來新增的書籤數（扣除取消）';
+        batchCount.setAttribute('aria-label', batchCount.title);
+        const renderBatchCount = () => {
+            const count = blogBookmarksBatch.last();
+            if (count === null) return;
+            const label = '★' + count;
+            if (batchCount.textContent !== label) batchCount.textContent = label;
+            if (batchCount.parentNode !== topNavigation) topNavigation.appendChild(batchCount);
+        };
+        blogBookmarksBatch.onChange = renderBatchCount;
+        window.addEventListener?.('pageshow', renderBatchCount);
+        renderBatchCount();
         if (displayedDate === null) verifyAmbiguousLatestLoad(articles, history => {
             for (const nav of [topNavigation, bottomNavigation]) {
                 nav.querySelectorAll(`.${UPDATE_TIME_CLASS}`).forEach(label => label.remove());
@@ -2206,7 +2283,7 @@ function manualBookmarkPageText() {
             for (const [nav, links] of canonicalLinks) {
                 const timeKinds = new Set();
                 for (const child of Array.from(nav.children)) {
-                    if (links.includes(child)) continue;
+                    if (links.includes(child) || (nav === topNavigation && child === batchCount)) continue;
                     const kind = child.classList.contains('previous') ? 'previous' : child.classList.contains('current') ? 'current' : null;
                     if (child.classList.contains(UPDATE_TIME_CLASS) && kind && !timeKinds.has(kind)) {
                         timeKinds.add(kind);
@@ -2217,6 +2294,7 @@ function manualBookmarkPageText() {
                         nav.insertBefore(link, nav.children[index] || null);
                 });
             }
+            renderBatchCount();
             const before = Array.from(first.parentNode.children);
             if (before[before.indexOf(first) - 1] !== topNavigation) {
                 topNavigation.remove();
@@ -2367,6 +2445,7 @@ function manualBookmarkPageText() {
             seenIds = saveSeenIds(storageKey, articles, seenIds);
             articles.forEach((article) => setArticleCollapsed(article.link, true));
             updateAllToggle();
+            blogBookmarksBatch.finish();
             window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
         }, true);
 
