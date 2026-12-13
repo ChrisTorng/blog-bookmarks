@@ -816,3 +816,26 @@ test('bookmark batch counts net successful changes, survives reload and isolates
     batch.finish();
     assert.equal(batch.last(), 0);
 });
+
+test('scroll-top publishes the completed count only in the upper date navigation', () => {
+    const key = 'blog-bookmarks:betacat-star-batch:v1';
+    const { harness } = createAutoOpenHarness('https://hackernews.betacat.io/', {}, [], null, {
+        sessionStorageSeed: { [key]: JSON.stringify({ epoch: 2, pending: 4, last: 1 }) }
+    });
+    buildHackerNewsDateMenu(harness, ['2026-12-13']);
+    buildHackerNewsArticle(harness, '920', 'Fresh story');
+    const button = harness.document.createElement('button');
+    button.className = 'scroll-top';
+    harness.appendToBody(button);
+    harness.context.window.scrollTo = () => {};
+    runAutoOpenScript(harness);
+    harness.dispatchDocumentEvent('DOMContentLoaded');
+    const cls = '.auto-open-new-articles-bookmark-batch-count';
+    assert.equal(harness.document.querySelector(cls).textContent, '★1');
+    harness.document.dispatchEvent(Object.assign(createMouseEvent('click'), { target: button }));
+    assert.equal(harness.document.querySelectorAll(cls).length, 1);
+    assert.equal(harness.document.querySelector(cls).textContent, '★4');
+    assert.equal(harness.document.querySelector(cls).parentNode.getAttribute('data-betacat-nav-position'), 'top');
+    harness.document.dispatchEvent(Object.assign(createMouseEvent('click'), { target: button }));
+    assert.equal(harness.document.querySelector(cls).textContent, '★0');
+});
