@@ -45,7 +45,7 @@ function createAutoOpenHarness(url, storageSeed, openCalls, browserNow = null, o
 function runAutoOpenScript(harness) {
     harness.context.globalThis = harness.context;
     harness.context.global = harness.context;
-    vm.runInNewContext(scriptContents, harness.context, { filename: scriptPath });
+    vm.runInNewContext(extract('BETACAT_BOOKMARK_BATCH') + '\n' + scriptContents, harness.context, { filename: scriptPath });
 }
 
 function assertCollapseControlLayout(button) {
@@ -791,4 +791,28 @@ test('BetaCat external article and Hacker News discussion links open in backgrou
        'https://news.ycombinator.com/user?id=abc'
     ]);
     assert(opens.every(x=>x.options.active === false && x.options.insert === true));
+});
+
+test('bookmark batch counts net successful changes, survives reload and isolates late completions', () => {
+    const data = new Map();
+    const sessionStorage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
+    const load = () => vm.runInNewContext(extract('BETACAT_BOOKMARK_BATCH') + '\nblogBookmarksBatch', { sessionStorage });
+    let batch = load();
+    const epoch = batch.begin();
+    batch.record(epoch, 1);
+    batch.record(epoch, 1);
+    batch.record(epoch, -1);
+    batch = load();
+    assert.equal(batch.last(), null);
+    batch.finish();
+    assert.equal(batch.last(), 1);
+    batch.record(epoch, 1);
+    assert.equal(batch.last(), 2);
+    batch.record(batch.begin(), -1);
+    batch.finish();
+    assert.equal(batch.last(), -1);
+    batch.record(epoch, 1);
+    assert.equal(batch.last(), -1);
+    batch.finish();
+    assert.equal(batch.last(), 0);
 });
