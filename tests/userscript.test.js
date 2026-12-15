@@ -21,7 +21,7 @@ test('single click toggles empty/full star without category modal', () => {
   assert.match(source, /void toggleArticle\(link\)/);
   assert.match(source, /request\('\/remove', 'POST', \{ url: key \}\)/);
   assert.match(source, /request\('', 'POST', article\)/);
-  assert.match(source, /status: 0, tags: \[\]/);
+  assert.match(source, /aria-busy="true"/);
   assert.doesNotMatch(source, /panel\.showPopover/);
   assert.doesNotMatch(source, /openMenu/);
 });
@@ -68,13 +68,13 @@ test('original title is recovered from source HTML, not only translated DOM', ()
   assert.match(source, /title_zh: .*visibleTitle/);
 });
 
-test('redirect mappings and optimistic updates preserve source URL', () => {
+test('redirect mappings and pending feedback preserve source URL', () => {
   assert.match(source, /nitter\.tiekoetter\.com/);
   assert.match(source, /old\.reddit\.com/);
   assert.match(source, /readme-ov-file/);
   assert.match(source, /arxiv\.org\/html/);
   assert.match(source, /sourceAndTarget\(key\)/);
-  assert.match(source, /Optimistic star/);
+  assert.match(source, /retain the last confirmed star state/);
   assert.match(source, /revisions\.set\(key, revision\)/);
 });
 
