@@ -1,10 +1,10 @@
-import { list, tagsList, esc } from './data.js';
+import { list, publicTagsList, esc } from './data.js';
 import { bookmarkArticleHtml, bookmarkPermalink } from './public-content.js';
 import { relatedNoteHtml } from './note-references.js';
 
 // Every published card is rendered into the initial response, without client JS.
 // Forms and ordinary links preserve search, categories, dates, sort and pagination.
-export async function publicBookmarksList(req, env) {
+export async function publicBookmarksList(req, env, ctx) {
   const url = new URL(req.url);
   const p = url.searchParams;
   const filter = {
@@ -17,7 +17,7 @@ export async function publicBookmarksList(req, env) {
   };
   const [result, categories] = await Promise.all([
     list(env.DB, { ...filter, privateList: false, filter: 'published', includeReading:false }),
-    tagsList(env.DB),
+    publicTagsList(env,ctx),
   ]);
   const notes = await relatedNoteHtml(env, result.items);
   const active = categories.find(t => t.id === filter.tag);
