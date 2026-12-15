@@ -31804,7 +31804,7 @@ async function adjacentBookmarks(db, id) {
   const date = "CASE WHEN stage=4 THEN COALESCE(starred_at,published_at,created_at) WHEN stage=3 THEN COALESCE(published_at,created_at) ELSE created_at END";
   const current2 = await db.prepare(`SELECT (${date}) AS stamp FROM bookmarks WHERE id=? AND stage>=3`).bind(id).first();
   if (!current2) return {};
-  const lookup = /* @__PURE__ */ __name((comparison, order) => db.prepare(`SELECT id,slug,title FROM bookmarks WHERE stage>=3 AND slug IS NOT NULL AND slug<>'' AND ((${date}),id) ${comparison} (?,?) ORDER BY (${date}) ${order},id ${order} LIMIT 1`).bind(current2.stamp, id).first(), "lookup");
+  const lookup = /* @__PURE__ */ __name((comparison, order) => db.prepare(`SELECT id,slug,title FROM bookmarks WHERE stage>=3 AND slug IS NOT NULL AND slug<>'' AND ((${date}),id) ${comparison} (?,?) AND (${date}) ${comparison}= ? ORDER BY (${date}) ${order},id ${order} LIMIT 1`).bind(current2.stamp, id, current2.stamp).first(), "lookup");
   const [prev, next] = await Promise.all([lookup("<", "DESC"), lookup(">", "ASC")]);
   return { prev, next };
 }
