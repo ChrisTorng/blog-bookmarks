@@ -31661,6 +31661,31 @@ async function tagsList(db, includePrivate = false) {
   return rows.results;
 }
 __name(tagsList, "tagsList");
+var publicTagsCachePath = "/__bookmark_internal/public-tags";
+async function publicTagsList(env, ctx) {
+  if (env.AUTH_MODE !== "local" && ctx?.exports?.PublicCache?.fetch) {
+    try {
+      const response = await ctx.exports.PublicCache.fetch(new Request(
+        (env.SITE_URL || "https://christorng.idv.tw").replace(/\/$/, "") + publicTagsCachePath
+      ));
+      if (response.ok) {
+        const tags = await response.json();
+        if (Array.isArray(tags)) return tags;
+      }
+    } catch (error2) {
+      console.warn("Public tags cache unavailable", String(error2));
+    }
+  }
+  return tagsList(env.DB);
+}
+__name(publicTagsList, "publicTagsList");
+async function publicCanonicalSlug(db, key2, byId = false) {
+  const current2 = await db.prepare(`SELECT slug FROM bookmarks WHERE ${byId ? "id" : "slug"}=? AND stage>=3 LIMIT 1`).bind(key2).first();
+  if (current2?.slug || byId) return current2?.slug || null;
+  const old = await db.prepare("SELECT b.slug FROM bookmark_slug_redirects r JOIN bookmarks b ON b.id=r.bookmark_id WHERE r.slug=? AND b.stage>=3 LIMIT 1").bind(key2).first();
+  return old?.slug || null;
+}
+__name(publicCanonicalSlug, "publicCanonicalSlug");
 async function replaceTags(db, id, tags) {
   const statements = [db.prepare("DELETE FROM bookmark_tags WHERE bookmark_id=?").bind(id)];
   for (const name of tags) {
@@ -48613,7 +48638,7 @@ async function api(req, env, url, ctx) {
       const showReading = url.searchParams.get("reading") !== "0";
       const item = await get(env.DB, embed[1], false, showReading);
       if (!item) return json2({ error: "\u66F8\u7C64\u672A\u516C\u958B\u6216\u4E0D\u5B58\u5728" }, 404);
-      const categories = await tagsList(env.DB);
+      const categories = await publicTagsList(env, ctx);
       return new Response(bookmarkArticleHtml(item, categories, "", bookmarkPermalink(item), false, { showReading, mathMode: url.searchParams.get("math") === "rss" ? "rss" : "web" }), {
         headers: {
           "Content-Type": "text/html; charset=utf-8",
@@ -48634,7 +48659,7 @@ async function api(req, env, url, ctx) {
       const notes = await relatedNoteHtml(env, data.items);
       return json2({ ...data, items: data.items.map((item) => ({ ...item, related_notes_html: notes[item.id] })) });
     }
-    if (p === "/bookmarks/api/tags" && req.method === "GET") return json2(await tagsList(env.DB));
+    if (p === "/bookmarks/api/tags" && req.method === "GET") return json2(await publicTagsList(env, ctx));
     return json2({ error: "\u4E0D\u5B58\u5728\u7684 API" }, 404);
   } catch (e) {
     const endpoint = p === "/bookmarks/api/admin" || p === "/bookmarks/api/admin/" ? "ADMIN_LIST" : p === "/bookmarks/api/admin/tags" ? "ADMIN_TAGS" : /^\/bookmarks\/api\/admin\/[0-9a-f-]{36}\/?$/.test(p) ? req.method === "PATCH" ? "BOOKMARK_UPDATE" : "BOOKMARK_ITEM" : p.includes("/triage") ? "ADMIN_TRIAGE" : "BOOKMARK_API";
@@ -48684,7 +48709,7 @@ function rss(items, siteUrl, tag = "", tagLabel = "", categories = [], noteHtmlB
 __name(rss, "rss");
 
 // src/public-list.js
-async function publicBookmarksList(req, env) {
+async function publicBookmarksList(req, env, ctx) {
   const url = new URL(req.url);
   const p = url.searchParams;
   const filter = {
@@ -48697,7 +48722,7 @@ async function publicBookmarksList(req, env) {
   };
   const [result, categories] = await Promise.all([
     list2(env.DB, { ...filter, privateList: false, filter: "published", includeReading: false }),
-    tagsList(env.DB)
+    publicTagsList(env, ctx)
   ]);
   const notes = await relatedNoteHtml(env, result.items);
   const active = categories.find((t) => t.id === filter.tag);
@@ -48791,7 +48816,7 @@ var worker = {
       return ctx.exports.PublicCache.fetch(publicRequest);
     }
     if (path2 === "/bookmarks/" || path2 === "/bookmarks") {
-      if (req.method === "GET") return publicBookmarksList(req, env);
+      if (req.method === "GET") return publicBookmarksList(req, env, ctx);
     }
     if ((path2 === previewPath || path2 === previewPath.slice(0, -1)) && req.method === "GET") {
       if (inner2 || !await isAdmin(req, env)) return reply("\u672A\u7D93\u7BA1\u7406\u54E1\u9A57\u8B49", "text/plain; charset=utf-8", 401);
@@ -48808,7 +48833,7 @@ var worker = {
       return cachedXml(req, env, ctx, 60, async () => {
         try {
           const tag = url.searchParams.get("tag") || "";
-          const [items, tags] = await Promise.all([publicFeedItems(env.DB, tag), tagsList(env.DB)]);
+          const [items, tags] = await Promise.all([publicFeedItems(env.DB, tag), publicTagsList(env, ctx)]);
           const selected = tags.find((t) => t.id === tag);
           const tagLabel = selected?.name_zh || selected?.name || tag;
           const notes = await relatedNoteHtml(env, items, "rss");
@@ -48831,21 +48856,26 @@ var worker = {
       const legacy = path2 === "/bookmarks/view/" || path2 === "/bookmarks/view";
       const oldId = legacy ? url.searchParams.get("id") : null;
       if (validId(oldId)) {
-        const published = await get(env.DB, oldId);
-        if (published?.slug)
-          return Response.redirect(url.origin + "/bookmarks/" + encodeURIComponent(published.slug) + "/", 308);
+        const slug = await publicCanonicalSlug(env.DB, oldId, true);
+        if (slug)
+          return Response.redirect(url.origin + "/bookmarks/" + encodeURIComponent(slug) + "/", 308);
         if (!inner2) return previewRedirect(url, oldId);
         return reply("\u627E\u4E0D\u5230\u66F8\u7C64", "text/plain; charset=utf-8", 404);
       }
       const match2 = path2.match(/^\/bookmarks\/([a-z0-9-]{1,100})\/?$/);
       if (match2 && !["view", "admin", "api"].includes(match2[1])) {
         const key2 = match2[1];
-        const published = /^[0-9a-f-]{36}$/.test(key2) ? await get(env.DB, key2) : await getBySlug(env.DB, key2) || await getByOldSlug(env.DB, key2);
+        const byId = /^[0-9a-f-]{36}$/.test(key2);
+        if (!path2.endsWith("/")) {
+          const slug = await publicCanonicalSlug(env.DB, key2, byId);
+          return slug ? Response.redirect(url.origin + "/bookmarks/" + encodeURIComponent(slug) + "/", 308) : reply("\u627E\u4E0D\u5230\u66F8\u7C64", "text/plain; charset=utf-8", 404);
+        }
+        const published = byId ? await get(env.DB, key2) : await getBySlug(env.DB, key2) || await getByOldSlug(env.DB, key2);
         if (published?.slug) {
           const canonical = "/bookmarks/" + published.slug + "/";
           if (url.pathname !== canonical)
             return Response.redirect(url.origin + canonical, 308);
-          const [tags, notes, adjacent] = await Promise.all([tagsList(env.DB), relatedNoteHtml(env, [published]), adjacentBookmarks(env.DB, published.id)]);
+          const [tags, notes, adjacent] = await Promise.all([publicTagsList(env, ctx), relatedNoteHtml(env, [published]), adjacentBookmarks(env.DB, published.id)]);
           return publicBookmarkPage(req, published, tags, notes[published.id], adjacent);
         }
         return reply("\u627E\u4E0D\u5230\u66F8\u7C64", "text/plain; charset=utf-8", 404);
@@ -48865,11 +48895,21 @@ var PublicCache = class extends WorkerEntrypoint {
     __name(this, "PublicCache");
   }
   async fetch(request) {
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === publicTagsCachePath && !url.search) {
+      return new Response(JSON.stringify(await tagsList(this.env.DB)), { headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "public, max-age=0, s-maxage=3600",
+        "Cache-Tag": "blog-bookmarks-public"
+      } });
+    }
     const response = await index_default.fetch(request, this.env, this.ctx, true);
     const type = response.headers.get("Content-Type") || "";
-    if (response.status !== 200 || !/(text\/html|\/xml|\+xml)/i.test(type)) return response;
+    const location = response.headers.get("Location");
+    const redirect = response.status === 308 && location && location.startsWith(url.origin + "/bookmarks/") && /^\/bookmarks\/[a-z0-9-]{1,100}\/$/.test(new URL(location).pathname);
+    if (!redirect && (response.status !== 200 || !/(text\/html|\/xml|\+xml)/i.test(type))) return response;
     const headers = new Headers(response.headers);
-    headers.set("Cache-Control", "public, max-age=0, s-maxage=300");
+    headers.set("Cache-Control", "public, max-age=0, s-maxage=" + (redirect || /^\/bookmarks\/[a-z0-9-]{1,100}\/$/.test(url.pathname) ? 3600 : 300));
     headers.set("Cache-Tag", "blog-bookmarks-public");
     return new Response(response.body, { status: response.status, headers });
   }
