@@ -29,6 +29,7 @@ For manual first-time setup: run `npm ci`, copy .dev.vars.example to .dev.vars, 
 - **Write note** opens the Notes editor with a bookmark reference. Notes must also be running.
 - The manager generates a separate Tampermonkey ingest token. The userscript is under tampermonkey/; this token is distinct from the local admin token.
 - **Tampermonkey 安裝與更新**：直接開啟 [Blog Bookmarks.user.js](https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js)，使用 Tampermonkey 安裝。腳本 metadata 的 `@updateURL` 與 `@downloadURL` 均指向這個 Raw URL。
+- **暫時除錯停用（0.5.61 起）**：可從 Web Diagnostics 的腳本除錯設定取消勾選 Blog Bookmarks，再套用並重整。僅限此分頁及網址，不修改 Tampermonkey 的永久啟用狀態。
 - 目前只在 `hackernews.betacat.io` 注入；收藏星號不佔版面高度：收合時位於標題右下，展開時在文章範圍內貼螢幕右側，於手機以固定螢幕高度校正 Edge 工具列顯隱造成的位移。收合／展開、日期導覽、已讀、熱度高亮、外部連結背景分頁與手機圖片排版均由 `BlogBookmarks.user.js` 維護。
 - 點 BetaCats 文章標題會開啟文章並加入未讀收藏。書籤儲存失敗時，上、下方各顯示一則提示及筆數，中央只顯示目前文章的提示。點提示回到該文章，按 × 可逐則關閉。
 - **英文原始標題**：TM 於 `document-start` 即監聽文章 DOM、以 URL 暫存初始英文標題，並於頁面載入時向 BetaCat **僅請求一次**原始 HTML 作為備援。按星號時直接讀取記憶體，不會重新下載、等待或抓目標文章；其 `@connect` 僅允許 `christorng.idv.tw`。
