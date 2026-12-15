@@ -15,3 +15,7 @@ This is the data/API/RSS backend for **blog-bookmarks**. The public website layo
 ## Pull request completion preference
 - For routine owner-requested changes, complete relevant tests and merge the PR into the default branch in the same work session. Do not leave a draft or open PR merely for an additional manual merge approval.
 - If an automated check fails, a merge conflict exists, or a substantial safety/data-loss risk is unresolved, report the blocker instead of claiming a merge. State clearly when mobile/browser behavior has only synthetic-test coverage.
+
+## Web Diagnostics compatibility
+
+The Blog Bookmarks userscript participates in the shared [TampermonkeyScripts execution/version registry](https://github.com/ChrisTorng/TampermonkeyScripts/blob/main/scripts/userscript-registry.js). When the protocol changes, regenerate its wrapper from that canonical generator, increment the numeric @version, and run the userscript tests. Keep registration before all feature startup; temporary isolation must remain per tab and exact URL, apply on reload, and preserve version reporting even while gated. Do not add permanent exclusions through this diagnostic mechanism.

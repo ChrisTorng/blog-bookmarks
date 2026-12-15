@@ -80,7 +80,7 @@ function harness({ deferFrames = false } = {}) {
     console: { debug() {}, warn() {} }
   };
   assert.notEqual(instrumented, source);
-  runInNewContext(instrumented, sandbox, { filename: 'BlogBookmarks.user.js' });
+  runInNewContext(instrumented + "\n})();", sandbox, { filename: 'BlogBookmarks.user.js' });
   const api = sandbox.__test;
   assert.ok(api);
   let nextId = 0;
