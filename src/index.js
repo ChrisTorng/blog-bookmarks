@@ -120,7 +120,7 @@ const worker = {
       // The canonical slash URL is preserved for SEO and old inbound links.
       // For an obvious alias, avoid loading the full bookmark merely to redirect.
       const byId = /^[0-9a-f-]{36}$/.test(key);
-      if (!path.endsWith('/') || byId) {
+      if (!path.endsWith('/')) {
         const slug = await publicCanonicalSlug(env.DB,key,byId);
         return slug ? Response.redirect(url.origin + '/bookmarks/' + encodeURIComponent(slug) + '/',308)
           : reply('找不到書籤','text/plain; charset=utf-8',404);
