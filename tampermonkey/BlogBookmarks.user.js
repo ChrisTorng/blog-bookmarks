@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.59
+// @version      0.5.60
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -29,7 +29,7 @@
             }));
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
-})({"name":"Blog Bookmarks","version":"0.5.59","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.60","namespace":"https://christorng.idv.tw/","bundledIn":null});
 // END TM SCRIPT VERSION REGISTRY
 
 // Share the existing no-store original-title response with the reading controls.
@@ -51,10 +51,10 @@ const blogBookmarksBatch = (() => {
         } catch (_) {}
         return { ...fallback };
     }
-    function write(state) {
+    function write(state, notify = true) {
         fallback = state;
         try { sessionStorage.setItem(key, JSON.stringify(state)); } catch (_) {}
-        batch.onChange?.();
+        if (notify) batch.onChange?.();
     }
     const batch = {
         onChange: null,
@@ -67,13 +67,29 @@ const blogBookmarksBatch = (() => {
             else return; // A late response must not affect a later reading batch.
             write(state);
         },
-        finish() {
+        finish(notify = true) {
             const state = read();
-            write({ epoch: state.epoch + 1, pending: 0, last: state.pending });
+            write({ epoch: state.epoch + 1, pending: 0, last: state.pending }, notify);
         }
     };
     return batch;
 })();
+// Let the browser paint feedback before doing work, including synchronous
+// DOM extraction, GM storage/transport calls and bulk article updates.
+// A timer fallback prevents a suspended animation frame from losing the action.
+function blogBookmarksAfterPaint(callback) {
+    let completed = false;
+    let timer;
+    const run = () => {
+        if (completed) return;
+        completed = true;
+        clearTimeout(timer);
+        callback();
+    };
+    timer = setTimeout(run, 120);
+    if (typeof requestAnimationFrame === 'function')
+        requestAnimationFrame(() => requestAnimationFrame(run));
+}
 // END BETACAT_BOOKMARK_BATCH
 
 
@@ -963,8 +979,9 @@ function manualBookmarkPageText() {
         };
     }
 
-    function render() {
+    function render(onlyUrl = null) {
         for (const [link, control] of controls) {
+            if (onlyUrl !== null && control.url !== onlyUrl) continue;
             if (!link.isConnected || !control.button.isConnected) {
                 // The fixed center star lives under body. Remove it if its
                 // source article is replaced, otherwise it becomes an orphan.
@@ -1264,13 +1281,13 @@ function manualBookmarkPageText() {
         revisions.set(key, revision);
         pending.add(key);
         checked.add(key);
-        // Optimistic star, independent of request latency.
-        if (previous) saved.delete(key);
-        else saved.set(key, { id: null, status: 0, tags: [] });
-        render();
+        // Show a pending outline, but retain the last confirmed star state.
+        clearError(key);
+        render(key);
         let serverEntry = previous;
         let statusKnown = previouslyChecked;
         try {
+            await new Promise(blogBookmarksAfterPaint);
             if (!previouslyChecked) {
                 const matches = await request('/status', 'POST', { urls: [key] });
                 serverEntry = matches.find(row => row.url === key) || null;
@@ -1301,7 +1318,7 @@ function manualBookmarkPageText() {
             showError(key, link, error.message);
         } finally {
             pending.delete(key);
-            render();
+            render(key);
         }
     }
 
@@ -1314,9 +1331,10 @@ function manualBookmarkPageText() {
         revisions.set(key, (revisions.get(key) || 0) + 1);
         pending.add(key);
         checked.add(key);
-        saved.set(key, { id: null, status: 0, tags: [] });
-        render();
+        clearError(key);
+        render(key);
         try {
+            await new Promise(blogBookmarksAfterPaint);
             const result = await request('', 'POST', article);
             const item = result.item || result;
             saved.set(key, { id: item.id, status: item.status, tags: item.tags || [] });
@@ -1330,7 +1348,7 @@ function manualBookmarkPageText() {
             showError(key,link,error.message);
         } finally {
             pending.delete(key);
-            render();
+            render(key);
         }
     }
     document.addEventListener('click', event => {
@@ -1569,6 +1587,12 @@ function manualBookmarkPageText() {
             .${BUTTON_CLASS}:disabled { opacity: .80 !important; cursor: default !important; }
             .${BUTTON_CLASS}[aria-pressed="true"] {
                 border-color: rgba(48,206,106,.92) !important;
+                opacity: 1 !important;
+            }
+            .${BUTTON_CLASS}[aria-busy="true"] {
+                border-color: #30ce6a !important;
+                outline: 2px solid #30ce6a !important;
+                outline-offset: 0 !important;
                 opacity: 1 !important;
             }
             .${BUTTON_CLASS}[data-bookmarks-error="true"] {
@@ -2440,13 +2464,18 @@ function manualBookmarkPageText() {
             if (!target?.closest?.('#scrollUp') && !target?.closest?.('button.scroll-top')) return;
             event.preventDefault();
             event.stopImmediatePropagation?.();
-            const currentSeen = GM_getValue(storageKey, []);
-            if (Array.isArray(currentSeen)) currentSeen.forEach(id => seenIds.add(id));
-            seenIds = saveSeenIds(storageKey, articles, seenIds);
-            articles.forEach((article) => setArticleCollapsed(article.link, true));
-            updateAllToggle();
-            blogBookmarksBatch.finish();
-            window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+            // Jump immediately, even when the site sets scroll-behavior: smooth.
+            window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+            // Close the counting epoch at click time, not when deferred work runs.
+            blogBookmarksBatch.finish(false);
+            blogBookmarksAfterPaint(() => {
+                blogBookmarksBatch.onChange?.();
+                const currentSeen = GM_getValue(storageKey, []);
+                if (Array.isArray(currentSeen)) currentSeen.forEach(id => seenIds.add(id));
+                seenIds = saveSeenIds(storageKey, articles, seenIds);
+                articles.forEach((article) => setArticleCollapsed(article.link, true));
+                updateAllToggle();
+            });
         }, true);
 
         addDateNavigation(articles, displayedDate);

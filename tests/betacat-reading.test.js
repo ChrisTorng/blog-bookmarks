@@ -211,7 +211,7 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
         assert.deepEqual(Array.from(secondRun.gmStore.get(storageKey)), ['hackernews:401']);
     });
 
-    test('marks every item as seen, collapses immediately and jumps to the top when scrollUp is clicked', () => {
+    test('jumps immediately before marking every item seen and collapsing', () => {
         const storageKey = 'autoOpenNewArticles:lastSeen:hackernews-summary:listings';
         const openCalls = [];
         const { harness, gmStore } = createAutoOpenHarness(
@@ -232,6 +232,13 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
         // Simulate an older listing being marked read in another tab.
         gmStore.set(storageKey, ['hackernews:200']);
         harness.document.dispatchEvent(Object.assign(createMouseEvent('click'), { target: scrollUp }));
+        assert.equal(scrollCalls.length, 1);
+        assert.equal(scrollCalls[0].behavior, 'instant');
+        assert.equal(first.classList.contains('auto-open-new-articles-collapsed'), false);
+        assert.deepEqual(Array.from(gmStore.get(storageKey)), ['hackernews:200']);
+        harness.flushAnimationFrames();
+        assert.equal(first.classList.contains('auto-open-new-articles-collapsed'), false);
+        harness.flushAnimationFrames();
 
         for (const article of [first, second]) {
             assert.equal(article.classList.contains('auto-open-new-articles-seen'), true);
@@ -247,7 +254,7 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
         assert.equal(scrollCalls.length, 1);
         assert.equal(scrollCalls[0].top, 0);
         assert.equal(scrollCalls[0].left, 0);
-        assert.equal(scrollCalls[0].behavior, 'auto');
+        assert.equal(scrollCalls[0].behavior, 'instant');
     });
 
     test('new BetaCat scroll-top button added after initialization handles nested icon clicks', () => {
@@ -272,6 +279,9 @@ describe('AutoOpenNewArticles on Hacker News Summary', () => {
         const event = Object.assign(createMouseEvent('click'), { target: icon });
         harness.document.dispatchEvent(event);
         assert.equal(event.defaultPrevented, true);
+        assert.equal(scrollCalls.length, 1);
+        assert.equal(article.classList.contains('auto-open-new-articles-collapsed'), false);
+        harness.flushAnimationFrames(); harness.flushAnimationFrames();
         assert.equal(article.classList.contains('auto-open-new-articles-collapsed'), true);
         assert.equal(article.querySelector('.auto-open-new-articles-item-toggle').textContent, '▶');
         assert.deepEqual(Array.from(gmStore.get(storageKey)), ['hackernews:303']);
@@ -834,9 +844,13 @@ test('scroll-top publishes the completed count only in the upper date navigation
     const cls = '.auto-open-new-articles-bookmark-batch-count';
     assert.equal(harness.document.querySelector(cls).textContent, '★1');
     harness.document.dispatchEvent(Object.assign(createMouseEvent('click'), { target: button }));
+    assert.equal(harness.document.querySelector(cls).textContent, '★1');
+    assert.equal(JSON.parse(harness.sessionStorage.getItem(key)).epoch, 3);
+    harness.flushAnimationFrames(); harness.flushAnimationFrames();
     assert.equal(harness.document.querySelectorAll(cls).length, 1);
     assert.equal(harness.document.querySelector(cls).textContent, '★4');
     assert.equal(harness.document.querySelector(cls).parentNode.getAttribute('data-betacat-nav-position'), 'top');
     harness.document.dispatchEvent(Object.assign(createMouseEvent('click'), { target: button }));
+    harness.flushAnimationFrames(); harness.flushAnimationFrames();
     assert.equal(harness.document.querySelector(cls).textContent, '★0');
 });

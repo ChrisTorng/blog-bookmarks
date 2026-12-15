@@ -38,7 +38,9 @@ function element(tag = 'div') {
   return el;
 }
 
-function harness() {
+function harness({ deferFrames = false } = {}) {
+  const frames = [];
+  const flushFrame = () => frames.splice(0).forEach(callback => callback());
   const document = {
     readyState: 'loading',
     documentElement: { clientWidth: 390, clientHeight: 760 },
@@ -74,7 +76,7 @@ function harness() {
     MutationObserver: class { observe() {} },
     setTimeout: () => 1,
     clearTimeout() {},
-    requestAnimationFrame(callback) { callback(); },
+    requestAnimationFrame(callback) { if (deferFrames) frames.push(callback); else callback(); },
     console: { debug() {}, warn() {} }
   };
   assert.notEqual(instrumented, source);
@@ -122,7 +124,7 @@ function harness() {
     api.controls.set(link, control);
     return { article, title, meta, summary, summaryText, img, link, button, control };
   }
-  return { api, document, window: sandbox.window, replies, requests, addArticle };
+  return { api, document, window: sandbox.window, replies, requests, addArticle, flushFrame };
 }
 
 test('expanded star uses native CSS fixed positioning between article stops and reaches screen edge', () => {
@@ -455,4 +457,39 @@ test('compact bookmark hides prediction while preserving full-size star glyph', 
   assert.match(source, /data-bookmarks-compact="true"\],[\s\S]*?height: 36px !important;/);
   assert.match(source, /data-bookmarks-compact="true"\] > \.tm-bookmarks-predict,[\s\S]*?display: none !important;/);
   assert.match(source, /\.tm-bookmarks-glyph\s*\{[^{}]*height: 34px !important;/);
+});
+
+ test('star shows pending outline before transport, updates only its own URL, and fills only on success', async () => {
+  const { api, replies, requests, addArticle, flushFrame } = harness({ deferFrames: true });
+  const row = addArticle('https://example.org/pending-star');
+  const other = addArticle('https://example.org/other-star');
+  api.checked.add(row.link.href);
+  api.render();
+  other.button.textContent = 'untouched';
+  replies.push({ status: 201, body: { item: { id: 'confirmed', status: 0, tags: [] } } },
+    { status: 200, body: {} });
+  const action = api.toggleArticle(row.link);
+  assert.equal(row.button.attrs['aria-busy'], 'true');
+  assert.equal(row.button.attrs['aria-pressed'], 'false');
+  assert.equal(row.button.textContent, '☆');
+  assert.equal(api.saved.has(row.link.href), false);
+  assert.equal(other.button.textContent, 'untouched');
+  assert.equal(requests.length, 0);
+  await api.toggleArticle(row.link);
+  flushFrame();
+  assert.equal(requests.length, 0);
+  flushFrame();
+  await action;
+  assert.equal(row.button.textContent, '★');
+  assert.equal(row.button.attrs['aria-busy'], 'false');
+  assert.equal(other.button.textContent, 'untouched');
+  assert.equal(requests.length, 2);
+  replies.push({ status: 200, body: { deleted: true } }, { status: 200, body: {} });
+  const removal = api.toggleArticle(row.link);
+  assert.equal(row.button.textContent, '★');
+  assert.equal(row.button.attrs['aria-busy'], 'true');
+  flushFrame(); flushFrame();
+  await removal;
+  assert.equal(row.button.textContent, '☆');
+  assert.equal(row.button.attrs['aria-busy'], 'false');
 });
