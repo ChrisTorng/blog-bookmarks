@@ -354,7 +354,9 @@ export async function adjacentBookmarks(db,id) {
   const date = "CASE WHEN stage=4 THEN COALESCE(starred_at,published_at,created_at) WHEN stage=3 THEN COALESCE(published_at,created_at) ELSE created_at END";
   const current = await db.prepare(`SELECT (${date}) AS stamp FROM bookmarks WHERE id=? AND stage>=3`).bind(id).first();
   if (!current) return {};
-  const lookup = (comparison, order) => db.prepare(`SELECT id,slug,title FROM bookmarks WHERE stage>=3 AND slug IS NOT NULL AND slug<>'' AND ((${date}),id) ${comparison} (?,?) ORDER BY (${date}) ${order},id ${order} LIMIT 1`).bind(current.stamp,id).first();
+  // The tuple comparison alone scans the expression index in SQLite. Add an
+  // inclusive timestamp bound for an index seek, retaining the ID tie-breaker.
+  const lookup = (comparison, order) => db.prepare(`SELECT id,slug,title FROM bookmarks WHERE stage>=3 AND slug IS NOT NULL AND slug<>'' AND ((${date}),id) ${comparison} (?,?) AND (${date}) ${comparison}= ? ORDER BY (${date}) ${order},id ${order} LIMIT 1`).bind(current.stamp,id,current.stamp).first();
   const [prev,next] = await Promise.all([lookup('<','DESC'),lookup('>','ASC')]);
   return {prev,next};
 }
