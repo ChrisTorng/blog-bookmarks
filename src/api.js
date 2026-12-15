@@ -11,7 +11,7 @@ import {triageList,scoreTriage,inspectTriage,countText} from './triage.js';
 import {previewInsights} from './preview.js';
 import {readingRequest,readingStreamResponse,attachReading,cachedBrowserBody} from './reading.js';
 import {validIngestToken,rotateIngestToken} from './token.js';
-import {list,get,byUrl,create,patch,remove,tagsList,renameTag,reviewWindow,createAndAttachTag,normalizeImageUrl} from './data.js';
+import {list,get,byUrl,create,patch,remove,tagsList,renameTag,reviewWindow,createAndAttachTag,normalizeImageUrl,publicTagsList} from './data.js';
 import {bookmarkArticleHtml,bookmarkPermalink} from './public-content.js';
 import {relatedNoteHtml} from './note-references.js';
 import {cacheRedirectTitle} from './redirect-title.js';
@@ -345,7 +345,7 @@ export async function api(req,env,url,ctx){
     const showReading=url.searchParams.get('reading')!=='0';
     const item=await get(env.DB,embed[1],false,showReading);
     if(!item)return json({error:'書籤未公開或不存在'},404);
-    const categories=await tagsList(env.DB);
+    const categories=await publicTagsList(env,ctx);
     return new Response(bookmarkArticleHtml(item,categories,'',bookmarkPermalink(item),false,{showReading,mathMode:url.searchParams.get('math')==='rss'?'rss':'web'}),{
       headers:{'Content-Type':'text/html; charset=utf-8',
         'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
@@ -363,7 +363,7 @@ export async function api(req,env,url,ctx){
     const notes=await relatedNoteHtml(env,data.items);
     return json({...data,items:data.items.map(item=>({...item,related_notes_html:notes[item.id]}))});
   }
-  if(p==='/bookmarks/api/tags'&&req.method==='GET')return json(await tagsList(env.DB));
+  if(p==='/bookmarks/api/tags'&&req.method==='GET')return json(await publicTagsList(env,ctx));
   return json({error:'不存在的 API'},404);
  }catch(e){
   // An opaque 500 prevented the administrator from knowing whether the list,

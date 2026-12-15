@@ -195,6 +195,30 @@ export async function tagsList(db,includePrivate=false) {
     WHERE c.${counter}>0 ORDER BY count DESC,t.name`).all();
   return rows.results;
 }
+// A single public tag catalog is shared by every public page. The same
+// PublicCache entrypoint is purged after publication/tag changes.
+export const publicTagsCachePath = '/__bookmark_internal/public-tags';
+export async function publicTagsList(env,ctx) {
+  if (env.AUTH_MODE !== 'local' && ctx?.exports?.PublicCache?.fetch) {
+    try {
+      const response = await ctx.exports.PublicCache.fetch(new Request(
+        (env.SITE_URL || 'https://christorng.idv.tw').replace(/\/$/,'') + publicTagsCachePath));
+      if (response.ok) {
+        const tags = await response.json();
+        if (Array.isArray(tags)) return tags;
+      }
+    } catch (error) { console.warn('Public tags cache unavailable', String(error)); }
+  }
+  return tagsList(env.DB);
+}
+// Resolve only the canonical slug for redirects; do not load tags, reading
+// summaries or other fields until the client requests the actual detail page.
+export async function publicCanonicalSlug(db,key,byId=false) {
+  const current=await db.prepare(`SELECT slug FROM bookmarks WHERE ${byId?'id':'slug'}=? AND stage>=3 LIMIT 1`).bind(key).first();
+  if(current?.slug || byId) return current?.slug || null;
+  const old=await db.prepare('SELECT b.slug FROM bookmark_slug_redirects r JOIN bookmarks b ON b.id=r.bookmark_id WHERE r.slug=? AND b.stage>=3 LIMIT 1').bind(key).first();
+  return old?.slug || null;
+}
 async function replaceTags(db,id,tags) {
   const statements=[db.prepare('DELETE FROM bookmark_tags WHERE bookmark_id=?').bind(id)];
   for(const name of tags) {

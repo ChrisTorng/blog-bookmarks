@@ -1,4 +1,4 @@
-import { list, tagsList, get, getBySlug, getByOldSlug, esc, publicFeedItems, publicSitemapEntries, adjacentBookmarks } from './data.js';
+import { list, tagsList, get, getBySlug, getByOldSlug, esc, publicFeedItems, publicSitemapEntries, adjacentBookmarks, publicTagsList, publicCanonicalSlug } from './data.js';
 import { publicBookmarkPage } from './public-page.js';
 import { isAdmin } from './auth.js';
 import { attachPublicReading } from './reading-format.js';
@@ -61,7 +61,7 @@ const worker = {
     return ctx.exports.PublicCache.fetch(publicRequest);
   }
   if (path === '/bookmarks/' || path === '/bookmarks') {
-    if (req.method === 'GET') return publicBookmarksList(req,env);
+    if (req.method === 'GET') return publicBookmarksList(req,env,ctx);
   }
   if ((path === previewPath || path === previewPath.slice(0,-1)) && req.method === 'GET') {
     if (inner || !await isAdmin(req,env)) return reply('未經管理員驗證','text/plain; charset=utf-8',401);
@@ -78,7 +78,7 @@ const worker = {
     return cachedXml(req,env,ctx,60,async () => {
       try {
         const tag=url.searchParams.get('tag')||'';
-        const [items,tags]=await Promise.all([publicFeedItems(env.DB,tag),tagsList(env.DB)]);
+        const [items,tags]=await Promise.all([publicFeedItems(env.DB,tag),publicTagsList(env,ctx)]);
         const selected=tags.find(t=>t.id===tag);
         const tagLabel=selected?.name_zh||selected?.name||tag;
         const notes=await relatedNoteHtml(env,items,'rss');
@@ -106,9 +106,9 @@ const worker = {
     const legacy = path === '/bookmarks/view/' || path === '/bookmarks/view';
     const oldId = legacy ? url.searchParams.get('id') : null;
     if (validId(oldId)) {
-      const published = await get(env.DB, oldId);
-      if (published?.slug)
-        return Response.redirect(url.origin + '/bookmarks/' + encodeURIComponent(published.slug) + '/', 308);
+      const slug = await publicCanonicalSlug(env.DB,oldId,true);
+      if (slug)
+        return Response.redirect(url.origin + '/bookmarks/' + encodeURIComponent(slug) + '/', 308);
       // Every non-public or missing UUID follows the same protected route.
       // Do not query private records or cache the response before authorization.
       if (!inner) return previewRedirect(url,oldId);
@@ -117,13 +117,21 @@ const worker = {
     const match = path.match(/^\/bookmarks\/([a-z0-9-]{1,100})\/?$/);
     if (match && !['view','admin','api'].includes(match[1])) {
       const key = match[1];
-      const published = /^[0-9a-f-]{36}$/.test(key) ? await get(env.DB,key)
+      // The canonical slash URL is preserved for SEO and old inbound links.
+      // For an obvious alias, avoid loading the full bookmark merely to redirect.
+      const byId = /^[0-9a-f-]{36}$/.test(key);
+      if (!path.endsWith('/')) {
+        const slug = await publicCanonicalSlug(env.DB,key,byId);
+        return slug ? Response.redirect(url.origin + '/bookmarks/' + encodeURIComponent(slug) + '/',308)
+          : reply('找不到書籤','text/plain; charset=utf-8',404);
+      }
+      const published = byId ? await get(env.DB,key)
         : await getBySlug(env.DB,key) || await getByOldSlug(env.DB,key);
       if (published?.slug) {
         const canonical = '/bookmarks/' + published.slug + '/';
         if (url.pathname !== canonical)
           return Response.redirect(url.origin + canonical,308);
-        const [tags,notes,adjacent]=await Promise.all([tagsList(env.DB),relatedNoteHtml(env,[published]),adjacentBookmarks(env.DB,published.id)]);
+        const [tags,notes,adjacent]=await Promise.all([publicTagsList(env,ctx),relatedNoteHtml(env,[published]),adjacentBookmarks(env.DB,published.id)]);
         return publicBookmarkPage(req,published,tags,notes[published.id],adjacent);
       }
       return reply('找不到書籤','text/plain; charset=utf-8',404);
