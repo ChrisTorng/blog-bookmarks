@@ -45,7 +45,8 @@ function createAutoOpenHarness(url, storageSeed, openCalls, browserNow = null, o
 function runAutoOpenScript(harness) {
     harness.context.globalThis = harness.context;
     harness.context.global = harness.context;
-    vm.runInNewContext(extract('BETACAT_BOOKMARK_BATCH') + '\n' + scriptContents, harness.context, { filename: scriptPath });
+    // Each userscript injection has its own lexical scope, even on the same DOM.
+    vm.runInNewContext('(function () {\n' + extract('BETACAT_BOOKMARK_BATCH') + '\n' + scriptContents + '\n})();', harness.context, { filename: scriptPath });
 }
 
 function assertCollapseControlLayout(button) {
