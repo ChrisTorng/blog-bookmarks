@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.61
+// @version      0.5.62
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -96,7 +96,7 @@ const tmWebdiagControl = (function register(record) {
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
     return { enabled, read, save, choice, identity, validId, protectedId, fresh };
-})({"name":"Blog Bookmarks","version":"0.5.61","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.62","namespace":"https://christorng.idv.tw/","bundledIn":null});
 if (!tmWebdiagControl.enabled) return;
 // END TM SCRIPT VERSION REGISTRY
 
@@ -2981,7 +2981,7 @@ function manualBookmarkPageText() {
   const result=(semantic.length?semantic:ranked).sort((a,b)=>b.text.length-a.text.length)[0];
   return result?.text||structuredBookmarkText()||(manual?manualBookmarkPageText():'');
  }
- let pageItem=null,pageChecked=false,pageBusy=false,pageError='',pageActions,pageState;
+ let pageItem=null,pageChecked=false,pageBusy=false,pageError='',pageActions,pageState,pageImage,pageReady=false,pagePhase='';
  let source='',host,root,icon,panel,body,meta,retry,manage,expanded=false,hidden=false,touched=false,data=null,busy=false,lastError='',partialSummary='',starting=false,started=false,attempt=0,pollTimer;
  // A viewport scale change during page load, responsive layout, or browser
  // toolbar motion is not a pinch. Only an actual multi-touch gesture may
@@ -3009,20 +3009,50 @@ function manualBookmarkPageText() {
   }));
  }
  function openTab(url){if(typeof GM_openInTab==='function')GM_openInTab(url,{active:true,insert:true});else window.open(url,'_blank','noopener');}
+ function capturePayload(){
+    const content=extract(true);
+    if(!content)throw Error('目前頁面尚無可辨識的正文，請確認文章已顯示後再試。');
+    if(content.length>150000)throw Error('正文超過 15 萬字元，請使用書籤管理處理。');
+    const original=(astronomyArticleRoot()&&document.querySelector('#CCMS_Content .simple-text.title h3')?.textContent||document.querySelector('meta[property="og:title"]')?.content||document.title||'').trim();
+    return {content,complete:true,title_original:original,image_url:browserBookmarkImage(),repair:true};
+ }
+ function acceptPage(value){
+  pageItem=value.item||null;pageChecked=true;
+  pageReady=value.ready??(!!pageItem?.summary&&(pageItem.tags||[]).some(t=>String(t).toLowerCase()!=='default'));
+  if(pageItem)source=pageItem.url;
+ }
+ function isPublished(){return [3,4].includes(pageItem?.status);}
+ async function publishPage(){
+  if(pageBusy)return;
+  pageBusy=true;pageError='';expanded=false;pagePhase='查詢書籤';render();
+  try{
+   if(!pageChecked){source=await trackedSource()||currentUrl();acceptPage(await pageRequest('lookup'));}
+   if(!isPublished()){
+    if(!pageReady){
+     pagePhase='擷取正文、摘要與分類';render();
+     // Give the browser a paint opportunity before synchronous DOM extraction.
+     await new Promise(resolve=>setTimeout(resolve,0));
+     acceptPage(await pageRequest('capture',capturePayload()));
+    }
+    if(!isPublished()){
+     if(!pageReady)throw Error('摘要或分類未完成，請至管理頁補齊。');
+     pagePhase='公開書籤';render();
+     acceptPage(await pageRequest('status',{status:3}));
+     if(!isPublished())throw Error('書籤尚未公開，請重試。');
+    }
+   }
+   expanded=true;
+  }catch(e){pageError=e.message;pageChecked=false;}
+  finally{pageBusy=false;pagePhase='';render();if(expanded)place();}
+ }
  async function pageOperation(mode,status){
   if(pageBusy)return;
   pageBusy=true;pageError='';render();
   try{
    let extra={};
-   if(mode==='capture'){
-    const content=extract(true);
-    if(!content)throw Error('目前頁面尚無可辨識的正文，請確認文章已顯示後再試。');
-    if(content.length>150000)throw Error('正文超過 15 萬字元，請使用書籤管理處理。');
-    const original=(astronomyArticleRoot()&&document.querySelector('#CCMS_Content .simple-text.title h3')?.textContent||document.querySelector('meta[property="og:title"]')?.content||document.title||'').trim();
-    extra={content,complete:true,title_original:original,image_url:browserBookmarkImage()};
-   }else if(mode==='status')extra={status};
-   const value=await pageRequest(mode,extra);pageItem=value.item||null;pageChecked=true;
-   if(pageItem){source=pageItem.url;try{data=await request('lookup',source);}catch{}}
+   if(mode==='capture')extra=capturePayload();
+   else if(mode==='status')extra={status};
+   acceptPage(await pageRequest(mode,extra));
   }catch(e){pageError=e.message;}
   finally{pageBusy=false;render();}
  }
@@ -3032,13 +3062,14 @@ function manualBookmarkPageText() {
   const label=['待閱讀','待處理','不公開','已公開','已推薦','延後處理'][status];
   pageState.textContent=pageBusy?'正在處理書籤（擷取、摘要、分類或儲存）…':pageError||(pageItem?label+' · '+(pageItem.tags||[]).join('、'):'尚未加入書籤');
   const add=(label,fn,disabled=false)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=pageBusy||disabled;b.addEventListener('click',fn);pageActions.append(b);};
-  if(!pageChecked){add('查詢書籤',()=>void pageOperation('lookup'));return;}
-  if(!pageItem){add('加入書籤 · 產生摘要與分類',()=>void pageOperation('capture'));return;}
+  if(!pageChecked){add('公開書籤',()=>void publishPage());return;}
+  if(!pageItem){add('加入書籤 · 產生摘要與分類',()=>void publishPage());return;}
   if(status<2||status===5){
    add('待閱讀',()=>void pageOperation('status',0),status===0);
    add('待處理',()=>void pageOperation('status',1),status===1);
   }
-  const ready=!!pageItem.summary&&(pageItem.tags||[]).some(t=>String(t).toLowerCase()!=='default');
+  const ready=pageReady;
+  if(!ready&&status!==3&&status!==4)add('重新擷取摘要與分類',()=>void pageOperation('capture'));
   if(status<3)add('公開',()=>void pageOperation('status',3),!ready);
   if(status!==4)add('推薦',()=>void pageOperation('status',4),!ready);
   const published=status===3||status===4;
@@ -3082,7 +3113,7 @@ function manualBookmarkPageText() {
   host=document.createElement('div');host.id='tm-reading-insights';host.className='notranslate';host.setAttribute('translate','no');
   host.style.cssText='position:fixed!important;z-index:2147483639!important;width:32px!important;height:32px!important;display:block!important;pointer-events:none!important;margin:0!important;padding:0!important;transform:none!important;';
   root=host.attachShadow({mode:'closed'});
-  const style=document.createElement('style');style.textContent=':host{color-scheme:light dark;font:16px/1.55 system-ui,sans-serif;color:CanvasText}button{font:inherit;color:inherit;cursor:pointer;border:1px solid color-mix(in srgb,CanvasText 22%,transparent);border-radius:7px;background:Canvas;padding:4px;min-width:38px;min-height:38px}#toggle{display:grid;place-items:center;box-sizing:border-box;width:32px;height:32px;min-width:32px;min-height:32px;opacity:.86;pointer-events:auto;box-shadow:0 1px 4px #0003;padding:0}#toggle:hover,#toggle:focus-visible{opacity:1}#toggle[data-busy=true]{outline:2px dotted currentColor}section{position:absolute;box-sizing:border-box;width:min(420px,calc(100vw - 16px));background:Canvas;border:1px solid color-mix(in srgb,CanvasText 22%,transparent);border-radius:10px;padding:10px 13px;box-shadow:0 3px 16px #0003;overflow:auto;overscroll-behavior:contain;pointer-events:auto}section[hidden]{display:none!important}header{display:flex;align-items:center;gap:5px;position:sticky;top:-10px;background:Canvas;z-index:1;padding:3px 0}header{padding-right:38px}#toggle[hidden]{display:none!important}strong{flex:1}#meta{font-size:12px;opacity:.9;margin:3px 0 8px}#meta .reading-bar{display:flex;height:8px;background:#64748b;border-radius:4px;overflow:hidden;justify-content:flex-end;margin-bottom:4px}#meta .reading-bar span{height:100%;background:#22a06b}#meta .reading-labels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;white-space:nowrap;font-size:clamp(9px,3vw,12px);font-variant-numeric:tabular-nums}#meta .reading-labels span:nth-child(2){text-align:center}#meta .reading-labels span:last-child{text-align:right}#body a{color:LinkText;text-decoration:underline}#body{overflow-wrap:anywhere;font-size:16px;line-height:1.6}#body p{margin:.55em 0}#body h1,#body h2,#body h3,#body h4{font-size:1.12em;line-height:1.35;margin:.85em 0 .35em}#body ul,#body ol{padding-inline-start:1.35em;margin:.4em 0}#body li{margin:.3em 0}#body code{white-space:pre-wrap;background:color-mix(in srgb,CanvasText 9%,Canvas);border-radius:3px;padding:0 .15em}#body pre{white-space:pre-wrap;margin:.5em 0}#body blockquote{margin:.5em 0;padding-inline-start:.7em;border-inline-start:3px solid currentColor}#retry{margin-top:8px;width:100%}#retry[hidden]{display:none!important}';
+  const style=document.createElement('style');style.textContent=':host{color-scheme:light dark;font:16px/1.55 system-ui,sans-serif;color:CanvasText}button{font:inherit;color:inherit;cursor:pointer;border:1px solid color-mix(in srgb,CanvasText 22%,transparent);border-radius:7px;background:Canvas;padding:4px;min-width:38px;min-height:38px}#toggle{display:grid;place-items:center;box-sizing:border-box;width:32px;height:32px;min-width:32px;min-height:32px;opacity:.86;pointer-events:auto;box-shadow:0 1px 4px #0003;padding:0}#toggle:hover,#toggle:focus-visible{opacity:1}#toggle[data-busy=true]{outline:2px dotted currentColor;animation:tm-bookmark-progress 1s linear infinite}@keyframes tm-bookmark-progress{50%{outline-color:transparent}}section{position:absolute;box-sizing:border-box;width:min(420px,calc(100vw - 16px));background:Canvas;border:1px solid color-mix(in srgb,CanvasText 22%,transparent);border-radius:10px;padding:10px 13px;box-shadow:0 3px 16px #0003;overflow:auto;overscroll-behavior:contain;pointer-events:auto}section[hidden],img[hidden]{display:none!important}header{display:flex;align-items:center;gap:5px;position:sticky;top:-10px;background:Canvas;z-index:1;padding:3px 0}header{padding-right:38px}#toggle[hidden]{display:none!important}strong{flex:1}#meta{font-size:12px;opacity:.9;margin:3px 0 8px}#meta .reading-bar{display:flex;height:8px;background:#64748b;border-radius:4px;overflow:hidden;justify-content:flex-end;margin-bottom:4px}#meta .reading-bar span{height:100%;background:#22a06b}#meta .reading-labels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;white-space:nowrap;font-size:clamp(9px,3vw,12px);font-variant-numeric:tabular-nums}#meta .reading-labels span:nth-child(2){text-align:center}#meta .reading-labels span:last-child{text-align:right}#body a{color:LinkText;text-decoration:underline}#body{overflow-wrap:anywhere;font-size:16px;line-height:1.6}#body p{margin:.55em 0}#body h1,#body h2,#body h3,#body h4{font-size:1.12em;line-height:1.35;margin:.85em 0 .35em}#body ul,#body ol{padding-inline-start:1.35em;margin:.4em 0}#body li{margin:.3em 0}#body code{white-space:pre-wrap;background:color-mix(in srgb,CanvasText 9%,Canvas);border-radius:3px;padding:0 .15em}#body pre{white-space:pre-wrap;margin:.5em 0}#body blockquote{margin:.5em 0;padding-inline-start:.7em;border-inline-start:3px solid currentColor}#retry{margin-top:8px;width:100%}#retry[hidden]{display:none!important}';
   icon=document.createElement('button');icon.id='toggle';icon.type='button';icon.innerHTML=svg;icon.title='書籤管理';icon.setAttribute('aria-label',icon.title);
   panel=document.createElement('section');panel.hidden=true;panel.setAttribute('role','region');panel.setAttribute('aria-label','書籤管理');
   const head=document.createElement('header'),title=document.createElement('strong');title.textContent='書籤管理';
@@ -3094,8 +3125,9 @@ function manualBookmarkPageText() {
   manage.addEventListener('click',()=>void openBookmark());
   pageState=document.createElement('div');pageState.setAttribute('aria-live','polite');pageState.style.cssText='font-size:13px;margin:4px 0';
   pageActions=document.createElement('div');pageActions.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px';
-  panel.append(head,pageState,manage,pageActions,meta,body,retry);root.append(style,icon,panel);document.documentElement.append(host);
-  icon.addEventListener('click',()=>{touched=true;expanded=!expanded;render();if(expanded&&!pageChecked&&!pageBusy)void pageOperation('lookup');});
+  pageImage=document.createElement('img');pageImage.alt='書籤圖片';pageImage.hidden=true;pageImage.referrerPolicy='no-referrer';pageImage.style.cssText='display:block;float:right;max-width:35%;max-height:110px;object-fit:contain;margin:0 0 6px 8px;border-radius:4px';pageImage.addEventListener('error',()=>{pageImage.hidden=true;});
+  panel.append(head,pageState,manage,pageActions,meta,pageImage,body,retry);root.append(style,icon,panel);document.documentElement.append(host);
+  icon.addEventListener('click',()=>{touched=true;if(pageBusy)return;if(!isPublished()||!pageChecked){void publishPage();return;}expanded=!expanded;render();});
   collapse.addEventListener('click',()=>{touched=true;expanded=false;render();});
   close.addEventListener('click',()=>{touched=true;hidden=true;expanded=false;render();});
   retry.addEventListener('click',()=>{touched=true;expanded=true;void generate(true);});
@@ -3202,11 +3234,28 @@ function manualBookmarkPageText() {
  function render(){
   if(!host)return;
   host.setAttribute('data-tm-panel-open',String(expanded));
+  host.setAttribute('data-tm-page-busy',String(pageBusy));
+  // Other installed versions of the shared scroll controller may use the old selector.
+  if(pageBusy){host.style.setProperty('translate','none','important');host.style.setProperty('visibility','visible','important');}
+  else{host.style.removeProperty('translate');host.style.removeProperty('visibility');}
   syncVisibility();panel.hidden=!expanded;icon.hidden=expanded;icon.setAttribute('aria-expanded',String(expanded));icon.dataset.busy=String(pageBusy||busy||!!data?.generating);
   renderPageActions();
   manage.hidden=!pageItem&&!data?.tracked;
-  icon.textContent=pageItem||data?.tracked?'':'＋';if(pageItem||data?.tracked)icon.innerHTML=svg;
-  if(!data?.tracked){meta.textContent='';body.textContent=pageItem?.summary||'加入後可直接公開、推薦、寫隨筆或留待處理。';retry.hidden=true;return;}
+  icon.textContent=isPublished()?'●':pageItem?'○':pageError?'!':'?';
+  icon.style.color=pageError?'#c43d32':isPublished()||pageItem?'#22a06b':'';
+  icon.title=pageBusy?pagePhase:pageError?'處理失敗：'+pageError+'（按一下重試）':isPublished()?'已公開 · 檢視書籤':'按一下公開書籤';
+  icon.setAttribute('aria-label',icon.title);
+  if(pageError)icon.textContent='!';
+  if(pageBusy&&!pageItem)icon.textContent='?';
+  const image=pageItem?.image_url;
+  if(image&&/^https:\/\//i.test(image)){if(pageImage.getAttribute('src')!==image){pageImage.hidden=false;pageImage.src=image;}}
+  else{pageImage.hidden=true;pageImage.removeAttribute('src');}
+  if(!expanded)return;
+  if(!data?.tracked){
+   meta.textContent=pageItem?.title_zh||pageItem?.title||'';
+   if(pageItem?.summary)renderReadingMarkdown(body,pageItem.summary);else body.textContent='加入後可直接公開、推薦、寫隨筆或留待處理。';
+   retry.hidden=!pageItem;return;
+  }
   const reading=data?.reading_summary;
   if(reading){
    const reduction=Number.isFinite(reading.reduction_percent)?reading.reduction_percent:null;
@@ -3238,6 +3287,8 @@ function manualBookmarkPageText() {
   if(busy||data?.summary)return;
   busy=true;lastError='';partialSummary='';render();
   try{
+   if(!data?.tracked)accept(await request('lookup',source));
+   if(data?.summary)return;
    let text='';
    if(!data?.has_body||data.source!=='browser'){
     text=extract();
@@ -3252,30 +3303,12 @@ function manualBookmarkPageText() {
   if(started||starting)return;
   starting=true;
   try{
-   const tracked=await trackedSource();source=tracked||currentUrl();if(!source)return;
-   if(!tracked){make();if(manual){expanded=true;render();void pageOperation('lookup');}return;}
-   started=true;
-   const v=await request('lookup',source);
-   if(!v.tracked){make();if(manual){expanded=true;render();void pageOperation('lookup');}return;}
-   make();accept(v);
-   if(manual){touched=true;expanded=true;render();}
-   if(v.summary)return;
-   if(v.generating){poll();return;}
-   if(v.has_body&&v.source==='browser')return;
-   // Wait for the DOM to settle. Do not send a verification page or a partial
-   // first render. Retry locally only; failed extraction never spends AI.
-   let prev='',stable=0;
-   const timer=setInterval(()=>{
-    if(busy||data?.summary){clearInterval(timer);return;}
-    const text=extract();
-    if(text&&text===prev){if(++stable>=2){clearInterval(timer);request('store',source,text).then(v=>{if(!busy&&!data?.summary)accept(v);}).catch(e=>console.warn('Bookmark body storage:',e.message));}}
-    else{prev=text;stable=0;}
-   },750);
-   setTimeout(()=>clearInterval(timer),60000);
-  }catch(e){started=false;console.warn('Reading insights:',e.message);source=source||currentUrl();if(source)make();if(manual||location.hash==='#blog-bookmarks-reading'){lastError=e.message;expanded=true;render();}}
-  finally{starting=false;}
+   source=currentUrl();if(!source)return;
+   make();started=true;
+   if(manual){expanded=true;render();}
+  }finally{starting=false;}
  }
- if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('書籤管理：顯示／恢復',()=>{if(host){hidden=false;touched=true;expanded=true;render();if(!pageChecked&&!pageBusy)void pageOperation('lookup');}else void begin(true);});
+ if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('書籤管理：顯示／恢復',()=>{if(host){hidden=false;touched=true;expanded=true;render();}else void begin(true);});
  function scan(){if(!started&&!host)void begin();}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',scan,{once:true});else scan();
  window.addEventListener('pageshow',scan);window.addEventListener('focus',scan);
@@ -3294,7 +3327,7 @@ function manualBookmarkPageText() {
         if (!html || typeof html.setAttribute !== 'function' || !document.getElementById ||
             document.getElementById(marker)) return;
         const groups = [
-            ['up', '#tm-shared-floating-menu[data-floating-expanded="false"]', '#tm-reading-insights:not([data-tm-panel-open="true"])', '#tm-yt-speed-overlay:not(.tm-yt-speed-overlay--fullscreen)'],
+            ['up', '#tm-shared-floating-menu[data-floating-expanded="false"]', '#tm-reading-insights:not([data-tm-panel-open="true"]):not([data-tm-page-busy="true"])', '#tm-yt-speed-overlay:not(.tm-yt-speed-overlay--fullscreen)'],
             ['down', '#tm-webdiag-host:not([data-open="true"]) #tm-webdiag-toggle', '#auto-open-new-articles-all-toggle', '#tm-hacker-news-comments[style*="position: fixed"]']
         ];
         const style = document.createElement('style');

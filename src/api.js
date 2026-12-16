@@ -92,7 +92,8 @@ async function pageIngest(env,raw,ctx) {
  const mode=raw.mode, url=String(raw.url||'');
  if(!safeArticleUrl(url)&&!safeArticleUrl(url.replace(/^http:/,'https:')))throw Error('文章網址無效');
  const existing=await byUrl(env.DB,url);
- if(mode==='lookup')return {item:existing||null};
+ const ready=item=>!!item&&!needsSummaryRepair(item.summary)&&(item.tags||[]).some(t=>String(t).toLowerCase()!=='default');
+ if(mode==='lookup')return {item:existing||null,ready:ready(existing)};
  if(mode==='status'){
   if(!existing)throw Error('書籤 ID 不存在');
   const status=raw.status;
@@ -105,7 +106,7 @@ async function pageIngest(env,raw,ctx) {
   return {item};
  }
  if(mode!=='capture')throw Error('書籤操作格式無效');
- if(existing)return {item:existing,alreadyExists:true};
+ if(existing&&(!raw.repair||[3,4].includes(existing.status)||ready(existing)))return {item:existing,alreadyExists:true,ready:ready(existing)};
  const content=typeof raw.content==='string'?raw.content.trim():'';
  if(raw.complete!==true||content.length<120||content.length>150000||needsSummaryRepair(content.slice(0,300)))
   throw Error('未取得可信的完整文章正文，請完成驗證後重試');
@@ -125,9 +126,32 @@ async function pageIngest(env,raw,ctx) {
   return value;
  };
  if(!env.AI)throw Error('Workers AI 尚未設定');
- const [summary,title_zh]=await Promise.all([summarizeSubmittedArticle(env,candidate,content,85000),translate()]);
- const inferred=await suggestBookmarkTags(env,{...candidate,title_zh,summary});
- const tags=mergeBookmarkTags(sourceTags(url),inferred);
+ const [summary,title_zh]=await Promise.all([
+  existing&&!needsSummaryRepair(existing.summary)?existing.summary:summarizeSubmittedArticle(env,candidate,content,85000),
+  existing?.title_zh||translate()
+ ]);
+ const manual=(existing?.tags||[]).filter(t=>String(t).toLowerCase()!=='default');
+ const inferred=manual.length?[]:await suggestBookmarkTags(env,{...candidate,title_zh,summary});
+ const tags=mergeBookmarkTags(sourceTags(url),manual.length?manual:inferred);
+ if(existing){
+  // Repair first, publish separately. Don't change a previously curated category/title/image.
+  const latest=await get(env.DB,existing.id,true);
+  if(!latest)throw Error('書籤已不存在');
+  if([3,4].includes(latest.status)||ready(latest))return {item:latest,ready:ready(latest)};
+  const changes={};
+  if(needsSummaryRepair(latest.summary))changes.summary=summary;
+  if(!latest.title_zh){changes.title_zh=title_zh;changes.title=title_zh;}
+  if(!(latest.tags||[]).some(t=>String(t).toLowerCase()!=='default'))changes.tags=tags.length?tags:['default'];
+  if(!latest.image_url&&image_url){
+   await env.DB.prepare("UPDATE bookmarks SET image_url=? WHERE id=? AND (image_url IS NULL OR image_url='') AND image_suppressed=0").bind(image_url,latest.id).run();
+  }
+  const item=await patch(env.DB,latest.id,changes,()=>env.NOTE_REFERENCES?.hasReference(latest.id),env.AI);
+  if(!item.image_url){
+   try{const result=await autoCompleteImage(env,item);if(result.saved)item.image_url=result.image_url;}catch(e){console.warn('Browser bookmark image:',String(e));}
+  }
+  await readingRequest(env,{mode:'store',url:item.url,content,complete:true},ctx);
+  return {item,ready:ready(item)};
+ }
  // Do not run the BetaCats background summary review a second time.
  const saved=await create(env.DB,{...candidate,title:title_zh,title_zh,summary,tags:tags.length?tags:['default']});
  if(!saved.alreadyExists){
@@ -135,9 +159,11 @@ async function pageIngest(env,raw,ctx) {
   await recordClassifierFeedback(env.DB,saved.item,inferred,sourceTags(url),'summary-from-fulltext');
   await readingRequest(env,{mode:'store',url:saved.item.url,content,complete:true},ctx);
   refreshRedirectTitle(env,ctx,saved.item);
-  if(!saved.item.image_url&&ctx?.waitUntil)ctx.waitUntil(autoCompleteImage(env,saved.item).catch(e=>console.warn('Browser bookmark image:',String(e))));
+  if(!saved.item.image_url&&raw.repair){
+   try{const result=await autoCompleteImage(env,saved.item);if(result.saved)saved.item.image_url=result.image_url;}catch(e){console.warn('Browser bookmark image:',String(e));}
+  }else if(!saved.item.image_url&&ctx?.waitUntil)ctx.waitUntil(autoCompleteImage(env,saved.item).catch(e=>console.warn('Browser bookmark image:',String(e))));
  }
- return saved;
+ return {...saved,ready:ready(saved.item)};
 }
 export async function api(req,env,url,ctx){
  const p=url.pathname;
