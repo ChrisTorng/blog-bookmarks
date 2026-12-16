@@ -48371,7 +48371,8 @@ async function pageIngest(env, raw, ctx) {
   const mode = raw.mode, url = String(raw.url || "");
   if (!safeArticleUrl(url) && !safeArticleUrl(url.replace(/^http:/, "https:"))) throw Error("\u6587\u7AE0\u7DB2\u5740\u7121\u6548");
   const existing = await byUrl(env.DB, url);
-  if (mode === "lookup") return { item: existing || null };
+  const ready = /* @__PURE__ */ __name((item) => !!item && !needsSummaryRepair(item.summary) && (item.tags || []).some((t) => String(t).toLowerCase() !== "default"), "ready");
+  if (mode === "lookup") return { item: existing || null, ready: ready(existing) };
   if (mode === "status") {
     if (!existing) throw Error("\u66F8\u7C64 ID \u4E0D\u5B58\u5728");
     const status = raw.status;
@@ -48383,7 +48384,7 @@ async function pageIngest(env, raw, ctx) {
     return { item };
   }
   if (mode !== "capture") throw Error("\u66F8\u7C64\u64CD\u4F5C\u683C\u5F0F\u7121\u6548");
-  if (existing) return { item: existing, alreadyExists: true };
+  if (existing && (!raw.repair || [3, 4].includes(existing.status) || ready(existing))) return { item: existing, alreadyExists: true, ready: ready(existing) };
   const content = typeof raw.content === "string" ? raw.content.trim() : "";
   if (raw.complete !== true || content.length < 120 || content.length > 15e4 || needsSummaryRepair(content.slice(0, 300)))
     throw Error("\u672A\u53D6\u5F97\u53EF\u4FE1\u7684\u5B8C\u6574\u6587\u7AE0\u6B63\u6587\uFF0C\u8ACB\u5B8C\u6210\u9A57\u8B49\u5F8C\u91CD\u8A66");
@@ -48408,18 +48409,55 @@ async function pageIngest(env, raw, ctx) {
     return value;
   }, "translate");
   if (!env.AI) throw Error("Workers AI \u5C1A\u672A\u8A2D\u5B9A");
-  const [summary, title_zh] = await Promise.all([summarizeSubmittedArticle(env, candidate, content, 85e3), translate()]);
-  const inferred = await suggestBookmarkTags(env, { ...candidate, title_zh, summary });
-  const tags = mergeBookmarkTags(sourceTags(url), inferred);
+  const [summary, title_zh] = await Promise.all([
+    existing && !needsSummaryRepair(existing.summary) ? existing.summary : summarizeSubmittedArticle(env, candidate, content, 85e3),
+    existing?.title_zh || translate()
+  ]);
+  const manual = (existing?.tags || []).filter((t) => String(t).toLowerCase() !== "default");
+  const inferred = manual.length ? [] : await suggestBookmarkTags(env, { ...candidate, title_zh, summary });
+  const tags = mergeBookmarkTags(sourceTags(url), manual.length ? manual : inferred);
+  if (existing) {
+    const latest = await get(env.DB, existing.id, true);
+    if (!latest) throw Error("\u66F8\u7C64\u5DF2\u4E0D\u5B58\u5728");
+    if ([3, 4].includes(latest.status) || ready(latest)) return { item: latest, ready: ready(latest) };
+    const changes = {};
+    if (needsSummaryRepair(latest.summary)) changes.summary = summary;
+    if (!latest.title_zh) {
+      changes.title_zh = title_zh;
+      changes.title = title_zh;
+    }
+    if (!(latest.tags || []).some((t) => String(t).toLowerCase() !== "default")) changes.tags = tags.length ? tags : ["default"];
+    if (!latest.image_url && image_url) {
+      await env.DB.prepare("UPDATE bookmarks SET image_url=? WHERE id=? AND (image_url IS NULL OR image_url='') AND image_suppressed=0").bind(image_url, latest.id).run();
+    }
+    const item = await patch(env.DB, latest.id, changes, () => env.NOTE_REFERENCES?.hasReference(latest.id), env.AI);
+    if (!item.image_url) {
+      try {
+        const result = await autoCompleteImage(env, item);
+        if (result.saved) item.image_url = result.image_url;
+      } catch (e) {
+        console.warn("Browser bookmark image:", String(e));
+      }
+    }
+    await readingRequest(env, { mode: "store", url: item.url, content, complete: true }, ctx);
+    return { item, ready: ready(item) };
+  }
   const saved = await create(env.DB, { ...candidate, title: title_zh, title_zh, summary, tags: tags.length ? tags : ["default"] });
   if (!saved.alreadyExists) {
     saved.item = await patch(env.DB, saved.item.id, { status: 1 }, () => env.NOTE_REFERENCES?.hasReference(saved.item.id), env.AI);
     await recordClassifierFeedback(env.DB, saved.item, inferred, sourceTags(url), "summary-from-fulltext");
     await readingRequest(env, { mode: "store", url: saved.item.url, content, complete: true }, ctx);
     refreshRedirectTitle(env, ctx, saved.item);
-    if (!saved.item.image_url && ctx?.waitUntil) ctx.waitUntil(autoCompleteImage(env, saved.item).catch((e) => console.warn("Browser bookmark image:", String(e))));
+    if (!saved.item.image_url && raw.repair) {
+      try {
+        const result = await autoCompleteImage(env, saved.item);
+        if (result.saved) saved.item.image_url = result.image_url;
+      } catch (e) {
+        console.warn("Browser bookmark image:", String(e));
+      }
+    } else if (!saved.item.image_url && ctx?.waitUntil) ctx.waitUntil(autoCompleteImage(env, saved.item).catch((e) => console.warn("Browser bookmark image:", String(e))));
   }
-  return saved;
+  return { ...saved, ready: ready(saved.item) };
 }
 __name(pageIngest, "pageIngest");
 async function api(req, env, url, ctx) {
