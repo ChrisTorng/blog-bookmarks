@@ -18,7 +18,7 @@ test('bookmarks edge-scroll direction and one shared controller per document', (
     runInNewContext(block,{document:doc,window:win});
     assert.equal(Object.keys(styles).length,1);
     const css=Object.values(styles)[0].textContent;
-    assert.match(css, /#tm-reading-insights:not\(\[data-tm-panel-open="true"\]\)/);
+    assert.match(css, /#tm-reading-insights:not\(\[data-tm-panel-open="true"\]\):not\(\[data-tm-page-busy="true"\]\)/);
     assert.match(css, /#auto-open-new-articles-all-toggle/);
     assert.doesNotMatch(css, /tm-blog-bookmarks-save/, 'Article stars are excluded from the global scroll controller');
 });

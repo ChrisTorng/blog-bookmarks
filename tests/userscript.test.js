@@ -300,10 +300,10 @@ test('reading controls only freeze document coordinates for actual pinch gesture
 });
 
  test('arbitrary pages share the reading panel but only capture after explicit click',()=>{
- assert.match(source,/if\(!tracked\)\{make\(\)/);
+ assert.match(source,/source=currentUrl\(\);if\(!source\)return;\s*make\(\);started=true;/);
  assert.match(source,/加入書籤 · 產生摘要與分類/);
  assert.match(source,/pageOperation\('capture'\)/);
- assert.match(source,/pageOperation\('status',3\)/);
+ assert.match(source,/pageRequest\('status',\{status:3\}\)/);
  assert.match(source,/pageOperation\('status',4\)/);
  assert.match(source,/notes\/editor\/\?bookmark=/);
  assert.match(source,/complete:true,title_original:original/);
@@ -375,4 +375,42 @@ test('LessWrong waits for stable postContent and ignores changing comments',()=>
  doc.body.textContent='More changing comments';now+=1700;tick();
  assert.equal(store.get(resultsKey)[id].content,paragraphs.join('\n').trim());
  assert.doesNotMatch(store.get(resultsKey)[id].content,/comment feed|changing comments/);
+});
+
+test('one-click publication stays collapsed until the server confirms publication', async()=>{
+ const code=source.slice(source.indexOf(' function acceptPage(value)'),source.indexOf(' async function pageOperation(mode,status)'));
+ const run=responses=>{
+  const calls=[],renders=[];
+  const handler=new Function('responses','calls','renders',`
+   let pageItem=null,pageChecked=false,pageBusy=false,pageError='',pagePhase='',pageReady=false,expanded=false,source='';
+   const render=()=>renders.push({expanded,pageBusy,pagePhase,status:pageItem?.status,pageError});
+   const place=()=>{};
+   const trackedSource=async()=>null,currentUrl=()=>'https://example.com/article';
+   const capturePayload=()=>({content:'article',repair:true});
+   const pageRequest=async(mode,payload)=>{calls.push({mode,payload});const response=responses.shift();if(response instanceof Error)throw response;return response;};
+   ${code}
+   return {publishPage};`)(responses,calls,renders);
+  return {calls,renders,...handler};
+ };
+ const pending={url:'https://example.com/article',status:1,summary:'summary',tags:['AI']};
+ const published={...pending,status:3};
+ const flow=run([{item:null,ready:false},{item:pending,ready:true},{item:published}]);
+ await Promise.all([flow.publishPage(),flow.publishPage()]);
+ assert.deepEqual(flow.calls.map(x=>x.mode),['lookup','capture','status']);
+ assert.equal(flow.calls[2].payload.status,3);
+ assert.ok(flow.renders.slice(0,-1).every(x=>!x.expanded));
+ assert.equal(flow.renders.at(-1).expanded,true);
+ assert.equal(flow.renders.at(-1).status,3);
+ const existing=run([{item:{...published,status:4},ready:true}]);
+ await existing.publishPage();
+ assert.deepEqual(existing.calls.map(x=>x.mode),['lookup']);
+ assert.equal(existing.renders.at(-1).status,4);
+ const ready=run([{item:pending,ready:true},{item:published}]);
+ await ready.publishPage();
+ assert.deepEqual(ready.calls.map(x=>x.mode),['lookup','status']);
+ const failure=run([{item:pending,ready:false},new Error('capture failed')]);
+ await failure.publishPage();
+ assert.deepEqual(failure.calls.map(x=>x.mode),['lookup','capture']);
+ assert.equal(failure.renders.at(-1).expanded,false);
+ assert.equal(failure.renders.at(-1).pageError,'capture failed');
 });
