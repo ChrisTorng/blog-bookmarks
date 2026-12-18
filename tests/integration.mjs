@@ -119,15 +119,15 @@ try{
  }
  const invalidId=invalid.body.item.id;
  const clearedQuick=await req('/bookmarks/api/admin/quick?size=6','GET',undefined,true);
- assert.equal(clearedQuick.body.pending.find(x=>x.id===invalidId).summary,null);
- assert.equal((await req('/bookmarks/api/admin/'+invalidId,'GET',undefined,true)).body.summary,null);
+ assert.equal(String(clearedQuick.body.pending.find(x=>x.id===invalidId).summary??'').trim(),'');
+ assert.equal(String((await req('/bookmarks/api/admin/'+invalidId,'GET',undefined,true)).body.summary??'').trim(),'');
  const wrongSummary='這是一段有內容但其實不符合原文的摘要文字。';
  assert.equal((await req('/bookmarks/api/admin/'+invalidId,'PATCH',{summary:wrongSummary},true)).status,200);
  const clearPath='/bookmarks/api/admin/summary-repair/clear';
  assert.equal((await req(clearPath,'POST',{id:invalidId,summary:wrongSummary},false)).status,401);
  assert.equal((await req(clearPath,'POST',{id:invalidId,summary:'舊的摘要'},true)).status,409);
  assert.equal((await req(clearPath,'POST',{id:invalidId,summary:wrongSummary},true)).body.saved,true);
- assert.equal((await req('/bookmarks/api/admin/'+invalidId,'GET',undefined,true)).body.summary,null);
+ assert.equal(String((await req('/bookmarks/api/admin/'+invalidId,'GET',undefined,true)).body.summary??'').trim(),'');
  assert.equal((await req('/bookmarks/api/admin/'+invalid.body.item.id,'PATCH',{status:2},true)).body.status,2);
  assert.equal((await req('/bookmarks/api/admin/'+invalid.body.item.id,'DELETE',undefined,true)).body.deleted,true);
  const blank=await req('/bookmarks/api/admin/','POST',{url:'https://example.org/no-summary',title:'Missing summary',summary:''},true);
@@ -188,6 +188,37 @@ try{
  const alternateUrl='https://archive.is/submit/?url='+encodeURIComponent(sourceUrl);
  const published=await req('/bookmarks/api/admin/'+id,'PATCH',{status:3,redirect_url:alternateUrl},true);
  assert.equal(published.body.status,3);
+ // Public/recommended summaries cannot be cleared by either API.
+ const publicSummary=published.body.summary;
+ for(const level of [3,4]){
+  assert.equal((await req('/bookmarks/api/admin/'+id,'PATCH',{status:level},true)).body.status,level);
+  for(const summary of ['',null,'   ']){
+   assert.equal((await req('/bookmarks/api/admin/'+id,'PATCH',{summary},true)).status,400);
+  }
+  assert.equal((await req(clearPath,'POST',{id,summary:publicSummary},true)).status,409);
+  assert.equal((await req('/bookmarks/api/admin/'+id,'PATCH',{status:2,quick:true},true)).status,400);
+  assert.equal((await req('/bookmarks/api/admin/'+id,'PATCH',{status:5,quick:true},true)).status,400);
+  assert.equal((await req('/bookmarks/api/admin/'+id,'PATCH',{status:2,summary:''},true)).status,400);
+  const unchanged=await req('/bookmarks/api/admin/'+id,'GET',undefined,true);
+  assert.equal(unchanged.body.summary,publicSummary);
+  assert.equal(unchanged.body.status,level);
+  assert.equal(unchanged.body.slug,published.body.slug);
+ }
+ const editedPublic=await req('/bookmarks/api/admin/'+id,'PATCH',{summary:'A corrected public summary.'},true);
+ assert.equal(editedPublic.body.summary,'A corrected public summary.');
+ assert.equal(editedPublic.body.status,4);
+ const unpublished=await req('/bookmarks/api/admin/'+id,'PATCH',{status:2},true);
+ assert.equal(unpublished.body.status,2);
+ assert.equal(unpublished.body.summary,'A corrected public summary.');
+ assert.equal((await req('/bookmarks/api/'+id)).status,404);
+ assert.equal((await req(clearPath,'POST',{id,summary:unpublished.body.summary},true)).body.saved,true);
+ assert.equal(String((await req('/bookmarks/api/admin/'+id,'GET',undefined,true)).body.summary??'').trim(),'');
+ assert.equal((await req('/bookmarks/api/admin/'+id,'PATCH',{status:3},true)).status,400);
+ const restoredSummary=await req('/bookmarks/api/admin/'+id,'PATCH',{summary:publicSummary},true);
+ assert.equal(restoredSummary.body.status,2);
+ const republished=await req('/bookmarks/api/admin/'+id,'PATCH',{status:3},true);
+ assert.equal(republished.body.status,3);
+ assert.equal(republished.body.slug,published.body.slug);
  assert.equal((await req('/bookmarks/api/tags')).body.find(t=>t.id==='ai').count,1,'publication updates public count');
  assert.equal((await req('/bookmarks/api/')).body.total,1);
  assert.match((await req('/bookmarks/feed.xml')).text,/Sample article/);
@@ -241,6 +272,13 @@ try{
  const readingPath='/bookmarks/api/ingest/reading';
  const readingUrl='https://example.org/sample?keep=1';
  const readingAuth={Authorization:'Bearer '+rotated.body.token};
+ // Browser capture is intentionally unable to unpublish a public bookmark.
+ for(const status of [0,1,3]){
+  const attempt=await req('/bookmarks/api/ingest/page','POST',{mode:'status',url:readingUrl,status},false,readingAuth);
+  assert.equal(attempt.status,200,attempt.text);
+  assert.equal(attempt.body.item.status,4);
+ }
+
  assert.equal((await req(readingPath,'POST',{mode:'lookup',url:readingUrl})).status,401);
  const tracked=await req(readingPath,'POST',{mode:'lookup',url:readingUrl},false,readingAuth);
  assert.equal(tracked.status,200,tracked.text);

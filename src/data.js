@@ -72,7 +72,7 @@ export function validate(raw) {
   if (normalizedRedirect && (normalizedRedirect.length>4096 || normalizedRedirect===normalized_url))
     throw new Error('重導向網址無效');
   if (title_original.length>500 || title_zh.length>500) throw new Error('標題過長');
-  const summary=raw.summary == null ? null : String(raw.summary).trim();
+  const summary=raw.summary == null ? null : String(raw.summary).trim()||null;
   const image_url=normalizeImageUrl(raw.image_url);
   if (title.length > 500 || (summary && summary.length > 5000)) throw new Error('標題或摘要過長');
   const tagNames=Array.isArray(raw.tags) ? raw.tags.map(x=>String(x).trim()).filter(Boolean) : [];
@@ -252,6 +252,13 @@ export async function patch(db,id,raw,hasNoteReference,ai=null) {
     ?(Array.isArray(raw.tags)?raw.tags.map(t=>String(t).trim()).filter(Boolean):[])
     :current.tags;
   const summary='summary' in raw?raw.summary:current.summary;
+  if(raw.quick===true && 'status' in raw &&
+      (([3,4].includes(current.status)&&![3,4].includes(desired)) ||
+       ([2,3,4].includes(current.status)&&desired===5)))
+    throw new Error('請至完整書籤管理退回未公開或待處理狀態');
+  // Unpublish first, then clear the summary in a separate edit.
+  if([3,4].includes(current.status)&&'summary' in raw&&!String(raw.summary??'').trim())
+    throw new Error('公開或推薦的摘要不可清空，請先至完整書籤管理退回未公開');
   if([3,4].includes(desired) && ('status' in raw || 'summary' in raw) && needsSummaryRepair(summary))
     throw new Error('摘要空白或來源無效，請先補上或貼全文重新摘要');
   if(desired>=3 && desired<=4 && !finalTags.some(tag=>String(tag).toLowerCase()!=='default'))
@@ -286,8 +293,8 @@ export async function patch(db,id,raw,hasNoteReference,ai=null) {
       const readAt=status===5?current.read_at:status>=1?(current.read_at||now):null;
       const publishAt=[3,4].includes(status)?(current.published_at||now):null;
       const starredAt=status===4?(current.status===4&&current.starred_at?current.starred_at:now):null;
-      const updated=await db.prepare('UPDATE bookmarks SET stage=?,deferred=?,status=?,read_at=?,published_at=?,starred_at=?,updated_at=? WHERE id=? AND stage=? AND deferred=?')
-        .bind(stage,status===5?1:0,legacyStatus,readAt,publishAt,starredAt,now,id,current.status===5?1:current.status,current.status===5?1:0).run();
+      const updated=await db.prepare('UPDATE bookmarks SET stage=?,deferred=?,status=?,read_at=?,published_at=?,starred_at=?,updated_at=? WHERE id=? AND stage=? AND deferred=? AND ( ?=0 OR summary IS ?)')
+        .bind(stage,status===5?1:0,legacyStatus,readAt,publishAt,starredAt,now,id,current.status===5?1:current.status,current.status===5?1:0,[3,4].includes(status)?1:0,current.summary).run();
       if(!updated.meta.changes)throw new Error('書籤狀態已變更，請重新載入');
     }
   }
@@ -297,7 +304,8 @@ export async function patch(db,id,raw,hasNoteReference,ai=null) {
     if(conflict)throw new Error('網址已被其他書籤收藏');
     const imageChanged='image_url' in raw && (current.image_url||null)!==(x.image_url||null);
     const suppressImage=imageChanged&&!x.image_url?1:0;
-    await db.prepare('UPDATE bookmarks SET url=?,normalized_url=?,redirect_url=?,title=?,title_original=?,title_zh=?,summary=?,image_url=?,reference_links=?,updated_at=?,image_suppressed=CASE WHEN ?=1 THEN ? ELSE image_suppressed END WHERE id=?').bind(x.url,x.normalized_url,x.redirect_url,x.title,x.title_original,x.title_zh,x.summary,x.image_url,JSON.stringify(x.references),new Date().toISOString(),imageChanged?1:0,suppressImage,id).run();
+    const updated=await db.prepare('UPDATE bookmarks SET url=?,normalized_url=?,redirect_url=?,title=?,title_original=?,title_zh=?,summary=?,image_url=?,reference_links=?,updated_at=?,image_suppressed=CASE WHEN ?=1 THEN ? ELSE image_suppressed END WHERE id=? AND (stage NOT IN (3,4) OR ?=0)').bind(x.url,x.normalized_url,x.redirect_url,x.title,x.title_original,x.title_zh,x.summary,x.image_url,JSON.stringify(x.references),new Date().toISOString(),imageChanged?1:0,suppressImage,id,!x.summary&&(![3,4].includes(current.status)||'summary' in raw)?1:0).run();
+    if(!updated.meta.changes)throw new Error('書籤狀態已變更，請重新載入後再編輯摘要');
     if('tags' in raw)await replaceTags(db,id,x.tags);
   }
   const result=await get(db,id,true);
