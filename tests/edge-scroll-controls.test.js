@@ -9,12 +9,24 @@ test('bookmarks edge-scroll direction and one shared controller per document', (
     const html={clientHeight:760, setAttribute(k,v){attrs[k]=v;},appendChild(el){styles[el.id]=el;}};
     const doc={documentElement:html,scrollingElement:{scrollTop:0},getElementById:id=>styles[id],
         createElement:()=>({}),querySelectorAll:()=>[],addEventListener(k,f){handlers[k]=f;}};
-    const win={innerHeight:760,visualViewport:{scale:1},addEventListener(){}};
+    const viewport={scale:1,pageTop:0,addEventListener(k,f){handlers['viewport:'+k]=f;}};
+    const win={innerHeight:760,visualViewport:viewport,addEventListener(){}};
     win.top=win.self=win;
     runInNewContext(block,{document:doc,window:win});
     const scroll=y=>{doc.scrollingElement.scrollTop=y;handlers.scroll({target:doc});};
     scroll(20);assert.equal(attrs['data-tm-edge-scroll-hidden'],'true');
-    scroll(3);assert.equal(attrs['data-tm-edge-scroll-hidden'],'false');
+    scroll(13);assert.equal(attrs['data-tm-edge-scroll-hidden'],'false','A short upward reversal must reveal controls');
+    scroll(50);assert.equal(attrs['data-tm-edge-scroll-hidden'],'true');
+    handlers.touchstart({touches:[{},{}],target:doc});
+    viewport.scale=2;scroll(30);
+    viewport.pageTop=40;handlers['viewport:scroll']({target:viewport});
+    handlers.touchend({touches:[]});
+    viewport.pageTop=36;handlers['viewport:scroll']({target:viewport});
+    assert.equal(attrs['data-tm-edge-scroll-hidden'],'false','Panning back up after pinch must reveal controls');
+    viewport.pageTop=48;handlers['viewport:scroll']({target:viewport});
+    assert.equal(attrs['data-tm-edge-scroll-hidden'],'true');
+    viewport.pageTop=40;handlers['viewport:scroll']({target:viewport});
+    assert.equal(attrs['data-tm-edge-scroll-hidden'],'false');
     runInNewContext(block,{document:doc,window:win});
     assert.equal(Object.keys(styles).length,1);
     const css=Object.values(styles)[0].textContent;
