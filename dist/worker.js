@@ -31531,7 +31531,7 @@ function validate(raw) {
   if (normalizedRedirect && (normalizedRedirect.length > 4096 || normalizedRedirect === normalized_url))
     throw new Error("\u91CD\u5C0E\u5411\u7DB2\u5740\u7121\u6548");
   if (title_original.length > 500 || title_zh.length > 500) throw new Error("\u6A19\u984C\u904E\u9577");
-  const summary = raw.summary == null ? null : String(raw.summary).trim();
+  const summary = raw.summary == null ? null : String(raw.summary).trim() || null;
   const image_url = normalizeImageUrl(raw.image_url);
   if (title.length > 500 || summary && summary.length > 5e3) throw new Error("\u6A19\u984C\u6216\u6458\u8981\u904E\u9577");
   const tagNames = Array.isArray(raw.tags) ? raw.tags.map((x) => String(x).trim()).filter(Boolean) : [];
@@ -31718,6 +31718,10 @@ async function patch(db, id, raw, hasNoteReference, ai2 = null) {
   const desired = "status" in raw ? Number(raw.status) : Number(current2.status);
   const finalTags = "tags" in raw ? Array.isArray(raw.tags) ? raw.tags.map((t) => String(t).trim()).filter(Boolean) : [] : current2.tags;
   const summary = "summary" in raw ? raw.summary : current2.summary;
+  if (raw.quick === true && "status" in raw && ([3, 4].includes(current2.status) && ![3, 4].includes(desired) || [2, 3, 4].includes(current2.status) && desired === 5))
+    throw new Error("\u8ACB\u81F3\u5B8C\u6574\u66F8\u7C64\u7BA1\u7406\u9000\u56DE\u672A\u516C\u958B\u6216\u5F85\u8655\u7406\u72C0\u614B");
+  if ([3, 4].includes(current2.status) && "summary" in raw && !String(raw.summary ?? "").trim())
+    throw new Error("\u516C\u958B\u6216\u63A8\u85A6\u7684\u6458\u8981\u4E0D\u53EF\u6E05\u7A7A\uFF0C\u8ACB\u5148\u81F3\u5B8C\u6574\u66F8\u7C64\u7BA1\u7406\u9000\u56DE\u672A\u516C\u958B");
   if ([3, 4].includes(desired) && ("status" in raw || "summary" in raw) && needsSummaryRepair(summary))
     throw new Error("\u6458\u8981\u7A7A\u767D\u6216\u4F86\u6E90\u7121\u6548\uFF0C\u8ACB\u5148\u88DC\u4E0A\u6216\u8CBC\u5168\u6587\u91CD\u65B0\u6458\u8981");
   if (desired >= 3 && desired <= 4 && !finalTags.some((tag) => String(tag).toLowerCase() !== "default"))
@@ -31748,7 +31752,7 @@ async function patch(db, id, raw, hasNoteReference, ai2 = null) {
       const readAt = status === 5 ? current2.read_at : status >= 1 ? current2.read_at || now : null;
       const publishAt = [3, 4].includes(status) ? current2.published_at || now : null;
       const starredAt = status === 4 ? current2.status === 4 && current2.starred_at ? current2.starred_at : now : null;
-      const updated = await db.prepare("UPDATE bookmarks SET stage=?,deferred=?,status=?,read_at=?,published_at=?,starred_at=?,updated_at=? WHERE id=? AND stage=? AND deferred=?").bind(stage, status === 5 ? 1 : 0, legacyStatus, readAt, publishAt, starredAt, now, id, current2.status === 5 ? 1 : current2.status, current2.status === 5 ? 1 : 0).run();
+      const updated = await db.prepare("UPDATE bookmarks SET stage=?,deferred=?,status=?,read_at=?,published_at=?,starred_at=?,updated_at=? WHERE id=? AND stage=? AND deferred=? AND ( ?=0 OR summary IS ?)").bind(stage, status === 5 ? 1 : 0, legacyStatus, readAt, publishAt, starredAt, now, id, current2.status === 5 ? 1 : current2.status, current2.status === 5 ? 1 : 0, [3, 4].includes(status) ? 1 : 0, current2.summary).run();
       if (!updated.meta.changes) throw new Error("\u66F8\u7C64\u72C0\u614B\u5DF2\u8B8A\u66F4\uFF0C\u8ACB\u91CD\u65B0\u8F09\u5165");
     }
   }
@@ -31758,7 +31762,8 @@ async function patch(db, id, raw, hasNoteReference, ai2 = null) {
     if (conflict) throw new Error("\u7DB2\u5740\u5DF2\u88AB\u5176\u4ED6\u66F8\u7C64\u6536\u85CF");
     const imageChanged = "image_url" in raw && (current2.image_url || null) !== (x.image_url || null);
     const suppressImage = imageChanged && !x.image_url ? 1 : 0;
-    await db.prepare("UPDATE bookmarks SET url=?,normalized_url=?,redirect_url=?,title=?,title_original=?,title_zh=?,summary=?,image_url=?,reference_links=?,updated_at=?,image_suppressed=CASE WHEN ?=1 THEN ? ELSE image_suppressed END WHERE id=?").bind(x.url, x.normalized_url, x.redirect_url, x.title, x.title_original, x.title_zh, x.summary, x.image_url, JSON.stringify(x.references), (/* @__PURE__ */ new Date()).toISOString(), imageChanged ? 1 : 0, suppressImage, id).run();
+    const updated = await db.prepare("UPDATE bookmarks SET url=?,normalized_url=?,redirect_url=?,title=?,title_original=?,title_zh=?,summary=?,image_url=?,reference_links=?,updated_at=?,image_suppressed=CASE WHEN ?=1 THEN ? ELSE image_suppressed END WHERE id=? AND (stage NOT IN (3,4) OR ?=0)").bind(x.url, x.normalized_url, x.redirect_url, x.title, x.title_original, x.title_zh, x.summary, x.image_url, JSON.stringify(x.references), (/* @__PURE__ */ new Date()).toISOString(), imageChanged ? 1 : 0, suppressImage, id, !x.summary && (![3, 4].includes(current2.status) || "summary" in raw) ? 1 : 0).run();
+    if (!updated.meta.changes) throw new Error("\u66F8\u7C64\u72C0\u614B\u5DF2\u8B8A\u66F4\uFF0C\u8ACB\u91CD\u65B0\u8F09\u5165\u5F8C\u518D\u7DE8\u8F2F\u6458\u8981");
     if ("tags" in raw) await replaceTags(db, id, x.tags);
   }
   const result = await get(db, id, true);
@@ -48541,7 +48546,11 @@ async function api(req, env, url, ctx) {
       const result = await env.DB.prepare(
         "UPDATE bookmarks SET summary=NULL,updated_at=? WHERE id=? AND stage IN (0,1,2) AND summary IS ?"
       ).bind((/* @__PURE__ */ new Date()).toISOString(), body.id, body.summary).run();
-      if (!result.meta.changes) return json2({ error: "\u6458\u8981\u6216\u516C\u958B\u72C0\u614B\u5DF2\u8B8A\u66F4\uFF0C\u8ACB\u91CD\u65B0\u6574\u7406" }, 409);
+      if (!result.meta.changes) {
+        const item = await get(env.DB, body.id, true);
+        if ([3, 4].includes(item?.status)) return json2({ error: "\u516C\u958B\u6216\u63A8\u85A6\u7684\u6458\u8981\u4E0D\u53EF\u6E05\u7A7A\uFF0C\u8ACB\u5148\u81F3\u5B8C\u6574\u66F8\u7C64\u7BA1\u7406\u9000\u56DE\u672A\u516C\u958B" }, 409);
+        return json2({ error: "\u6458\u8981\u5DF2\u8B8A\u66F4\u6216\u66F8\u7C64\u5DF2\u4E0D\u5B58\u5728\uFF0C\u8ACB\u91CD\u65B0\u6574\u7406" }, 409);
+      }
       return json2({ id: body.id, summary: null, saved: true });
     }
     if (p === "/bookmarks/api/admin/summary-repair/preview" && req.method === "POST") {
