@@ -242,7 +242,11 @@ export async function api(req,env,url,ctx){
     const result=await env.DB.prepare(
       "UPDATE bookmarks SET summary=NULL,updated_at=? WHERE id=? AND stage IN (0,1,2) AND summary IS ?"
     ).bind(new Date().toISOString(),body.id,body.summary).run();
-    if(!result.meta.changes)return json({error:'摘要或公開狀態已變更，請重新整理'},409);
+    if(!result.meta.changes){
+      const item=await get(env.DB,body.id,true);
+      if([3,4].includes(item?.status))return json({error:'公開或推薦的摘要不可清空，請先至完整書籤管理退回未公開'},409);
+      return json({error:'摘要已變更或書籤已不存在，請重新整理'},409);
+    }
     return json({id:body.id,summary:null,saved:true});
   }
   if(p==='/bookmarks/api/admin/summary-repair/preview' && req.method==='POST'){
