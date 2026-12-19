@@ -55,7 +55,7 @@ test('remote thumbnail appears once in permalink, RSS and embedded HTML; mobile 
   assert.match(html, /src="https:\/\/hackernews\.betacat\.io\/image\/sample\.webp"/);
   assert.match(html, /bookmark-layout-detail bookmark-layout-with-image/);
   assert.ok(html.indexOf('<h1') < html.indexOf('sample.webp'));
-  assert.ok(html.indexOf('bookmark-summary') < html.indexOf('sample.webp'));
+  assert.ok(html.indexOf('sample.webp') < html.indexOf('bookmark-summary'));
   assert.match(rssXml, /bookmark-layout-list bookmark-layout-with-image/);
   assert.equal((html.match(/sample\.webp/g)||[]).length,1);
   assert.doesNotMatch(bookmarkArticleHtml({...item,image_url:null},categories),/bookmark-layout-with-image|sample.webp/);
@@ -96,7 +96,7 @@ test('canonical short embed keeps both title destinations and never exposes long
 });
 function bookmarkPermalinkForTest(entry){return '/bookmarks/'+entry.slug+'/'}
 
-test('source favicon immediately follows original title and mobile fallback orders summary, tags, image, source',()=>{
+test('source favicon immediately follows original title and mobile and RSS order source, image, summary, tags',()=>{
   const entry={...item,image_url:'https://example.org/thumbnail.webp',reading_summary:{summary:'LONG_READING_SUMMARY'}};
   for(const options of [{},{showReading:false},{mathMode:'rss'}]){
     const html=bookmarkArticleHtml(entry,categories,'','',false,options);
@@ -104,8 +104,8 @@ test('source favicon immediately follows original title and mobile fallback orde
     assert.ok(titleEnd>=0);
     assert.match(html.slice(titleEnd), /^<\/a><\/p><div class="mt-1 [^"]+"><span [^>]+title="claude\.ai\/artifact"><img src="https:\/\/www\.google\.com\/s2\/favicons/);
     assert.ok(html.indexOf('bookmark-summary')<html.indexOf('bookmark-tags'));
-    assert.ok(html.indexOf('bookmark-tags')<html.indexOf('thumbnail.webp'));
-    assert.ok(html.indexOf('thumbnail.webp')<html.indexOf('claude.ai/artifact</span>'));
+    assert.ok(html.indexOf('claude.ai/artifact</span>')<html.indexOf('thumbnail.webp'));
+    assert.ok(html.indexOf('thumbnail.webp')<html.indexOf('bookmark-summary'));
     assert.equal((html.match(/google\.com\/s2\/favicons/g)||[]).length,1);
   }
   const xml=rss([entry],'https://christorng.idv.tw','','',categories);

@@ -6,8 +6,8 @@ const pageUrl = item => '/bookmarks/' + encodeURIComponent(item.slug) + '/';
 
 function adjacentNavigation({prev,next}={}) {
   if (!prev && !next) return '';
-  const link=(item,direction)=>item ? '<a href="'+esc(pageUrl(item))+'" rel="'+direction+'" aria-label="'+(direction==='prev'?'上一篇：':'下一篇：')+esc(item.title)+'" class="min-w-0 break-words '+(direction==='next'?'text-right ':'')+'text-primary-500 hover:text-primary-600">'+(direction==='prev'?'← '+esc(item.title):esc(item.title)+' →')+'</a>' : '<span class="hidden sm:block"></span>';
-  return '<nav aria-label="上下一篇" class="my-2 grid grid-cols-1 gap-1 text-sm sm:grid-cols-2 sm:gap-3">'+link(prev,'prev')+link(next,'next')+'</nav>';
+  const link=(item,direction)=>item ? '<a href="'+esc(pageUrl(item))+'" rel="'+direction+'" aria-label="'+(direction==='prev'?'上一篇：':'下一篇：')+esc(item.title)+'" class="min-w-0 break-words '+(direction==='next'?'text-right ':'')+'text-primary-500 hover:text-primary-600">'+(direction==='prev'?'← '+esc(item.title):esc(item.title)+' →')+'</a>' : '';
+  return '<nav aria-label="上下一篇" class="bookmark-adjacent my-2 text-sm">'+link(prev,'prev')+link(next,'next')+'</nav>';
 }
 
 // The old static origin may no longer provide notes-shell after an Astro cutover.
