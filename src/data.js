@@ -362,8 +362,9 @@ export async function createAndAttachTag(db,raw) {
 // page queries. Use the same projection, ordering and privacy conversion as list().
 export async function publicFeedItems(db, tag = '', { recommended = false } = {}) {
   if (recommended && tag) throw Error('Recommended RSS does not accept categories');
-  // Retain stage>=3 in SQL so SQLite can use idx_bookmarks_public_status_order.
-  const filter = recommended ? ' AND b.stage=4' : tag ? ' AND EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id=b.id AND bt.tag_id=?)' : '';
+  // Keep the public partial index eligible and disqualify the stage-only index:
+  // a unary + prevents SQLite from scanning all recommended rows and sorting.
+  const filter = recommended ? ' AND +b.stage=4' : tag ? ' AND EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id=b.id AND bt.tag_id=?)' : '';
   const order=`${publicStamp} DESC,b.id DESC`;
   const statement = db.prepare(`WITH selected AS MATERIALIZED (SELECT b.id FROM bookmarks b WHERE b.stage>=3${filter} ORDER BY ${order} LIMIT 100)
     SELECT ${fields} FROM selected s CROSS JOIN bookmarks b ON b.id=s.id ORDER BY ${order}`);
