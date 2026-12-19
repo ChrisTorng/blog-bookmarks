@@ -137,9 +137,8 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
     '<div class="bookmark-layout bookmark-layout-'+(layout==='detail'?'detail':'list')+(image?' bookmark-layout-with-image':'')+'">'+
     '<h1 class="bookmark-heading text-xl leading-snug font-bold">'+star+'<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="'+
     esc(destination)+'">'+renderMathTitle(item.title,mathMode)+'</a></h1>'+
-    summary+tagLine+thumbnail+
     '<div class="bookmark-origin min-w-0">'+english+
     '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">'+
-    bookmarkSource(item.url)+'</div>'+alternateSource(item)+'</div></div>'+reading+
+    bookmarkSource(item.url)+'</div>'+alternateSource(item)+'</div>'+thumbnail+summary+tagLine+'</div>'+reading+
     bookmarkReferences(item)+relatedNotes+'</article>';
 }
