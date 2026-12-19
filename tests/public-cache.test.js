@@ -31,3 +31,11 @@ test('admin APIs never run through a public cache, even on GET',async()=>{
   assert.equal(res.status,401)
   assert.equal(called,false)
 })
+
+test('recommended feed rejects category variants before going to the public cache',async()=>{
+  const response=await worker.fetch(new Request('https://christorng.idv.tw/bookmarks/recommended/feed.xml?tag=ai'),{AUTH_MODE:'access'},{
+    exports:{PublicCache:{async fetch(){throw Error('non-canonical URL reached cache')}}}
+  })
+  assert.equal(response.status,301)
+  assert.equal(response.headers.get('Location'),'https://christorng.idv.tw/bookmarks/recommended/feed.xml')
+})

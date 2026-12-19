@@ -56,3 +56,15 @@ test('selected IDs preserve pagination, categories, date filters and feed order'
  const feed=await publicFeedItems(db);
  assert.deepEqual(feed.map(x=>x.id),all);
 });
+
+test('recommended feed selects stage 4 before limiting and uses the public order index',async()=>{
+ const {sql,migration,insertRow,db,log}=fixture();sql.exec(migration);
+ for(let i=0;i<110;i++)insertRow('ordinary-'+i,3,'2026-12-19T11:00:00Z');
+ const feed=await publicFeedItems(db,'',{recommended:true});
+ assert.equal(feed.length,50);
+ assert.ok(feed.every(item=>item.status===4));
+ assert.equal(log.filter(q=>q.includes('selected AS MATERIALIZED')).length,1);
+ const query=log.find(q=>q.includes('selected AS MATERIALIZED'));
+ assert.ok(sql.prepare('EXPLAIN QUERY PLAN '+query).all().some(r=>r.detail.includes('idx_bookmarks_public_status_order')));
+ await assert.rejects(publicFeedItems(db,'alpha',{recommended:true}),/does not accept categories/);
+});

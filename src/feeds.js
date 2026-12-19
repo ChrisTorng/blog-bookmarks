@@ -27,9 +27,11 @@ function publicationDates(items) {
 }
 
 
-export function rss(items, siteUrl, tag = '', tagLabel = '', categories = [], noteHtmlById = {}) {
+export const recommendedFeedPath = '/bookmarks/recommended/feed.xml';
+
+export function rss(items, siteUrl, tag = '', tagLabel = '', categories = [], noteHtmlById = {}, { recommended = false } = {}) {
  const base = siteUrl.replace(/\/$/, '');
- const section = tag ? (tagLabel || tag) + ' · 書籤' : '所有書籤';
+ const section = recommended ? '推薦書籤' : tag ? (tagLabel || tag) + ' · 書籤' : '所有書籤';
  const title = section + ' RSS | ' + siteTitle;
  const feedLink = base + '/bookmarks/' + (tag ? '?tag=' + encodeURIComponent(tag) : '');
  const dates = publicationDates(items);
@@ -40,7 +42,7 @@ export function rss(items, siteUrl, tag = '', tagLabel = '', categories = [], no
    const url = base + bookmarkPermalink(item);
    const guid = item.rss_guid || url;
    const content = bookmarkArticleHtml(item, categories, noteHtmlById[item.id],url,false,{mathMode:'rss'}).replace(/\b(href|src)="\/(?!\/)/g,(_,attr)=>attr+'="'+base+'/');
-   const labels = bookmarkTags(item, categories);
+   const labels = recommended ? [] : bookmarkTags(item, categories);
    // A migrated bookmark keeps its original GUID to avoid RSS duplicates.
    return '<item><title>' + esc(plainMathTitle(item.title)) + '</title><link>' + esc(url) + '</link>'
     + '<guid isPermaLink="true">' + esc(guid) + '</guid><pubDate>' + dates[index] + '</pubDate>'
