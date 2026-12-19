@@ -46539,15 +46539,20 @@ function readingStatsHtml(reading) {
   const fmt = /* @__PURE__ */ __name((n) => Number.isFinite(n) && n >= 0 ? String(n) : "\u672A\u77E5", "fmt");
   const original = reading.original?.chars, summary = reading.summary_metrics?.chars;
   const reduction = Number.isFinite(reading.reduction_percent) ? reading.reduction_percent : null;
-  const green = Math.max(0, Math.min(100, reduction ?? 0));
+  const remaining = reduction === null ? null : Math.max(0, 100 - reduction);
+  const green = Math.min(100, remaining ?? 0);
   const gray = 100 - green;
-  const label = reduction === null ? "\u7E2E\u6E1B\u672A\u77E5" : (reduction >= 0 ? "\u7E2E\u6E1B " : "\u589E\u52A0 ") + Math.abs(reduction) + "%";
+  const label = remaining === null ? "\u5269\u9918\u672A\u77E5" : "\u5269\u9918 " + remaining + "%";
   const cell = /* @__PURE__ */ __name((width, color) => width > 0 ? '<td width="' + width + '%" bgcolor="' + color + '" style="width:' + width + "%;height:8px;line-height:8px;font-size:1px;padding:0;border:0;background-color:" + color + '">&nbsp;</td>' : "", "cell");
-  return '<div class="mb-2 text-xs text-gray-600 dark:text-gray-300" style="margin:4px 0 8px;font-size:.8em;line-height:1.5">' + (reduction === null ? "" : '<table role="presentation" aria-hidden="true" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border:0;border-spacing:0;border-collapse:collapse;border-radius:4px;overflow:hidden;margin:0 0 4px"><tr>' + cell(gray, "#64748b") + cell(green, "#22a06b") + "</tr></table>") + '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border:0;border-spacing:0;border-collapse:collapse;margin:0"><tr><td align="left" style="border:0;padding:0;text-align:left;white-space:nowrap">\u539F\u6587 ' + fmt(original) + ' \u5B57</td><td align="center" style="border:0;padding:0;text-align:center;white-space:nowrap">\u6458\u8981 ' + fmt(summary) + ' \u5B57</td><td align="right" style="border:0;padding:0;text-align:right;white-space:nowrap">' + label + "</td></tr></table></div>";
+  return '<div class="mb-2 text-xs text-gray-600 dark:text-gray-300" style="margin:4px 0 8px;font-size:.8em;line-height:1.5">' + (reduction === null ? "" : '<table role="presentation" aria-hidden="true" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border:0;border-spacing:0;border-collapse:collapse;border-radius:4px;overflow:hidden;margin:0 0 4px"><tr>' + cell(gray, "#64748b") + cell(green, "#22a06b") + "</tr></table>") + '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border:0;border-spacing:0;border-collapse:collapse;margin:0"><tr><td align="left" style="border:0;padding:0;text-align:left;white-space:nowrap">\u539F\u6587 ' + fmt(original) + ' \u5B57</td><td align="center" style="border:0;padding:0;text-align:center;white-space:nowrap">' + label + '</td><td align="right" style="border:0;padding:0;text-align:right;white-space:nowrap">\u6458\u8981 ' + fmt(summary) + " \u5B57</td></tr></table></div>";
 }
 __name(readingStatsHtml, "readingStatsHtml");
-function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", permalink = "", showAdminLink = false, { showReading = true, mathMode = "web" } = {}) {
+function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", permalink = "", showAdminLink = false, { showReading = true, mathMode = "web", layout = showReading && mathMode === "web" ? "detail" : "list" } = {}) {
   const target = item.url, date = bookmarkDate(item);
+  const destination = permalink || bookmarkPermalink(item);
+  const hasReading = item.reading_summary?.summary;
+  const remaining = Number.isFinite(item.reading_summary?.reduction_percent) ? Math.max(0, 100 - item.reading_summary.reduction_percent) : null;
+  const readingLabel = remaining !== null && remaining <= 100 ? "\u539F\u6587\u7E2E\u6E1B\u81F3 " + remaining + "% \u7CBE\u8B80\u6458\u8981" : "\u7CBE\u8B80\u6458\u8981";
   const english = '<p class="mt-1 text-sm leading-snug"><a class="text-primary-500 hover:text-primary-600" href="' + esc(target) + '" target="_blank" rel="noopener noreferrer">' + renderMathTitle(item.title_original && item.title_original !== item.title ? item.title_original : "\u539F\u59CB\u7DB2\u9801", mathMode) + "</a></p>";
   let image2 = null;
   try {
@@ -46555,14 +46560,19 @@ function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", perma
     if (uri.protocol === "https:" && !uri.username && !uri.password) image2 = uri.href;
   } catch {
   }
-  const thumbnail = image2 ? '<a href="' + esc(target) + '" target="_blank" rel="noopener noreferrer" class="mt-2 block w-full max-w-56 md:col-start-2 md:row-span-2 md:mt-0 md:max-w-none" aria-label="\u958B\u555F\u539F\u59CB\u6587\u7AE0"><img src="' + esc(image2) + '" alt="" width="176" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="max-h-40 w-full rounded-md object-contain" style="max-width:100%;height:auto;max-height:160px;object-fit:contain"></a>' : "";
-  const summary = item.summary ? '<div class="my-2 text-gray-700 dark:text-gray-200"><div class="prose max-w-none text-sm dark:prose-invert">' + renderSummary(item.summary, item.url, mathMode) + "</div></div>" : "";
-  const reading = showReading && item.reading_summary?.summary ? '<section class="my-3 min-w-0" aria-label="\u7CBE\u8B80\u6458\u8981"><p class="font-bold">\u7CBE\u8B80\u6458\u8981</p>' + readingStatsHtml(item.reading_summary) + '<div class="prose max-w-none text-sm dark:prose-invert">' + renderSummary(item.reading_summary.summary, item.url, mathMode) + "</div></section>" : "";
+  const thumbnail = image2 ? '<a href="' + esc(target) + '" target="_blank" rel="noopener noreferrer" class="bookmark-image mt-2 block w-full max-w-56 md:max-w-none" aria-label="\u958B\u555F\u539F\u59CB\u6587\u7AE0"><img src="' + esc(image2) + '" alt="" width="176" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="max-h-40 w-full rounded-md object-contain" style="max-width:100%;height:auto;max-height:160px;object-fit:contain"></a>' : "";
+  const shortSummary = item.summary ? renderSummary(item.summary, item.url, mathMode) : "";
+  const readingLink = layout === "list" && hasReading ? '<a class="bookmark-reading-link text-primary-500" href="' + esc(destination + "#reading-summary") + '">' + readingLabel + "</a>" : "";
+  const shortWithLink = readingLink && shortSummary.trimEnd().endsWith("</p>") ? shortSummary.trimEnd().slice(0, -4) + " " + readingLink + "</p>" : shortSummary + (readingLink ? "<p>" + readingLink + "</p>" : "");
+  const summary = shortWithLink ? '<div class="bookmark-summary text-gray-700 dark:text-gray-200"><div class="prose max-w-none text-sm dark:prose-invert">' + shortWithLink + "</div></div>" : "";
+  const reading = layout === "detail" && showReading && hasReading ? '<section id="reading-summary" class="my-3 min-w-0" aria-label="\u7CBE\u8B80\u6458\u8981"><p class="font-bold">\u7CBE\u8B80\u6458\u8981</p>' + readingStatsHtml(item.reading_summary) + '<div class="prose max-w-none text-sm dark:prose-invert">' + renderSummary(item.reading_summary.summary, item.url, mathMode) + "</div></section>" : "";
   const tags = bookmarkTags(item, categories).map((t) => '<a class="text-primary-500" href="/bookmarks/?tag=' + encodeURIComponent(t.id) + '">#' + esc(t.name) + "</a>").join(" ");
-  const status = item.status === 4 ? '<span class="text-primary-500">\u2606 \u63A8\u85A6</span>' : item.status !== 3 ? '<span class="text-gray-500">\u672A\u516C\u958B</span>' : "";
+  const tagLine = tags ? '<div class="bookmark-tags flex flex-wrap items-center gap-3 text-sm">' + tags + "</div>" : "";
+  const star = item.status === 4 ? '<span class="bookmark-recommended-star" aria-hidden="true" style="color:#eab308">\u2605</span> ' : "";
+  const status = item.status !== 3 && item.status !== 4 ? '<span class="text-gray-500">\u672A\u516C\u958B</span>' : "";
   const adminLink = showAdminLink && item.id ? '<a class="text-gray-500 hover:text-primary-500" href="/bookmarks/admin/?edit=' + encodeURIComponent(item.id) + '" target="_blank" rel="noopener noreferrer">\u5F8C\u53F0\u7BA1\u7406 \u2197</a>' : "";
   const relatedNotes = relatedNotesHtml ? '<aside aria-label="\u5F15\u7528\u96A8\u7B46" class="mt-3 min-w-0 rounded-r-lg border-l-4 border-primary-500 bg-gray-50/60 px-3 py-2 dark:bg-gray-800/40"><hr><p><strong>\u5F15\u7528\u96A8\u7B46</strong></p>' + relatedNotesHtml + "</aside>" : "";
-  return '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700"><div class="mb-2 flex items-center justify-between gap-3 text-xs"><time class="text-gray-500" datetime="' + esc(date) + '">' + esc(date) + "</time>" + status + adminLink + '</div><div class="' + (image2 ? "grid grid-cols-1 gap-x-4 md:grid-cols-[minmax(0,1fr)_11rem]" : "block") + '"><div class="min-w-0"><h1 class="text-xl leading-snug font-bold"><a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + esc(permalink || bookmarkPermalink(item)) + '">' + renderMathTitle(item.title, mathMode) + "</a></h1>" + english + '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">' + bookmarkSource(item.url) + "</div>" + alternateSource(item) + "</div>" + thumbnail + (summary ? '<div class="min-w-0">' + summary + "</div>" : "") + "</div>" + reading + bookmarkReferences(item) + '<div class="mt-2 flex flex-wrap items-center gap-3 text-sm">' + tags + "</div>" + relatedNotes + "</article>";
+  return '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700"><div class="mb-2 flex items-center justify-between gap-3 text-xs"><time class="text-gray-500" datetime="' + esc(date) + '">' + esc(date) + "</time>" + status + adminLink + '</div><div class="bookmark-layout bookmark-layout-' + (layout === "detail" ? "detail" : "list") + (image2 ? " bookmark-layout-with-image" : "") + '"><h1 class="bookmark-heading text-xl leading-snug font-bold">' + star + '<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + esc(destination) + '">' + renderMathTitle(item.title, mathMode) + "</a></h1>" + summary + tagLine + thumbnail + '<div class="bookmark-origin min-w-0">' + english + '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">' + bookmarkSource(item.url) + "</div>" + alternateSource(item) + "</div></div>" + reading + bookmarkReferences(item) + relatedNotes + "</article>";
 }
 __name(bookmarkArticleHtml, "bookmarkArticleHtml");
 
@@ -48796,7 +48806,7 @@ async function publicBookmarksList(req, env, ctx) {
   const field = "rounded border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100";
   const radio = /* @__PURE__ */ __name((value, title) => '<option value="' + value + '"' + (filter.sort === value ? " selected" : "") + ">" + title + "</option>", "radio");
   const cards = result.items.map(
-    (item) => bookmarkArticleHtml(item, categories, notes[item.id] || "", bookmarkPermalink(item), true, { showReading: false })
+    (item) => bookmarkArticleHtml(item, categories, notes[item.id] || "", bookmarkPermalink(item), true, { showReading: false, layout: "list" })
   ).join("");
   const prev = result.page > 1 ? '<a class="text-primary-500" aria-label="\u4E0A\u4E00\u9801" href="' + esc(buildLink({ page: result.page - 1 })) + '">\u2190</a>' : "<span></span>";
   const next = result.page < result.pages ? '<a class="text-primary-500" aria-label="\u4E0B\u4E00\u9801" href="' + esc(buildLink({ page: result.page + 1 })) + '">\u2192</a>' : "<span></span>";
