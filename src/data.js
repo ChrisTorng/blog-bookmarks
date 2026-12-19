@@ -360,8 +360,11 @@ export async function createAndAttachTag(db,raw) {
 
 // Feeds need the first 100 public records, not a COUNT plus five full 20-item
 // page queries. Use the same projection, ordering and privacy conversion as list().
-export async function publicFeedItems(db, tag = '') {
-  const filter = tag ? ' AND EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id=b.id AND bt.tag_id=?)' : '';
+export async function publicFeedItems(db, tag = '', { recommended = false } = {}) {
+  if (recommended && tag) throw Error('Recommended RSS does not accept categories');
+  // Keep the public partial index eligible and disqualify the stage-only index:
+  // a unary + prevents SQLite from scanning all recommended rows and sorting.
+  const filter = recommended ? ' AND +b.stage=4' : tag ? ' AND EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id=b.id AND bt.tag_id=?)' : '';
   const order=`${publicStamp} DESC,b.id DESC`;
   const statement = db.prepare(`WITH selected AS MATERIALIZED (SELECT b.id FROM bookmarks b WHERE b.stage>=3${filter} ORDER BY ${order} LIMIT 100)
     SELECT ${fields} FROM selected s CROSS JOIN bookmarks b ON b.id=s.id ORDER BY ${order}`);

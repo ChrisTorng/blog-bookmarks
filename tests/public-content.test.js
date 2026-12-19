@@ -130,3 +130,13 @@ test('public bookmark variants keep the original and alternative destinations in
   assert.doesNotMatch(bookmarkArticleHtml({...item,preferred_url:item.url}),/替代網址/);
   assert.doesNotMatch(bookmarkArticleHtml({...item,redirect_url:'javascript:alert(1)'}),/替代網址|javascript:/);
 });
+
+test('recommendation RSS has one audience and its canonical item links and GUIDs stay unchanged',()=>{
+ const ordinary=rss([item],'https://christorng.idv.tw','','',categories);
+ const recommended=rss([item],'https://christorng.idv.tw','','',categories,{}, {recommended:true});
+ assert.match(ordinary,/<title>所有書籤 RSS \| ChrisTorng 學習天地<\/title>/);
+ assert.match(recommended,/<title>推薦書籤 RSS \| ChrisTorng 學習天地<\/title>/);
+ assert.match(recommended,/<link>https:\/\/christorng\.idv\.tw\/bookmarks\/<\/link>/);
+ assert.equal(recommended.match(/<guid[^>]*>.*?<\/guid>/)?.[0],ordinary.match(/<guid[^>]*>.*?<\/guid>/)?.[0]);
+ assert.doesNotMatch(recommended,/<category>/);
+});

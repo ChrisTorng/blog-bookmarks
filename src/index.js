@@ -3,7 +3,7 @@ import { publicBookmarkPage } from './public-page.js';
 import { isAdmin } from './auth.js';
 import { attachPublicReading } from './reading-format.js';
 import { api, opts } from './api.js';
-import { rss } from './feeds.js';
+import { recommendedFeedPath, rss } from './feeds.js';
 import { relatedNoteHtml } from './note-references.js';
 import { backfillMissingImages } from './auto-image.js';
 import { publicBookmarksList } from './public-list.js';
@@ -29,7 +29,7 @@ const previewRedirect = (url,id) => new Response(null,{status:302,headers:{Locat
 
 const isPublicPage = (path) =>
   path === '/bookmarks/' || path === '/bookmarks' ||
-  path === '/bookmarks/feed.xml' || path === '/bookmarks/sitemap.xml' ||
+  path === '/bookmarks/feed.xml' || path === recommendedFeedPath || path === '/bookmarks/sitemap.xml' ||
   /^\/bookmarks\/[a-z0-9-]{1,100}\/?$/.test(path) &&
   !['view','admin','api'].includes(path.split('/')[2]);
 
@@ -51,6 +51,9 @@ const worker = {
    return new Response(null,{status:response.status,headers:response.headers});
   }
   const url=new URL(req.url), path=url.pathname;
+  // Canonicalize before selecting the public-cache entrypoint.
+  if(req.method==='GET'&&path===recommendedFeedPath&&url.search)
+    return Response.redirect(url.origin+recommendedFeedPath,301);
   // The default entrypoint always runs. Only anonymous public HTML/XML can
   // reach the separate cacheable entrypoint. Never cache admin or JSON APIs.
   if (!inner && req.method === 'GET' && env.AUTH_MODE !== 'local' &&
@@ -74,15 +77,16 @@ const worker = {
     return publicBookmarkPage(req,items[0],tags,'',{}, {preview:true});
   }
   if (path==='/bookmarks/api' || path==='/bookmarks/api/' || path.startsWith('/bookmarks/api/')) return api(req,env,url,ctx);
-  if (path==='/bookmarks/feed.xml' && req.method==='GET') {
+  if ((path==='/bookmarks/feed.xml'||path===recommendedFeedPath) && req.method==='GET') {
+    const recommended=path===recommendedFeedPath;
     return cachedXml(req,env,ctx,60,async () => {
       try {
         const tag=url.searchParams.get('tag')||'';
-        const [items,tags]=await Promise.all([publicFeedItems(env.DB,tag),publicTagsList(env,ctx)]);
+        const [items,tags]=await Promise.all([publicFeedItems(env.DB,tag,{recommended}),publicTagsList(env,ctx)]);
         const selected=tags.find(t=>t.id===tag);
         const tagLabel=selected?.name_zh||selected?.name||tag;
         const notes=await relatedNoteHtml(env,items,'rss');
-        return reply(rss(items,env.SITE_URL||'https://christorng.idv.tw',tag,tagLabel,tags,notes),'application/rss+xml; charset=utf-8');
+        return reply(rss(items,env.SITE_URL||'https://christorng.idv.tw',tag,tagLabel,tags,notes,{recommended}),'application/rss+xml; charset=utf-8');
       }catch(error){
         console.error('Bookmark RSS failed',String(error));
         return reply('RSS 暫時無法取得','text/plain; charset=utf-8',500);
