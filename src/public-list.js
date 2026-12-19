@@ -46,7 +46,7 @@ export async function publicBookmarksList(req, env, ctx) {
   const radio = (value,title) => '<option value="' + value + '"' + (filter.sort === value ? ' selected' : '') +
     '>' + title + '</option>';
   const cards = result.items.map(item =>
-    bookmarkArticleHtml(item, categories, notes[item.id] || '', bookmarkPermalink(item), true, {showReading:false})
+    bookmarkArticleHtml(item, categories, notes[item.id] || '', bookmarkPermalink(item), true, {showReading:false,layout:'list'})
   ).join('');
   const prev = result.page > 1 ? '<a class="text-primary-500" aria-label="上一頁" href="' +
     esc(buildLink({ page:result.page-1 })) + '">←</a>' : '<span></span>';

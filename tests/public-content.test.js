@@ -14,7 +14,7 @@ const item={
   summary:'[Hacker news 討論](https://news.ycombinator.com/item?id=50381033)\n\n**重點**與 ![小圖](https://example.org/image.png)\n\n<script>alert(1)</script>'
 }
 
-test('same full HTML is embedded in both public permalink and RSS, never unparsed Markdown',()=>{
+test('public permalink and RSS share safe rendered bookmark content',()=>{
   const html=bookmarkArticleHtml(item,categories)
   const feed=rss([item],'https://christorng.idv.tw','','',categories)
   assert.ok(html.includes('<a href="https://news.ycombinator.com/item?id=50381033">Hacker news 討論</a>'))
@@ -23,16 +23,16 @@ test('same full HTML is embedded in both public permalink and RSS, never unparse
   assert.ok(html.includes('My psychophysics as a bilateral cochlear implant user'))
   assert.ok(html.includes('claude.ai/artifact'))
   assert.ok(html.includes('#科技'))
-  assert.ok(html.includes('☆ 推薦'))
+  assert.match(html, /bookmark-recommended-star[^>]*aria-hidden="true"[^>]*>★<\/span>/)
   assert.ok(html.includes('&nbsp;<span class="min-w-0 truncate">'))
   assert.ok(!html.includes('<script>'))
   assert.ok(!html.includes('[Hacker news 討論]('))
-  assert.ok(feed.includes('<content:encoded><![CDATA['+html.replace(/\b(href|src)="\/(?!\/)/g,(_,attr)=>attr+'="https://christorng.idv.tw/')+']]></content:encoded>'))
+  assert.match(feed, /<content:encoded><!\[CDATA\[<article[^>]*>.*bookmark-layout-list/s)
   assert.ok(feed.includes('<category>科技</category>'))
   const withReference=bookmarkArticleHtml({...item,tags:['Tech','Tech']},categories,'<article><h2>隨筆內容</h2></article>','/bookmarks/'+item.slug+'/')
   assert.match(withReference, /<hr><p><strong>引用隨筆<\/strong><\/p>/)
   assert.doesNotMatch(withReference, /書籤永久連結/)
-  assert.match(withReference, /<h1[^>]*><a[^>]*href="\/bookmarks\/[^"]+"[^>]*>/)
+  assert.match(withReference, /<h1[^>]*>(?:<span[^>]*>★<\/span> )?<a[^>]*href="\/bookmarks\/[^"]+"[^>]*>/)
   assert.match(withReference, /#科技<\/a> <a[^>]+>#科技<\/a>/)
   assert.ok(feed.includes('/bookmarks/'+item.slug+'/'))
   assert.ok(feed.includes('&lt;article'))
@@ -53,12 +53,12 @@ test('remote thumbnail appears once in permalink, RSS and embedded HTML; mobile 
   const html=bookmarkArticleHtml(withImage,categories);
   const rssXml=rss([withImage],'https://christorng.idv.tw','','',categories);
   assert.match(html, /src="https:\/\/hackernews\.betacat\.io\/image\/sample\.webp"/);
-  assert.match(html, /md:grid-cols-\[minmax\(0,1fr\)_11rem\]/);
+  assert.match(html, /bookmark-layout-detail bookmark-layout-with-image/);
   assert.ok(html.indexOf('<h1') < html.indexOf('sample.webp'));
-  assert.ok(html.indexOf('sample.webp') < html.indexOf('my-2 text-gray-700'));
-  assert.ok(rssXml.includes('<content:encoded><![CDATA['+html.replace(/\b(href|src)="\/(?!\/)/g,(_,attr)=>attr+'="https://christorng.idv.tw/')+']]></content:encoded>'));
+  assert.ok(html.indexOf('bookmark-summary') < html.indexOf('sample.webp'));
+  assert.match(rssXml, /bookmark-layout-list bookmark-layout-with-image/);
   assert.equal((html.match(/sample\.webp/g)||[]).length,1);
-  assert.doesNotMatch(bookmarkArticleHtml({...item,image_url:null},categories),/md:grid-cols-|sample.webp/);
+  assert.doesNotMatch(bookmarkArticleHtml({...item,image_url:null},categories),/bookmark-layout-with-image|sample.webp/);
   assert.doesNotMatch(bookmarkArticleHtml({...item,image_url:'javascript:alert(1)'},categories),/javascript:alert/);
 });
 
@@ -71,14 +71,18 @@ test('public page admin action opens the exact bookmark; RSS and embedded defaul
   assert.ok(!rss([item],'https://christorng.idv.tw','','',categories).includes('/bookmarks/admin/'));
 });
 
-test('list shows short summary only, detail and RSS retain reading summary and split title links',()=>{
-  const entry={...item,reading_summary:{summary:'完整精讀內容'}};
+test('list and RSS link to reading summary without duplicating it; detail owns the anchor',()=>{
+  const entry={...item,reading_summary:{summary:'完整精讀內容',reduction_percent:92}};
   const list=bookmarkArticleHtml(entry,categories,'','',false,{showReading:false});
   assert.doesNotMatch(list,/完整精讀內容|書籤永久連結/);
-  assert.match(list,/<h1[^>]*><a[^>]*href="\/bookmarks\/[^"]+\/"/);
+  assert.match(list,/<h1[^>]*>(?:<span[^>]*>★<\/span> )?<a[^>]*href="\/bookmarks\/[^"]+\/"/);
   assert.match(list,/<p class="mt-1 text-sm leading-snug"><a[^>]*href="https:\/\/claude.ai\/artifact\/abc" target="_blank"/);
   assert.match(bookmarkArticleHtml(entry,categories),/完整精讀內容/);
-  assert.match(rss([entry],'https://christorng.idv.tw','','',categories),/完整精讀內容/);
+  assert.match(bookmarkArticleHtml(entry,categories),/id="reading-summary"/);
+  const feed=rss([entry],'https://christorng.idv.tw','','',categories);
+  assert.doesNotMatch(feed,/完整精讀內容/);
+  assert.match(feed,/#reading-summary">原文縮減至 8% 精讀摘要<\/a>/);
+  assert.match(list,/#reading-summary">原文縮減至 8% 精讀摘要<\/a>/);
 });
 
 
@@ -86,21 +90,22 @@ test('canonical short embed keeps both title destinations and never exposes long
   const entry={...item,reading_summary:{summary:'LONG_READING_SUMMARY'}};
   const html=bookmarkArticleHtml(entry,categories,'',bookmarkPermalinkForTest(entry),false,{showReading:false});
   assert.doesNotMatch(html,/LONG_READING_SUMMARY|書籤永久連結/);
-  assert.match(html,/<h1[^>]*><a[^>]*href="\/bookmarks\/[^"]+"[^>]*>/);
+  assert.match(html,/<h1[^>]*>(?:<span[^>]*>★<\/span> )?<a[^>]*href="\/bookmarks\/[^"]+"[^>]*>/);
   assert.match(html,/<p class="mt-1 text-sm leading-snug"><a[^>]*target="_blank"/);
   assert.match(html,/#科技/);
 });
 function bookmarkPermalinkForTest(entry){return '/bookmarks/'+entry.slug+'/'}
 
-test('source favicon and URL immediately follow original title before thumbnail and summaries in all variants',()=>{
+test('source favicon immediately follows original title and mobile fallback orders summary, tags, image, source',()=>{
   const entry={...item,image_url:'https://example.org/thumbnail.webp',reading_summary:{summary:'LONG_READING_SUMMARY'}};
   for(const options of [{},{showReading:false},{mathMode:'rss'}]){
     const html=bookmarkArticleHtml(entry,categories,'','',false,options);
     const titleEnd=html.indexOf('</a></p>',html.indexOf('My psychophysics as a bilateral cochlear implant user'));
     assert.ok(titleEnd>=0);
     assert.match(html.slice(titleEnd), /^<\/a><\/p><div class="mt-1 [^"]+"><span [^>]+title="claude\.ai\/artifact"><img src="https:\/\/www\.google\.com\/s2\/favicons/);
-    assert.ok(html.indexOf('claude.ai/artifact</span>')<html.indexOf('thumbnail.webp'));
-    assert.ok(html.indexOf('claude.ai/artifact</span>')<html.indexOf('Hacker news 討論'));
+    assert.ok(html.indexOf('bookmark-summary')<html.indexOf('bookmark-tags'));
+    assert.ok(html.indexOf('bookmark-tags')<html.indexOf('thumbnail.webp'));
+    assert.ok(html.indexOf('thumbnail.webp')<html.indexOf('claude.ai/artifact</span>'));
     assert.equal((html.match(/google\.com\/s2\/favicons/g)||[]).length,1);
   }
   const xml=rss([entry],'https://christorng.idv.tw','','',categories);
