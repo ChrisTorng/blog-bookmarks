@@ -31812,8 +31812,9 @@ async function createAndAttachTag(db, raw) {
   return { tag: { id, name, name_zh }, item: await get(db, bookmarkId, true) };
 }
 __name(createAndAttachTag, "createAndAttachTag");
-async function publicFeedItems(db, tag = "") {
-  const filter = tag ? " AND EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id=b.id AND bt.tag_id=?)" : "";
+async function publicFeedItems(db, tag = "", { recommended = false } = {}) {
+  if (recommended && tag) throw Error("Recommended RSS does not accept categories");
+  const filter = recommended ? " AND +b.stage=4" : tag ? " AND EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id=b.id AND bt.tag_id=?)" : "";
   const order = `${publicStamp} DESC,b.id DESC`;
   const statement = db.prepare(`WITH selected AS MATERIALIZED (SELECT b.id FROM bookmarks b WHERE b.stage>=3${filter} ORDER BY ${order} LIMIT 100)
     SELECT ${fields} FROM selected s CROSS JOIN bookmarks b ON b.id=s.id ORDER BY ${order}`);
@@ -48739,9 +48740,10 @@ function publicationDates(items) {
   });
 }
 __name(publicationDates, "publicationDates");
-function rss(items, siteUrl, tag = "", tagLabel = "", categories = [], noteHtmlById = {}) {
+var recommendedFeedPath = "/bookmarks/recommended/feed.xml";
+function rss(items, siteUrl, tag = "", tagLabel = "", categories = [], noteHtmlById = {}, { recommended = false } = {}) {
   const base2 = siteUrl.replace(/\/$/, "");
-  const section = tag ? (tagLabel || tag) + " \xB7 \u66F8\u7C64" : "\u6240\u6709\u66F8\u7C64";
+  const section = recommended ? "\u63A8\u85A6\u66F8\u7C64" : tag ? (tagLabel || tag) + " \xB7 \u66F8\u7C64" : "\u6240\u6709\u66F8\u7C64";
   const title = section + " RSS | " + siteTitle2;
   const feedLink = base2 + "/bookmarks/" + (tag ? "?tag=" + encodeURIComponent(tag) : "");
   const dates = publicationDates(items);
@@ -48749,7 +48751,7 @@ function rss(items, siteUrl, tag = "", tagLabel = "", categories = [], noteHtmlB
     const url = base2 + bookmarkPermalink(item);
     const guid = item.rss_guid || url;
     const content = bookmarkArticleHtml(item, categories, noteHtmlById[item.id], url, false, { mathMode: "rss" }).replace(/\b(href|src)="\/(?!\/)/g, (_, attr) => attr + '="' + base2 + "/");
-    const labels = bookmarkTags(item, categories);
+    const labels = recommended ? [] : bookmarkTags(item, categories);
     return "<item><title>" + esc(plainMathTitle(item.title)) + "</title><link>" + esc(url) + '</link><guid isPermaLink="true">' + esc(guid) + "</guid><pubDate>" + dates[index] + "</pubDate>" + labels.map((t) => "<category>" + esc(t.name) + "</category>").join("") + "<description>" + esc(content) + "</description><content:encoded><![CDATA[" + content.replaceAll("]]>", "]]]]><![CDATA[>") + "]]></content:encoded></item>";
   }).join("") + "</channel></rss>";
 }
@@ -48837,7 +48839,7 @@ __name(cachedXml, "cachedXml");
 var previewPath = "/bookmarks/api/admin/preview/";
 var validId = /* @__PURE__ */ __name((id) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id), "validId");
 var previewRedirect = /* @__PURE__ */ __name((url, id) => new Response(null, { status: 302, headers: { Location: url.origin + previewPath + "?id=" + encodeURIComponent(id), "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" } }), "previewRedirect");
-var isPublicPage = /* @__PURE__ */ __name((path2) => path2 === "/bookmarks/" || path2 === "/bookmarks" || path2 === "/bookmarks/feed.xml" || path2 === "/bookmarks/sitemap.xml" || /^\/bookmarks\/[a-z0-9-]{1,100}\/?$/.test(path2) && !["view", "admin", "api"].includes(path2.split("/")[2]), "isPublicPage");
+var isPublicPage = /* @__PURE__ */ __name((path2) => path2 === "/bookmarks/" || path2 === "/bookmarks" || path2 === "/bookmarks/feed.xml" || path2 === recommendedFeedPath || path2 === "/bookmarks/sitemap.xml" || /^\/bookmarks\/[a-z0-9-]{1,100}\/?$/.test(path2) && !["view", "admin", "api"].includes(path2.split("/")[2]), "isPublicPage");
 var worker = {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(pruneReadingBodies(env.DB).catch((error2) => console.warn("Article body pruning failed", String(error2))));
@@ -48856,6 +48858,8 @@ var worker = {
       return new Response(null, { status: response.status, headers: response.headers });
     }
     const url = new URL(req.url), path2 = url.pathname;
+    if (req.method === "GET" && path2 === recommendedFeedPath && url.search)
+      return Response.redirect(url.origin + recommendedFeedPath, 301);
     if (!inner2 && req.method === "GET" && env.AUTH_MODE !== "local" && isPublicPage(path2) && ctx?.exports?.PublicCache?.fetch) {
       const publicRequest = new Request(req);
       publicRequest.headers.delete("Authorization");
@@ -48876,15 +48880,16 @@ var worker = {
       return publicBookmarkPage(req, items[0], tags, "", {}, { preview: true });
     }
     if (path2 === "/bookmarks/api" || path2 === "/bookmarks/api/" || path2.startsWith("/bookmarks/api/")) return api(req, env, url, ctx);
-    if (path2 === "/bookmarks/feed.xml" && req.method === "GET") {
+    if ((path2 === "/bookmarks/feed.xml" || path2 === recommendedFeedPath) && req.method === "GET") {
+      const recommended = path2 === recommendedFeedPath;
       return cachedXml(req, env, ctx, 60, async () => {
         try {
           const tag = url.searchParams.get("tag") || "";
-          const [items, tags] = await Promise.all([publicFeedItems(env.DB, tag), publicTagsList(env, ctx)]);
+          const [items, tags] = await Promise.all([publicFeedItems(env.DB, tag, { recommended }), publicTagsList(env, ctx)]);
           const selected = tags.find((t) => t.id === tag);
           const tagLabel = selected?.name_zh || selected?.name || tag;
           const notes = await relatedNoteHtml(env, items, "rss");
-          return reply(rss(items, env.SITE_URL || "https://christorng.idv.tw", tag, tagLabel, tags, notes), "application/rss+xml; charset=utf-8");
+          return reply(rss(items, env.SITE_URL || "https://christorng.idv.tw", tag, tagLabel, tags, notes, { recommended }), "application/rss+xml; charset=utf-8");
         } catch (error2) {
           console.error("Bookmark RSS failed", String(error2));
           return reply("RSS \u66AB\u6642\u7121\u6CD5\u53D6\u5F97", "text/plain; charset=utf-8", 500);
