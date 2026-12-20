@@ -46514,7 +46514,7 @@ function bookmarkSource(url) {
     } catch {
     }
     const label = u.hostname + (decoded ? "/" + decoded : "");
-    return '<span class="inline-flex max-w-full min-w-0 items-center gap-1.5" title="' + esc(label) + '"><img src="https://www.google.com/s2/favicons?domain=' + encodeURIComponent(u.hostname) + '&amp;sz=32" alt="" width="16" height="16" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="h-4 w-4 shrink-0 rounded-sm">&nbsp;<span class="min-w-0 truncate">' + esc(label) + "</span></span>";
+    return '<span class="inline-flex max-w-full min-w-0 items-center gap-1.5" title="' + esc(label) + '"><img src="https://www.google.com/s2/favicons?domain=' + encodeURIComponent(u.hostname) + '&amp;sz=32" alt="" width="16" height="16" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="h-4 w-4 shrink-0 rounded-sm">&nbsp;<span class="min-w-0 truncate">' + esc(label).replace(/[./]/g, (c) => c + "&#8203;") + "</span></span>";
   } catch {
     return "";
   }
@@ -46579,7 +46579,7 @@ function readingStatsHtml(reading) {
   return '<div class="mb-2 text-xs text-gray-600 dark:text-gray-300" style="margin:4px 0 8px;font-size:.8em;line-height:1.5">' + (reduction === null ? "" : '<table role="presentation" aria-hidden="true" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border:0;border-spacing:0;border-collapse:collapse;border-radius:4px;overflow:hidden;margin:0 0 4px"><tr>' + cell(gray, "#64748b") + cell(green, "#22a06b") + "</tr></table>") + '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border:0;border-spacing:0;border-collapse:collapse;margin:0"><tr><td align="left" style="border:0;padding:0;text-align:left;white-space:nowrap">\u539F\u6587 ' + fmt(original) + ' \u5B57</td><td align="center" style="border:0;padding:0;text-align:center;white-space:nowrap">' + label + '</td><td align="right" style="border:0;padding:0;text-align:right;white-space:nowrap">\u6458\u8981 ' + fmt(summary) + " \u5B57</td></tr></table></div>";
 }
 __name(readingStatsHtml, "readingStatsHtml");
-function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", permalink = "", showAdminLink = false, { showReading = true, mathMode = "web", layout = showReading && mathMode === "web" ? "detail" : "list" } = {}) {
+function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", permalink = "", showAdminLink = false, { showReading = true, showRecommendation = true, mathMode = "web", layout = showReading && mathMode === "web" ? "detail" : "list" } = {}) {
   const target = item.url, date = bookmarkDate(item);
   const destination = permalink || bookmarkPermalink(item);
   const hasReading = item.reading_summary?.summary;
@@ -46595,12 +46595,12 @@ function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", perma
   const thumbnail = image2 ? '<a href="' + esc(target) + '" target="_blank" rel="noopener noreferrer" class="bookmark-image mt-2 block w-full max-w-56 md:max-w-none" aria-label="\u958B\u555F\u539F\u59CB\u6587\u7AE0"><img src="' + esc(image2) + '" alt="" width="176" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="max-h-40 w-full rounded-md object-contain" style="max-width:100%;height:auto;max-height:160px;object-fit:contain"></a>' : "";
   const shortSummary = item.summary ? renderSummary(item.summary, item.url, mathMode) : "";
   const readingLink = layout === "list" && hasReading ? '<a class="bookmark-reading-link text-primary-500" href="' + esc(destination + "#reading-summary") + '">' + readingLabel + "</a>" : "";
-  const shortWithLink = readingLink && shortSummary.trimEnd().endsWith("</p>") ? shortSummary.trimEnd().slice(0, -4) + " " + readingLink + "</p>" : shortSummary + (readingLink ? "<p>" + readingLink + "</p>" : "");
+  const shortWithLink = shortSummary + (readingLink ? '<p class="bookmark-reading-line">' + readingLink + "</p>" : "");
   const summary = shortWithLink ? '<div class="bookmark-summary text-gray-700 dark:text-gray-200"><div class="prose max-w-none text-sm dark:prose-invert">' + shortWithLink + "</div></div>" : "";
   const reading = layout === "detail" && showReading && hasReading ? '<section id="reading-summary" class="my-3 min-w-0" aria-label="\u7CBE\u8B80\u6458\u8981"><p class="font-bold">\u7CBE\u8B80\u6458\u8981</p>' + readingStatsHtml(item.reading_summary) + '<div class="prose max-w-none text-sm dark:prose-invert">' + renderSummary(item.reading_summary.summary, item.url, mathMode) + "</div></section>" : "";
   const tags = bookmarkTags(item, categories).map((t) => '<a class="text-primary-500" href="/bookmarks/tags/' + encodeURIComponent(t.id) + '/">#' + esc(t.name) + "</a>").join(" ");
   const tagLine = tags ? '<div class="bookmark-tags flex flex-wrap items-center gap-3 text-sm">' + tags + "</div>" : "";
-  const star = item.status === 4 ? '<span class="bookmark-recommended-star" aria-hidden="true" style="color:#eab308">\u2605</span> ' : "";
+  const star = showRecommendation && item.status === 4 ? '<span class="bookmark-recommended-star" aria-hidden="true" style="color:#eab308">\u2605</span> ' : "";
   const status = item.status !== 3 && item.status !== 4 ? '<span class="text-gray-500">\u672A\u516C\u958B</span>' : "";
   const adminLink = showAdminLink && item.id ? '<a class="text-gray-500 hover:text-primary-500" href="/bookmarks/admin/?edit=' + encodeURIComponent(item.id) + '" target="_blank" rel="noopener noreferrer">\u5F8C\u53F0\u7BA1\u7406 \u2197</a>' : "";
   const relatedNotes = relatedNotesHtml ? '<aside aria-label="\u5F15\u7528\u96A8\u7B46" class="mt-3 min-w-0 rounded-r-lg border-l-4 border-primary-500 bg-gray-50/60 px-3 py-2 dark:bg-gray-800/40"><hr><p><strong>\u5F15\u7528\u96A8\u7B46</strong></p>' + relatedNotesHtml + "</aside>" : "";
@@ -48789,14 +48789,14 @@ function rss(items, siteUrl, tag = "", tagLabel = "", categories = [], noteHtmlB
   const base2 = siteUrl.replace(/\/$/, "");
   const section = recommended ? "\u63A8\u85A6\u66F8\u7C64" : tag ? (tagLabel || tag) + " \xB7 \u66F8\u7C64" : "\u6240\u6709\u66F8\u7C64";
   const title = section + " RSS | " + siteTitle2;
-  const feedLink = base2 + "/bookmarks/" + (tag ? "?tag=" + encodeURIComponent(tag) : "");
+  const feedLink = base2 + "/bookmarks/" + (tag ? "tags/" + encodeURIComponent(tag) + "/" : "");
   const dates = publicationDates(items);
   return '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>' + esc(title) + "</title><link>" + esc(feedLink) + "</link><description>ChrisTorng \u5206\u4EAB\u7684\u66F8\u7C64</description><language>zh-TW</language>" + items.map((item, index) => {
     const url = base2 + bookmarkPermalink(item);
     const guid = item.rss_guid || url;
-    const content = bookmarkArticleHtml(item, categories, noteHtmlById[item.id], url, false, { mathMode: "rss" }).replace(/\b(href|src)="\/(?!\/)/g, (_, attr) => attr + '="' + base2 + "/");
+    const content = bookmarkArticleHtml(item, categories, noteHtmlById[item.id], url, false, { mathMode: "rss", showRecommendation: false }).replace(/\b(href|src)="\/(?!\/)/g, (_, attr) => attr + '="' + base2 + "/");
     const labels = recommended ? [] : bookmarkTags(item, categories);
-    return "<item><title>" + esc(plainMathTitle(item.title)) + "</title><link>" + esc(url) + '</link><guid isPermaLink="true">' + esc(guid) + "</guid><pubDate>" + dates[index] + "</pubDate>" + labels.map((t) => "<category>" + esc(t.name) + "</category>").join("") + "<description>" + esc(content) + "</description><content:encoded><![CDATA[" + content.replaceAll("]]>", "]]]]><![CDATA[>") + "]]></content:encoded></item>";
+    return "<item><title>" + esc((!recommended && item.status === 4 ? "\u2605 " : "") + plainMathTitle(item.title)) + "</title><link>" + esc(url) + '</link><guid isPermaLink="true">' + esc(guid) + "</guid><pubDate>" + dates[index] + "</pubDate>" + labels.map((t) => "<category>" + esc(t.name) + "</category>").join("") + "<description>" + esc(content) + "</description><content:encoded><![CDATA[" + content.replaceAll("]]>", "]]]]><![CDATA[>") + "]]></content:encoded></item>";
   }).join("") + "</channel></rss>";
 }
 __name(rss, "rss");
