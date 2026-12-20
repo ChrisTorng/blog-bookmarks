@@ -7,6 +7,48 @@ import { archiveTodayHost } from './redirect.js';
 // CommonMark/GFM tables and autolinks work, and soft line breaks stay legible.
 const md = mathMarkdown(new MarkdownIt({html:false,linkify:true,breaks:true,typographer:false}));
 
+// Same public link policy as the site shell. Render at the source so private
+// preview and RSS do not depend on any client-side script to add the cue.
+const siteOrigins=new Set(['https://christorng.idv.tw','https://blog-staging.christorng.idv.tw']);
+function externalHttp(value){
+  try {
+    const url=new URL(value);
+    return /^https?:$/.test(url.protocol)&&!siteOrigins.has(url.origin);
+  }catch{return false;}
+}
+const externalAttributes=' target="_blank" rel="noopener noreferrer" data-external-link="true"';
+function externalMark(mode){
+  if(mode==='rss')return '<span aria-hidden="true" data-external-link-icon="true"> ↗</span>';
+  return '<svg xmlns="http://www.w3.org/2000/svg" class="bookmark-external-link-icon" data-external-link-icon="true" aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-.1em;margin-inline-start:.18em;flex:none"><path d="M11 4h5v5m0-5-7 7m4-3v7H5V7h7"/></svg>';
+}
+const outsideAttrs=url=>externalHttp(url)?externalAttributes:'';
+const outsideMark=(url,mode)=>externalHttp(url)?externalMark(mode):'';
+
+md.renderer.rules.link_open=(tokens,i,options,env,self)=>{
+  const token=tokens[i];
+  const value=token.attrGet('href');
+  try{
+    const url=new URL(value,env.baseUrl);
+    token.attrSet('href',['http:','https:','mailto:'].includes(url.protocol)?url.href:'#');
+    if(externalHttp(url)){
+      token.attrSet('target','_blank');
+      token.attrSet('rel','noopener noreferrer');
+      token.attrSet('data-external-link','true');
+    }
+  }catch{token.attrSet('href','#');}
+  return self.renderToken(tokens,i,options);
+};
+md.renderer.rules.link_close=(tokens,i,options,env,self)=>{
+  let j=i-1;
+  while(j>=0&&tokens[j].type!=='link_open')j--;
+  // The image itself can already be a link; don't decorate image-only links.
+  const label=tokens.slice(j+1,i);
+  const mark=j>=0&&tokens[j].attrGet('data-external-link')==='true'&&
+    label.some(t=>t.type==='text'&&t.content.trim()||t.type==='code_inline'||t.type==='math_inline')?
+    externalMark(env.mathMode):'';
+  return mark+self.renderToken(tokens,i,options);
+};
+
 export const bookmarkPermalink = item => item.slug
   ? '/bookmarks/' + encodeURIComponent(item.slug) + '/'
   : '/bookmarks/view/?id=' + encodeURIComponent(item.id);
@@ -33,7 +75,7 @@ export function bookmarkSource(url) {
       '&nbsp;<span class="min-w-0 truncate">'+esc(label).replace(/[./]/g,c=>c+'&#8203;')+'</span></span>';
   }catch{return ''}
 }
-function alternateSource(item) {
+function alternateSource(item,mathMode) {
   try {
     const url=new URL(item.redirect_url || item.preferred_url);
     const original=new URL(item.url);
@@ -46,10 +88,10 @@ function alternateSource(item) {
     if(host==='web.archive.org')label='Web Archive';
     else if(archiveTodayHost.test(host))label='Archive.today';
     return '<p class="mt-1 text-xs text-gray-600 dark:text-gray-300">替代網址 <a href="'+esc(url.href)+
-      '" target="_blank" rel="noopener noreferrer" class="text-primary-500 hover:text-primary-600 underline" style="overflow-wrap:anywhere">'+esc(label)+'</a></p>';
+      '"'+outsideAttrs(url)+' class="text-primary-500 hover:text-primary-600 underline" style="overflow-wrap:anywhere">'+esc(label)+outsideMark(url,mathMode)+'</a></p>';
   }catch{return ''}
 }
-export function bookmarkReferences(item) {
+export function bookmarkReferences(item,mathMode='web') {
   const links=(item.references||[]).filter(ref=>{
     try{return ['http:','https:'].includes(new URL(ref.url).protocol)}catch{return false}
   });
@@ -60,14 +102,14 @@ export function bookmarkReferences(item) {
       const label=hn?'Hacker News 留言':ref.title||new URL(ref.url).hostname;
       const icon=hn
         ?'<img src="https://news.ycombinator.com/favicon.ico" width="16" height="16" alt="" loading="lazy" class="h-4 w-4 shrink-0">'
-        :'<span aria-hidden="true">↗</span>';
-      return '<a href="'+esc(ref.url)+'" target="_blank" rel="noopener noreferrer" title="'+esc(hn?ref.title||label:label)+
+        :'';
+      return '<a href="'+esc(ref.url)+'"'+outsideAttrs(ref.url)+' title="'+esc(hn?ref.title||label:label)+
         '" class="inline-flex max-w-full min-w-0 items-center gap-1.5 text-primary-500 hover:text-primary-600">'+
-        icon+'<span class="min-w-0 break-words">'+esc(label)+'</span></a>';
+        icon+'<span class="min-w-0 break-words">'+esc(label)+outsideMark(ref.url,mathMode)+'</span></a>';
     }).join('')+'</div>';
 }
 export function renderSummary(markdown,baseUrl,mathMode='web') {
-  return md.render(String(markdown||''),{mathMode}).replace(/\b(href|src)="([^"]*)"/gi,(full,attr,encoded)=>{
+  return md.render(String(markdown||''),{mathMode,baseUrl}).replace(/\b(src)="([^"]*)"/gi,(full,attr,encoded)=>{
     const value=encoded.replaceAll('&amp;','&');
     try {
       const u=new URL(value,baseUrl);
@@ -100,7 +142,7 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
   const hasReading=item.reading_summary?.summary;
   const remaining=Number.isFinite(item.reading_summary?.reduction_percent)?Math.max(0,100-item.reading_summary.reduction_percent):null;
   const readingLabel=remaining!==null&&remaining<=100?'原文縮減至 '+remaining+'% 精讀摘要':'精讀摘要';
-  const english='<p class="mt-1 text-sm leading-snug"><a class="text-primary-500 hover:text-primary-600" href="'+esc(target)+'" target="_blank" rel="noopener noreferrer">'+renderMathTitle(item.title_original && item.title_original!==item.title ? item.title_original : '開啟原文',mathMode)+'</a></p>';
+  const english='<p class="mt-1 text-sm leading-snug"><a class="text-primary-500 hover:text-primary-600" href="'+esc(target)+'"'+outsideAttrs(target)+'>'+renderMathTitle(item.title_original && item.title_original!==item.title ? item.title_original : '開啟原文',mathMode)+outsideMark(target,mathMode)+'</a></p>';
   let image=null;
   try {
     const uri=new URL(item.image_url||'');
@@ -108,7 +150,7 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
       image=uri.href;
   }catch{}
   const thumbnail=image
-    ? '<a href="'+esc(target)+'" target="_blank" rel="noopener noreferrer" '+
+    ? '<a href="'+esc(target)+'"'+outsideAttrs(target)+' '+
       'class="bookmark-image mt-2 block w-full max-w-56 md:max-w-none" aria-label="開啟原始文章">'+
       '<img src="'+esc(image)+'" alt="" width="176" loading="lazy" decoding="async" referrerpolicy="no-referrer" '+
       'class="max-h-40 w-full rounded-md object-contain" style="max-width:100%;height:auto;max-height:160px;object-fit:contain"></a>'
@@ -146,8 +188,8 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
     esc(destination)+'">'+renderMathTitle(item.title,mathMode)+'</a></'+headingTag+'>'+
     '<div class="bookmark-origin min-w-0">'+english+
     '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">'+
-    bookmarkSource(item.url)+'</div>'+alternateSource(item)+'</div>'+thumbnail+imageFallback+summary+'</div>'+reading+
-    bookmarkReferences(item)+relatedNotes+'</article>';
+    bookmarkSource(item.url)+'</div>'+alternateSource(item,mathMode)+'</div>'+thumbnail+imageFallback+summary+'</div>'+reading+
+    bookmarkReferences(item,mathMode)+relatedNotes+'</article>';
   // RSS viewers may not implement viewport-based loading or async decoding.
   // Keep ordinary HTTPS img sources and privacy attributes; only remove those hints.
   return mathMode==='rss' ? html.replace(/<img\b[^>]*>/gi,tag=>tag.replace(/\s+(?:loading|decoding)=("[^"]*"|'[^']*')/gi,'')) : html;
