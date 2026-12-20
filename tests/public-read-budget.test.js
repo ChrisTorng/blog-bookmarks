@@ -87,7 +87,7 @@ test('Taipei timed edition uses genuine publication, includes start, excludes en
  assert.equal(stars.total,1);
  for(const row of all.items) {
   assert.match(row.published_at,/^\d{4}-\d{2}-\d{2}$/);
-  assert.ok(!Object.hasOwn(row,'read_at'));
+  assert.equal(row.read_at,null);
  }
  const planned=log.filter(q=>q.includes('COUNT(*)')||q.includes('selected AS MATERIALIZED'));
  for(const q of planned){
