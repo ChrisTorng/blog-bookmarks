@@ -129,7 +129,7 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
   const relatedNotes=relatedNotesHtml
     ? '<aside aria-label="引用隨筆" class="mt-3 min-w-0 rounded-r-lg border-l-4 border-primary-500 bg-gray-50/60 px-3 py-2 dark:bg-gray-800/40">'+
       '<hr><p><strong>引用隨筆</strong></p>'+relatedNotesHtml+'</aside>' : '';
-  return '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700">'+
+  const html='<article class="border-b border-gray-300/40 py-4 dark:border-gray-700">'+
     '<div class="mb-2 flex items-center justify-between gap-3 text-xs">'+
     '<time class="text-gray-500" datetime="'+esc(date)+'">'+esc(date)+'</time>'+status+adminLink+'</div>'+
     '<div class="bookmark-layout bookmark-layout-'+(layout==='detail'?'detail':'list')+(image?' bookmark-layout-with-image':'')+'">'+
@@ -139,4 +139,7 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
     '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">'+
     bookmarkSource(item.url)+'</div>'+alternateSource(item)+'</div>'+thumbnail+summary+tagLine+'</div>'+reading+
     bookmarkReferences(item)+relatedNotes+'</article>';
+  // RSS viewers may not implement viewport-based loading or async decoding.
+  // Keep ordinary HTTPS img sources and privacy attributes; only remove those hints.
+  return mathMode==='rss' ? html.replace(/<img\b[^>]*>/gi,tag=>tag.replace(/\s+(?:loading|decoding)=("[^"]*"|'[^']*')/gi,'')) : html;
 }

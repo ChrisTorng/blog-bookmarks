@@ -144,10 +144,16 @@ test('recommendation RSS has one audience and its canonical item links and GUIDs
  assert.match(recommended,/<title>推薦書籤 RSS \| ChrisTorng 學習天地<\/title>/);
  assert.match(recommended,/<link>https:\/\/christorng\.idv\.tw\/bookmarks\/<\/link>/);
  assert.equal(recommended.match(/<guid[^>]*>.*?<\/guid>/)?.[0],ordinary.match(/<guid[^>]*>.*?<\/guid>/)?.[0]);
- assert.doesNotMatch(recommended,/<category>|★/);
+ assert.doesNotMatch(recommended,/<category>/);
+ assert.match(recommended,/<item><title>★ 我作為雙側人工電子耳使用者的心理物理學<\/title>/);
  assert.match(ordinary,/<item><title>★ 我作為雙側人工電子耳使用者的心理物理學<\/title>/);
  assert.match(ordinary,/<item><title>普通書籤<\/title>/);
- assert.doesNotMatch(ordinary,/<span[^>]*bookmark-recommended-star/);
+ for(const xml of [ordinary,recommended]){
+   const bodies=[...xml.matchAll(/<content:encoded><!\[CDATA\[([\s\S]*?)\]\]><\/content:encoded>/g)].map(x=>x[1]);
+   assert.match(bodies[0],/<h1[^>]*><span[^>]*bookmark-recommended-star[^>]*>★<\/span> <a/);
+   assert.equal((bodies[0].match(/bookmark-recommended-star/g)||[]).length,1);
+   if(bodies[1])assert.doesNotMatch(bodies[1],/bookmark-recommended-star/);
+ }
 });
 
 test('short source display splits URL detection tokens without hiding the real source link',()=>{
@@ -155,4 +161,13 @@ test('short source display splits URL detection tokens without hiding the real s
  assert.match(html,/<p[^>]*><a[^>]*href="https:\/\/example\.org\/articles\/vetta"[^>]*>Rereading Vetta<\/a><\/p>/);
  assert.match(html,/<span[^>]*title="example\.org\/articles"[^>]*><img[^>]*>[^<]*<span[^>]*>example\.&#8203;org\/&#8203;articles<\/span><\/span>/);
  assert.doesNotMatch(html,/<a[^>]*>example\.&#8203;org/);
+});
+
+test('RSS images remain plain HTTPS resources and do not rely on viewport or decoder hints',()=>{
+ const entry={...item,image_url:'https://example.org/thumbnail.webp'};
+ const web=bookmarkArticleHtml(entry,categories);
+ const source=bookmarkArticleHtml(entry,categories,'','',false,{mathMode:'rss'});
+ assert.match(web,/<img[^>]+thumbnail\.webp[^>]+loading="lazy"[^>]+decoding="async"/);
+ assert.match(source,/<img[^>]+thumbnail\.webp[^>]+referrerpolicy="no-referrer"/);
+ assert.doesNotMatch(source,/<img[^>]+(?:loading|decoding)=/);
 });
