@@ -3208,9 +3208,9 @@ function manualBookmarkPageText() {
  }
  function updateManagementLinks(){
   const id=String(pageItem?.id||'');
-  const query=/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)?'?id='+encodeURIComponent(id):'';
-  fullManage.href='https://christorng.idv.tw/bookmarks/admin/'+query;
-  manage.href='https://christorng.idv.tw/bookmarks/admin/quick/'+query;
+  const known=/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)?encodeURIComponent(id):'';
+  fullManage.href='https://christorng.idv.tw/bookmarks/admin/'+(known?'?edit='+known:'');
+  manage.href='https://christorng.idv.tw/bookmarks/admin/quick/'+(known?'?id='+known:'');
  }
  function renderReadingMarkdown(target,text){
   const frag=document.createDocumentFragment();

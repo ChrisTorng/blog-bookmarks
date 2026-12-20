@@ -90,7 +90,7 @@ test('failed extraction links straight to the known bookmark without publishing'
  await tick();
  assert.equal(controls.panel.hidden,false);
  assert.match(controls.status.textContent,/尚無可辨識的正文/);
- assert.deepEqual(hrefs(controls),[origin+'?id='+id,origin+'quick/?id='+id]);
+ assert.deepEqual(hrefs(controls),[origin+'?edit='+id,origin+'quick/?id='+id]);
  assert.deepEqual(controls.requests,['lookup']);
 });
 

@@ -344,7 +344,7 @@ test('manual bookmark image uses article social metadata and publisher CMS image
  assert.equal(evaluate('https://tam.gov.taipei/News_Content.aspx?n=EF86D8AF23B9A85B',{'og:image':'https://tam.gov.taipei/logo.png'},root),'https://tam.gov.taipei'+relative);
  assert.equal(evaluate('https://example.org/story',{'og:image':'https://example.org/logo.png'},null),null);
  assert.match(source,/image_url:browserBookmarkImage\(\)/);
- assert.match(source,/\/bookmarks\/admin\/quick\/'\+query/);
+ assert.match(source,/\/bookmarks\/admin\/quick\/'\+\(known\?'\?id='/);
  assert.match(source,/\/bookmarks\/api\/admin\/preview\/\?id=/);
 });
 
