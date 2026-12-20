@@ -68,3 +68,31 @@ test('recommended feed selects stage 4 before limiting and uses the public order
  assert.ok(sql.prepare('EXPLAIN QUERY PLAN '+query).all().some(r=>r.detail.includes('idx_bookmarks_public_status_order')));
  await assert.rejects(publicFeedItems(db,'alpha',{recommended:true}),/does not accept categories/);
 });
+
+test('Taipei timed edition uses genuine publication, includes start, excludes end, and never exposes clocks',async()=>{
+ const {sql,insertRow,db,log}=fixture();
+ for(const [id,stage,stamp] of [
+  ['before',3,'2026-12-18T23:59:59.999Z'], ['start',4,'2026-12-19T00:00:00.000Z'],
+  ['later',3,'2026-12-19T23:59:59.999Z'], ['end',4,'2026-12-20T00:00:00.000Z'],
+  ['private',2,'2026-12-19T01:00:00.000Z']]){
+  insertRow(id,stage,stamp);sql.prepare('UPDATE bookmarks SET published_at=? WHERE id=?').run(stamp,id);
+ }
+ sql.prepare("UPDATE bookmarks SET starred_at='2026-12-21T00:00:00.000Z' WHERE id='start'").run();
+ const options={from:'2026-12-19T08:00',to:'2026-12-20T08:00',includeReading:false};
+ const all=await list(db,options);
+ assert.deepEqual(all.items.map(row=>row.id),['later','start']);
+ assert.equal(all.total,2);
+ const stars=await list(db,{...options,recommended:true});
+ assert.deepEqual(stars.items.map(row=>row.id),['start']);
+ assert.equal(stars.total,1);
+ for(const row of all.items) {
+  assert.match(row.published_at,/^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(row.read_at,null);
+ }
+ const planned=log.filter(q=>q.includes('COUNT(*)')||q.includes('selected AS MATERIALIZED'));
+ for(const q of planned){
+  const parameters=q.includes('selected AS MATERIALIZED') ? ['2026-12-19T00:00:00.000Z','2026-12-20T00:00:00.000Z',0] : ['2026-12-19T00:00:00.000Z','2026-12-20T00:00:00.000Z'];
+  const plan=sql.prepare('EXPLAIN QUERY PLAN '+q).all(...parameters);
+  assert.ok(plan.some(r=>/SEARCH b USING INDEX idx_bookmarks_public_published_at/.test(r.detail)),JSON.stringify(plan));
+ }
+});

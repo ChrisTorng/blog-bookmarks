@@ -1,3 +1,4 @@
+import { bookmarkWindow } from './bookmark-window.js';
 import {isAdmin,safeOrigin,sameToken} from './auth.js';
 import {suggestBookmarkTags,mergeBookmarkTags,CLASSIFIER_MODEL,CLASSIFIER_VERSION} from './classify.js';
 import {bulkStatus,updateTags} from './ingest.js';
@@ -42,7 +43,7 @@ function refreshRedirectTitle(env,ctx,item) {
 export function opts(url,privateList=false){
  const filter=url.searchParams.get('filter')||(privateList?'pending':'published');
  const defaultSort=privateList&&['pending','unread','readPending','deferred'].includes(filter)?'old':'new';
- return {privateList,filter,tag:url.searchParams.get('tag')||'',page:url.searchParams.get('page')||1,sort:url.searchParams.get('sort')||defaultSort,q:url.searchParams.get('q')||'',from:url.searchParams.get('from')||'',to:url.searchParams.get('to')||''};
+ return {privateList,filter,tag:url.searchParams.get('tag')||'',page:url.searchParams.get('page')||1,sort:url.searchParams.get('sort')||defaultSort,q:url.searchParams.get('q')||'',from:url.searchParams.get('from')||'',to:url.searchParams.get('to')||'',recommended:!privateList&&url.searchParams.get('recommended')==='1'};
 }
 async function input(req){
  if(!req.headers.get('Content-Type')?.startsWith('application/json'))throw Error('需要 JSON 格式');
@@ -389,7 +390,9 @@ export async function api(req,env,url,ctx){
     return json({...item,related_notes_html:notes[item.id]});
   }
   if((p==='/bookmarks/api'||p==='/bookmarks/api/')&&req.method==='GET'){
-    const data=await list(env.DB,opts(url));
+    const options=opts(url);
+    if(bookmarkWindow(options.from,options.to).invalid)return json({error:'起迄時間無效',code:'invalid_bookmark_time_range'},400);
+    const data=await list(env.DB,options);
     const notes=await relatedNoteHtml(env,data.items);
     return json({...data,items:data.items.map(item=>({...item,related_notes_html:notes[item.id]}))});
   }
