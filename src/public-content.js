@@ -94,7 +94,7 @@ export function readingStatsHtml(reading) {
     '<td align="right" style="border:0;padding:0;text-align:right;white-space:nowrap">摘要 '+fmt(summary)+' 字</td></tr></table></div>';
 }
 // Keep a shared card renderer while only the permalink/preview exposes the long summary.
-export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',permalink='',showAdminLink=false,{showReading=true,showRecommendation=true,mathMode='web',layout=showReading&&mathMode==='web'?'detail':'list'}={}) {
+export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',permalink='',showAdminLink=false,{showReading=true,showRecommendation=true,mathMode='web',entryMeta=false,layout=showReading&&mathMode==='web'?'detail':'list'}={}) {
   const target=item.url,date=bookmarkDate(item);
   const destination=permalink||bookmarkPermalink(item);
   const hasReading=item.reading_summary?.summary;
@@ -125,7 +125,10 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
     ? '<section id="reading-summary" class="my-3 min-w-0" aria-label="精讀摘要"><p class="font-bold">精讀摘要</p>'+readingStatsHtml(item.reading_summary)+'<div class="prose max-w-none text-sm dark:prose-invert">'+renderSummary(item.reading_summary.summary,item.url,mathMode)+'</div></section>' : '';
   const tags=bookmarkTags(item,categories).map(t=>
     '<a class="text-primary-500" href="/bookmarks/tags/'+encodeURIComponent(t.id)+'/">#'+esc(t.name)+'</a>').join(' ');
-  const tagLine=tags?'<div class="bookmark-tags flex flex-wrap items-center gap-3 text-sm">'+tags+'</div>':'';
+  const tagLine=tags?'<div class="'+(mathMode==='web'&&entryMeta?'entry-tags ':'')+'bookmark-tags flex flex-wrap items-center gap-3 text-sm">'+tags+'</div>':'';
+  const topMeta=mathMode==='web'&&entryMeta;
+  const headingTag=topMeta&&layout==='list'?'h2':'h1';
+  const headingClass=topMeta?(layout==='list'?'entry-list-title ':'entry-title '):'';
   const star=showRecommendation&&item.status===4?'<span class="bookmark-recommended-star" aria-hidden="true" style="color:#eab308">★</span> ':'';
   const status=item.status!==3&&item.status!==4?'<span class="text-gray-500">未公開</span>':'';
   const adminLink=showAdminLink && item.id
@@ -134,11 +137,11 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
     ? '<aside aria-label="引用隨筆" class="mt-3 min-w-0 rounded-r-lg border-l-4 border-primary-500 bg-gray-50/60 px-3 py-2 dark:bg-gray-800/40">'+
       '<hr><p><strong>引用隨筆</strong></p>'+relatedNotesHtml+'</aside>' : '';
   const html='<article class="border-b border-gray-300/40 py-4 dark:border-gray-700">'+
-    '<div class="mb-2 flex items-center justify-between gap-3 text-xs">'+
+    '<div class="'+(topMeta?'entry-meta ':'mb-2 flex items-center justify-between gap-3 ')+'text-xs">'+
     '<time class="text-gray-500" datetime="'+esc(date)+'">'+esc(date)+'</time>'+status+adminLink+'</div>'+
     '<div class="bookmark-layout bookmark-layout-'+(layout==='detail'?'detail':'list')+(image?' bookmark-layout-with-image':'')+'">'+
-    '<h1 class="bookmark-heading text-xl leading-snug font-bold">'+star+'<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="'+
-    esc(destination)+'">'+renderMathTitle(item.title,mathMode)+'</a></h1>'+
+    '<'+headingTag+' class="'+headingClass+'bookmark-heading text-xl leading-snug font-bold">'+star+'<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="'+
+    esc(destination)+'">'+renderMathTitle(item.title,mathMode)+'</a></'+headingTag+'>'+
     '<div class="bookmark-origin min-w-0">'+english+
     '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">'+
     bookmarkSource(item.url)+'</div>'+alternateSource(item)+'</div>'+thumbnail+imageFallback+summary+tagLine+'</div>'+reading+

@@ -204,3 +204,15 @@ test('public bookmark cards and feed bodies omit the redundant media link but re
  assert.ok(feed.includes('href="'+item.url+'"'));
  assert.doesNotMatch(feed,/bookmark-online-page|完整媒體及互動線上網頁/);
 });
+
+test('canonical bookmark page and list can share entry metadata without changing embeds or feeds',()=>{
+ const html=bookmarkArticleHtml(item,categories,'','',false,{entryMeta:true});
+ assert.match(html,/<div class="entry-meta text-xs"><time[^>]*>2026-11-07<\/time><\/div>/);
+ assert.match(html,/<div class="entry-tags bookmark-tags[^>]*><a[^>]*href="\/bookmarks\/tags\/tech\/">#科技<\/a>/);
+ assert.ok(html.indexOf('bookmark-summary')<html.indexOf('entry-tags'));
+ assert.match(html,/<h1 class="entry-title bookmark-heading /);
+ assert.equal((html.match(/#科技/g)||[]).length,1);
+ assert.match(bookmarkArticleHtml(item,categories,'','',false,{entryMeta:true,layout:'list'}),/<h2 class="entry-list-title bookmark-heading /);
+ assert.doesNotMatch(bookmarkArticleHtml(item,categories),/entry-meta|entry-title/);
+ assert.doesNotMatch(rss([item],'https://christorng.idv.tw','','',categories),/entry-meta|entry-title/);
+});

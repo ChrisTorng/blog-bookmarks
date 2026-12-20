@@ -7,7 +7,7 @@ const pageUrl = item => '/bookmarks/' + encodeURIComponent(item.slug) + '/';
 function adjacentNavigation({prev,next}={}) {
   if (!prev && !next) return '';
   const link=(item,direction)=>item ? '<a href="'+esc(pageUrl(item))+'" rel="'+direction+'" aria-label="'+(direction==='prev'?'上一篇：':'下一篇：')+esc(item.title)+'" class="min-w-0 break-words '+(direction==='next'?'text-right ':'')+'text-primary-500 hover:text-primary-600">'+(direction==='prev'?'← '+esc(item.title):esc(item.title)+' →')+'</a>' : '';
-  return '<nav aria-label="上下一篇" class="bookmark-adjacent my-2 text-sm">'+link(prev,'prev')+link(next,'next')+'</nav>';
+  return '<nav aria-label="上下一篇" class="entry-pager bookmark-adjacent my-2 text-sm">'+link(prev,'prev')+link(next,'next')+'</nav>';
 }
 
 // The old static origin may no longer provide notes-shell after an Astro cutover.
@@ -30,7 +30,7 @@ export async function publicBookmarkPage(request,item,categories=[],relatedNotes
     .replace(/[*_~#]/g,'').slice(0,180);
   const body = '<section class="w-full py-5 pb-12">'+
     '<a class="text-primary-500 text-sm" href="/bookmarks/"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="inline-block align-text-bottom"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg> 書籤列表</a>'+
-    (preview ? '<p class="my-2 text-sm text-gray-500">管理員預覽（未公開）</p>' : adjacentNavigation(adjacent))+'<div class="mt-4" data-blog-entry data-kind="bookmarks" data-id="'+esc(item.id)+'" data-slug="'+esc(item.slug)+'" data-staged="true">'+bookmarkArticleHtml(item,categories,relatedNotesHtml,preview ? permalink : '',false)+'</div>'+(preview ? '' : adjacentNavigation(adjacent))+'</section>';
+    (preview ? '<p class="my-2 text-sm text-gray-500">管理員預覽（未公開）</p>' : adjacentNavigation(adjacent))+'<div class="mt-4" data-blog-entry data-kind="bookmarks" data-id="'+esc(item.id)+'" data-slug="'+esc(item.slug)+'" data-staged="true">'+bookmarkArticleHtml(item,categories,relatedNotesHtml,preview ? permalink : '',false,{entryMeta:!preview})+'</div>'+(preview ? '' : adjacentNavigation(adjacent))+'</section>';
   const meta = preview ? '<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">' : '<meta name="description" content="'+esc(description)+'">'+
     '<meta name="robots" content="index,follow">'+
     '<link rel="canonical" href="'+esc(canonical)+'">'+
