@@ -174,15 +174,17 @@ test('RSS images remain plain HTTPS resources and do not rely on viewport or dec
  assert.doesNotMatch(web,/在網站看圖片/);
 });
 
-test('RSS prefers the verified matching publisher JPEG and uses an icon placeholder only where known missing',()=>{
- const image_url='https://hackernews.betacat.io/image/deec1e22c7e942723b3c2d709d2d212c.webp';
- const coway={...item,url:'https://scottjg.com/posts/2026-11-11-reverse-engineering-my-coway-air-purifier-to-ditch-the-cloud/',image_url};
- assert.ok(bookmarkArticleHtml(coway,categories).includes(image_url));
- const embedded=bookmarkArticleHtml(coway,categories,'','',false,{mathMode:'rss'});
- assert.match(embedded,/<img[^>]+src="https:\/\/scottjg\.com\/posts\/[^"]+\/coway-airmega-icons-cover\.jpg"/);
- assert.ok(!embedded.includes(image_url));
- assert.doesNotMatch(embedded,/在網站看圖片/);
- const beren=bookmarkArticleHtml({...item,url:'https://www.beren.io/test/'},categories,'','',false,{mathMode:'rss'});
- assert.match(beren,/<span [^>]*title="www\.beren\.io\/test"[^>]*><span [^>]*>◇<\/span>/);
- assert.doesNotMatch(beren,/google\.com\/s2\/favicons/);
+test('RSS retains the saved thumbnail and applies the same HTTPS extension rule regardless of publisher',()=>{
+ for(const [slug,url,image_url] of [
+   ['bank-example','https://bank.example.org/story/','https://images.example.org/bank.WEBP?size=wide'],
+   ['coway-example','https://scottjg.com/posts/example/','https://hackernews.betacat.io/image/deec1e22c7e942723b3c2d709d2d212c.webp'],
+   ['ordinary-photo','https://www.beren.io/test/','https://images.example.org/story.jpg'],
+ ]){
+   const entry={...item,slug,url,image_url};
+   const embedded=bookmarkArticleHtml(entry,categories,'','',false,{mathMode:'rss'});
+   assert.ok(embedded.includes('src="'+image_url+'"'),slug);
+   assert.ok(embedded.includes('google.com/s2/favicons?domain='+new URL(url).hostname),slug);
+   assert.equal(embedded.includes('在網站看圖片'),/\.webp$/i.test(new URL(image_url).pathname),slug);
+   assert.doesNotMatch(bookmarkArticleHtml(entry,categories),/在網站看圖片/);
+ }
 });
