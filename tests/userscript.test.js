@@ -285,9 +285,9 @@ test('cross-archive capture requires matching original URL and renders Markdown 
 test('reading controls only freeze document coordinates for actual pinch gestures',()=>{
  const code=source.slice(source.indexOf(' let normalScale='),source.indexOf(' const svg=',source.indexOf(' let normalScale=')));
  const vv={scale:0.5,width:780,height:1200,offsetLeft:0,offsetTop:0};
- const styles={},host={style:{setProperty:(k,v)=>styles[k]=v}},panel={style:{}};
+ const styles={},host={style:{setProperty:(k,v)=>styles[k]=v},hasAttribute:()=>false},panel={style:{}};
  const window={visualViewport:vv,scrollX:0,scrollY:240};
- const api=new Function('window','host','panel','innerWidth','innerHeight', 'let hidden=false;'+code+';return {place,startPinch,endPinch,hide(){hidden=true;syncVisibility();}};')(window,host,panel,780,1200);
+ const api=new Function('window','host','panel','document','innerWidth','innerHeight', 'let hidden=false;'+code+';return {place,startPinch,endPinch,hide(){hidden=true;syncVisibility();}};')(window,host,panel,{},780,1200);
  api.place();assert.equal(styles.display,'block');assert.equal(styles.position,'fixed');assert.equal(styles.left,'16px');assert.equal(styles.top,'16px');
  // Mobile layout/toolbar changes scale without a two-finger gesture.
  vv.scale=0.8;window.scrollY=600;api.place();assert.equal(styles.position,'fixed');assert.equal(styles.top,'10px');
@@ -300,7 +300,7 @@ test('reading controls only freeze document coordinates for actual pinch gesture
 });
 
  test('arbitrary pages share the reading panel but only capture after explicit click',()=>{
- assert.match(source,/source=currentUrl\(\);if\(!source\)return;\s*make\(\);started=true;/);
+ assert.match(source,/source=currentUrl\(\);if\(!source\)return;\s*make\(\);started=Boolean\(host\);/);
  assert.match(source,/加入書籤 · 產生摘要與分類/);
  assert.match(source,/pageOperation\('capture'\)/);
  assert.match(source,/pageRequest\('status',\{status:3\}\)/);
@@ -344,7 +344,7 @@ test('manual bookmark image uses article social metadata and publisher CMS image
  assert.equal(evaluate('https://tam.gov.taipei/News_Content.aspx?n=EF86D8AF23B9A85B',{'og:image':'https://tam.gov.taipei/logo.png'},root),'https://tam.gov.taipei'+relative);
  assert.equal(evaluate('https://example.org/story',{'og:image':'https://example.org/logo.png'},null),null);
  assert.match(source,/image_url:browserBookmarkImage\(\)/);
- assert.match(source,/\/bookmarks\/admin\/quick\/\?id=/);
+ assert.match(source,/\/bookmarks\/admin\/quick\/'\+query/);
  assert.match(source,/\/bookmarks\/api\/admin\/preview\/\?id=/);
 });
 
@@ -377,12 +377,12 @@ test('LessWrong waits for stable postContent and ignores changing comments',()=>
  assert.doesNotMatch(store.get(resultsKey)[id].content,/comment feed|changing comments/);
 });
 
-test('one-click publication stays collapsed until the server confirms publication', async()=>{
+test('one-click publication stays collapsed while pending and opens on success or failure', async()=>{
  const code=source.slice(source.indexOf(' function acceptPage(value)'),source.indexOf(' async function pageOperation(mode,status)'));
  const run=responses=>{
   const calls=[],renders=[];
   const handler=new Function('responses','calls','renders',`
-   let pageItem=null,pageChecked=false,pageBusy=false,pageError='',pagePhase='',pageReady=false,expanded=false,source='';
+   let pageItem=null,pageChecked=false,pageBusy=false,pageError='',pagePhase='',pageReady=false,retryPageAction=null,expanded=false,source='';
    const render=()=>renders.push({expanded,pageBusy,pagePhase,status:pageItem?.status,pageError});
    const place=()=>{};
    const trackedSource=async()=>null,currentUrl=()=>'https://example.com/article';
@@ -411,6 +411,6 @@ test('one-click publication stays collapsed until the server confirms publicatio
  const failure=run([{item:pending,ready:false},new Error('capture failed')]);
  await failure.publishPage();
  assert.deepEqual(failure.calls.map(x=>x.mode),['lookup','capture']);
- assert.equal(failure.renders.at(-1).expanded,false);
+ assert.equal(failure.renders.at(-1).expanded,true);
  assert.equal(failure.renders.at(-1).pageError,'capture failed');
 });
