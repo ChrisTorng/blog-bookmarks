@@ -414,3 +414,36 @@ test('one-click publication stays collapsed while pending and opens on success o
  assert.equal(failure.renders.at(-1).expanded,true);
  assert.equal(failure.renders.at(-1).pageError,'capture failed');
 });
+
+test('direct raster source sends only matching original OCR text on an explicit click',()=>{
+ const bridge=source.slice(source.indexOf('function preserveBookmarkMath(root)'),source.indexOf('\n\n(() => {'));
+ const jobsKey='blog-bookmarks:capture-jobs:v1',resultsKey='blog-bookmarks:capture-results:v1';
+ const id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',url='https://example.org/source.jpeg';
+ const job={id,url,nonce:'image-job',createdAt:Date.now(),manual:true};
+ const store=new Map([[jobsKey,{[id]:job}]]);
+ let click;
+ const button={style:{},addEventListener:(event,fn)=>{assert.equal(event,'click');click=fn;}};
+ let result=null;
+ const panel={matches:()=>true,querySelector:()=>result};
+ const doc={contentType:'image/jpeg',readyState:'complete',
+  body:{appendChild:el=>assert.equal(el,button)},createElement:()=>button,querySelectorAll:()=>[],
+  querySelector:()=>({nextElementSibling:panel}),addEventListener(){},removeEventListener(){}};
+ const run=new Function('document','window','location','GM_getValue','GM_setValue','GM_addValueChangeListener','setTimeout','clearTimeout','clearInterval',bridge);
+ run(doc,{addEventListener(){}},new URL(url),(key,fallback)=>store.get(key)??fallback,(key,value)=>store.set(key,value),()=>{},()=>1,()=>{},()=>{});
+ assert.equal(button.textContent,'回傳圖片辨識文字');
+ click();
+ assert.equal(button.textContent,'請先按「譯」完成圖片辨識');
+ result={content:{textContent:'too short'}};
+ click();
+ assert.equal(button.textContent,'辨識文字太短，無法產生摘要');
+ const text='Original English OCR text without any translated wrapper. '.repeat(8).trim();
+ result.content.textContent=text;
+ assert.equal(store.has(resultsKey),false);
+ click();
+ assert.equal(button.disabled,true);
+ assert.deepEqual({...store.get(resultsKey)[id],capturedAt:0},{id,nonce:job.nonce,url,content:text,capturedAt:0});
+ store.delete(resultsKey);
+ store.delete(jobsKey);
+ click();
+ assert.equal(store.has(resultsKey),false);
+});

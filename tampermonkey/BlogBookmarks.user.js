@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.65
+// @version      0.5.66
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -96,7 +96,7 @@ const tmWebdiagControl = (function register(record) {
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
     return { enabled, read, save, choice, identity, validId, protectedId, fresh };
-})({"name":"Blog Bookmarks","version":"0.5.65","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.66","namespace":"https://christorng.idv.tw/","bundledIn":null});
 if (!tmWebdiagControl.enabled) return;
 // END TM SCRIPT VERSION REGISTRY
 
@@ -580,6 +580,7 @@ function manualBookmarkPageText() {
  function start(job){
  let done=false,button,timer,observer,last='',stableAt=0,checkTimeout,showTimeout;
  const stop=()=>{done=true;clearInterval(timer);clearTimeout(checkTimeout);clearTimeout(showTimeout);observer?.disconnect();button?.remove();document.removeEventListener('DOMContentLoaded',begin);};
+ const directImage=/^image\/(?:jpeg|png|webp|gif|avif|bmp|tiff|x-icon|vnd\.microsoft\.icon)$/i.test(document.contentType);
  const isChallenge=()=>{
   const title=document.title||'';
   if(/^(just a moment|attention required|verify you are human|checking your browser|access denied|security verification|安全驗證)/i.test(title.trim()))return true;
@@ -596,7 +597,7 @@ function manualBookmarkPageText() {
   return {text,prose:blocks.filter(t=>t.length>=65).length};
  };
  const extract=(manual=false)=>{
-  if(!document.body||isChallenge())return null;
+  if(directImage||!document.body||isChallenge())return null;
   if(viewer){const root=document.getElementById('iframe-viewer-content');if(!root||document.getElementById('iframe-viewer-status'))return null;const text=extractEmbedded(root,manual);return text?{text}:null;}
   const msn=msnBookmarkArticleText(manual);
   if(msn!==null)return msn?{text:msn}:null;
@@ -638,10 +639,20 @@ function manualBookmarkPageText() {
  const showButton=()=>{
   if(button||!document.body)return;
   button=document.createElement('button');
-  button.type='button';button.textContent='立即擷取本文送回書籤';
+  button.type='button';button.textContent=directImage?'回傳圖片辨識文字':'立即擷取本文送回書籤';
   button.id='tm-blog-bookmarks-capture-article';
   button.style.cssText='position:fixed!important;right:12px!important;bottom:max(16px,env(safe-area-inset-bottom))!important;z-index:2147483647!important;padding:11px 15px!important;border-radius:999px!important;border:2px solid #fff!important;background:#126a4f!important;color:#fff!important;font:600 14px/1.3 system-ui,sans-serif!important;box-shadow:0 2px 12px #0006!important;max-width:calc(100vw - 24px)!important;cursor:pointer!important';
   button.addEventListener('click',()=>{
+   if(directImage){
+    if(live(jobsKey)[job.id]?.nonce!==job.nonce){button.textContent='擷取要求已過期，請回書籤頁重試';return;}
+    const controls=document.querySelector('body > img + [data-tm-image-ocr="controls"][data-direct-image]');
+    const panel=controls?.nextElementSibling;
+    const text=panel?.matches('[data-tm-image-ocr="panel"]')?
+     panel.querySelector('template[data-tm-direct-image-ocr-source]')?.content.textContent.trim():null;
+    if(!text){button.textContent='請先按「譯」完成圖片辨識';return;}
+    if(text.length<60){button.textContent='辨識文字太短，無法產生摘要';return;}
+    send(text.slice(0,90000));return;
+   }
    if(isChallenge()){button.textContent='先完成機器人驗證，再按此鈕';return;}
    const normal=extract(false);
    if(normal){send(normal.text);return;}
@@ -658,7 +669,7 @@ function manualBookmarkPageText() {
   const results=live(resultsKey);
   results[job.id]={id:job.id,nonce:job.nonce,url:viewer?job.url:location.href,content:text,capturedAt:Date.now()};
   GM_setValue(resultsKey,results);
-  if(button){button.disabled=true;button.textContent='全文已送回書籤頁';setTimeout(()=>button.remove(),3600);}
+  if(button){button.disabled=true;button.textContent=directImage?'辨識文字已送回，請回書籤頁':'全文已送回書籤頁';setTimeout(()=>button.remove(),3600);}
  }
  const check=()=>{
   if(done)return;
@@ -672,6 +683,7 @@ function manualBookmarkPageText() {
  };
  function begin(){
   if(done)return;
+  if(directImage){showButton();return;}
   if(job.manual){showButton();const normal=extract(false);if(normal){send(normal.text);return;}if(!isChallenge()&&!requestFrame(true)){const found=extract(true);if(found){send(found.text);return;}}}
   check();
   timer=setInterval(check,1700);
