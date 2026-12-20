@@ -1,3 +1,4 @@
+import { bookmarkWindow } from './bookmark-window.js';
 import {isAdmin,safeOrigin,sameToken} from './auth.js';
 import {suggestBookmarkTags,mergeBookmarkTags,CLASSIFIER_MODEL,CLASSIFIER_VERSION} from './classify.js';
 import {bulkStatus,updateTags} from './ingest.js';
@@ -389,7 +390,9 @@ export async function api(req,env,url,ctx){
     return json({...item,related_notes_html:notes[item.id]});
   }
   if((p==='/bookmarks/api'||p==='/bookmarks/api/')&&req.method==='GET'){
-    const data=await list(env.DB,opts(url));
+    const options=opts(url);
+    if(bookmarkWindow(options.from,options.to).invalid)return json({error:'起迄時間無效',code:'invalid_bookmark_time_range'},400);
+    const data=await list(env.DB,options);
     const notes=await relatedNoteHtml(env,data.items);
     return json({...data,items:data.items.map(item=>({...item,related_notes_html:notes[item.id]}))});
   }

@@ -124,7 +124,8 @@ export async function list(db, {privateList=false,filter='pending',page=1,tag=''
     conditions.push('('+searchable.map(col=>`INSTR(LOWER(COALESCE(b.${col},'')),LOWER(?))>0`).join(' OR ')+')');
     params.push(...Array(searchable.length).fill(q.slice(0,100)));
   }
-  const {start,end,timed}=bookmarkWindow(from,to);
+  const {start,end,timed,invalid}=bookmarkWindow(from,to);
+  if(invalid)return {items:[],page:n,pages:1,total:0};
   const exact=!privateList&&timed;
   const dateCol=privateList?'b.created_at':exact?'b.published_at':publicStamp;
   if(exact)conditions.push('b.published_at IS NOT NULL');

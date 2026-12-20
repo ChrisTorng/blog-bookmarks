@@ -18,5 +18,7 @@ export function bookmarkWindow(from,to) {
   const base=Date.parse(part.day+'T'+(part.time||'00:00')+':00+08:00');
   return new Date(base+(upper&&!part.time?86400000:0)).toISOString();
  };
- return {start:utc(a),end:utc(b,true),timed:Boolean(a?.time||b?.time)};
+ const start=utc(a),end=utc(b,true);
+ const explicit=[from,to].some(x=>/[T:]/.test(String(x??'')));
+ return {start,end,timed:Boolean(a?.time||b?.time),invalid:explicit&&(Boolean(from&&!a||to&&!b)||Boolean(start&&end&&start>=end))};
 }
