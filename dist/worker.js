@@ -31484,7 +31484,7 @@ async function attachPublicReading(db, items) {
 __name(attachPublicReading, "attachPublicReading");
 
 // src/data.js
-var publicStamp = `CASE WHEN b.stage=4 THEN COALESCE(b.starred_at,b.published_at,b.created_at) WHEN b.stage=3 THEN COALESCE(b.published_at,b.created_at) ELSE b.created_at END`;
+var publicStamp = `CASE WHEN b.stage>=3 THEN COALESCE(b.published_at,b.created_at) ELSE b.created_at END`;
 var fields = `b.id,b.slug,b.rss_guid,b.url,b.normalized_url,b.redirect_url,b.title,b.title_original,b.title_zh,b.summary,b.image_url,b.source,b.reference_links,CASE WHEN b.stage=1 AND b.deferred=1 THEN 5 ELSE b.stage END AS status,b.created_at,b.updated_at,b.read_at,b.published_at,b.starred_at, ${publicStamp} AS status_at,COALESCE((SELECT json_group_array(t.name) FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id),'[]') AS tags,
   NULLIF((SELECT value FROM bookmark_settings WHERE key='${REDIRECT_TITLE_KEY}'||b.redirect_url),'') AS redirect_title`;
 var decode3 = /* @__PURE__ */ __name((row) => {
@@ -31593,7 +31593,7 @@ __name(byUrl, "byUrl");
 async function list2(db, { privateList = false, filter = "pending", page = 1, tag = "", sort = "new", q = "", from = "", to = "", recommended = false, includeReading = true } = {}) {
   const n = Math.max(1, Math.min(1e5, Number(page) || 1)), params = [], conditions = [];
   if (!privateList) {
-    conditions.push("b.stage>=3");
+    conditions.push("b.stage>=3", "b.published_at IS NOT NULL");
     if (recommended) conditions.push("+b.stage=4");
   } else if (filter === "pending") conditions.push("b.stage IN (0,1) AND b.deferred=0");
   else if (filter === "unread") conditions.push("b.stage=0");
@@ -31613,11 +31613,9 @@ async function list2(db, { privateList = false, filter = "pending", page = 1, ta
     conditions.push("(" + searchable.map((col) => `INSTR(LOWER(COALESCE(b.${col},'')),LOWER(?))>0`).join(" OR ") + ")");
     params.push(...Array(searchable.length).fill(q.slice(0, 100)));
   }
-  const { start, end, timed, invalid } = bookmarkWindow(from, to);
+  const { start, end, invalid } = bookmarkWindow(from, to);
   if (invalid) return { items: [], page: n, pages: 1, total: 0 };
-  const exact = !privateList && timed;
-  const dateCol = privateList ? "b.created_at" : exact ? "b.published_at" : publicStamp;
-  if (exact) conditions.push("b.published_at IS NOT NULL");
+  const dateCol = privateList ? "b.created_at" : "b.published_at";
   if (start) {
     conditions.push(`${dateCol} >= ?`);
     params.push(start);
@@ -31782,9 +31780,9 @@ async function patch(db, id, raw, hasNoteReference, ai2 = null) {
       const stage = status === 5 ? 1 : status;
       const legacyStatus = status === 5 ? 1 : status === 2 ? 1 : status >= 3 ? status - 1 : status;
       const readAt = status === 5 ? current2.read_at : status >= 1 ? current2.read_at || now : null;
-      const publishAt = [3, 4].includes(status) ? current2.published_at || now : null;
+      const firstPublicCandidate = stage >= 3 ? now : null;
       const starredAt = status === 4 ? current2.status === 4 && current2.starred_at ? current2.starred_at : now : null;
-      const updated = await db.prepare("UPDATE bookmarks SET stage=?,deferred=?,status=?,read_at=?,published_at=?,starred_at=?,updated_at=? WHERE id=? AND stage=? AND deferred=? AND ( ?=0 OR summary IS ?)").bind(stage, status === 5 ? 1 : 0, legacyStatus, readAt, publishAt, starredAt, now, id, current2.status === 5 ? 1 : current2.status, current2.status === 5 ? 1 : 0, [3, 4].includes(status) ? 1 : 0, current2.summary).run();
+      const updated = await db.prepare("UPDATE bookmarks SET stage=?,deferred=?,status=?,read_at=?,published_at=COALESCE(published_at,?),starred_at=?,updated_at=? WHERE id=? AND stage=? AND deferred=? AND ( ?=0 OR summary IS ?)").bind(stage, status === 5 ? 1 : 0, legacyStatus, readAt, firstPublicCandidate, starredAt, now, id, current2.status === 5 ? 1 : current2.status, current2.status === 5 ? 1 : 0, [3, 4].includes(status) ? 1 : 0, current2.summary).run();
       if (!updated.meta.changes) throw new Error("\u66F8\u7C64\u72C0\u614B\u5DF2\u8B8A\u66F4\uFF0C\u8ACB\u91CD\u65B0\u8F09\u5165");
     }
   }
@@ -31847,8 +31845,8 @@ __name(createAndAttachTag, "createAndAttachTag");
 async function publicFeedItems(db, tag = "", { recommended = false } = {}) {
   if (recommended && tag) throw Error("Recommended RSS does not accept categories");
   const filter = recommended ? " AND +b.stage=4" : tag ? " AND EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id=b.id AND bt.tag_id=?)" : "";
-  const order = `${publicStamp} DESC,b.id DESC`;
-  const statement = db.prepare(`WITH selected AS MATERIALIZED (SELECT b.id FROM bookmarks b WHERE b.stage>=3${filter} ORDER BY ${order} LIMIT 100)
+  const order = "b.published_at DESC,b.id DESC";
+  const statement = db.prepare(`WITH selected AS MATERIALIZED (SELECT b.id FROM bookmarks b WHERE b.stage>=3 AND b.published_at IS NOT NULL${filter} ORDER BY ${order} LIMIT 100)
     SELECT ${fields} FROM selected s CROSS JOIN bookmarks b ON b.id=s.id ORDER BY ${order}`);
   const rows = await (tag ? statement.bind(tag.toLowerCase()) : statement).all();
   return attachPublicReading(db, rows.results.map(decode3).map(publicEntry));
@@ -31856,18 +31854,17 @@ async function publicFeedItems(db, tag = "", { recommended = false } = {}) {
 __name(publicFeedItems, "publicFeedItems");
 async function publicSitemapEntries(db) {
   const { results } = await db.prepare(`SELECT b.slug,
-    date(CASE WHEN b.stage=4 THEN COALESCE(b.starred_at,b.published_at,b.created_at)
-              ELSE COALESCE(b.published_at,b.created_at) END, '+8 hours') AS status_at
-    FROM bookmarks b WHERE b.stage>=3 AND b.slug IS NOT NULL AND b.slug <> ''
+    date(b.published_at, '+8 hours') AS status_at
+    FROM bookmarks b WHERE b.stage>=3 AND b.published_at IS NOT NULL AND b.slug IS NOT NULL AND b.slug <> ''
     ORDER BY b.id`).all();
   return results;
 }
 __name(publicSitemapEntries, "publicSitemapEntries");
 async function adjacentBookmarks(db, id) {
-  const date = "CASE WHEN stage=4 THEN COALESCE(starred_at,published_at,created_at) WHEN stage=3 THEN COALESCE(published_at,created_at) ELSE created_at END";
-  const current2 = await db.prepare(`SELECT (${date}) AS stamp FROM bookmarks WHERE id=? AND stage>=3`).bind(id).first();
+  const date = "published_at";
+  const current2 = await db.prepare(`SELECT (${date}) AS stamp FROM bookmarks WHERE id=? AND stage>=3 AND published_at IS NOT NULL`).bind(id).first();
   if (!current2) return {};
-  const lookup = /* @__PURE__ */ __name((comparison, order) => db.prepare(`SELECT id,slug,title FROM bookmarks WHERE stage>=3 AND slug IS NOT NULL AND slug<>'' AND ((${date}),id) ${comparison} (?,?) AND (${date}) ${comparison}= ? ORDER BY (${date}) ${order},id ${order} LIMIT 1`).bind(current2.stamp, id, current2.stamp).first(), "lookup");
+  const lookup = /* @__PURE__ */ __name((comparison, order) => db.prepare(`SELECT id,slug,title FROM bookmarks WHERE stage>=3 AND published_at IS NOT NULL AND slug IS NOT NULL AND slug<>'' AND ((${date}),id) ${comparison} (?,?) AND (${date}) ${comparison}= ? ORDER BY (${date}) ${order},id ${order} LIMIT 1`).bind(current2.stamp, id, current2.stamp).first(), "lookup");
   const [prev, next] = await Promise.all([lookup("<", "DESC"), lookup(">", "ASC")]);
   return { prev, next };
 }
@@ -46494,7 +46491,7 @@ __name(mathMarkdown, "mathMarkdown");
 // src/public-content.js
 var md2 = mathMarkdown(new lib_default({ html: false, linkify: true, breaks: true, typographer: false }));
 var bookmarkPermalink = /* @__PURE__ */ __name((item) => item.slug ? "/bookmarks/" + encodeURIComponent(item.slug) + "/" : "/bookmarks/view/?id=" + encodeURIComponent(item.id), "bookmarkPermalink");
-var bookmarkDate = /* @__PURE__ */ __name((item) => (item.status_at || item.published_at || item.created_at || "").slice(0, 10), "bookmarkDate");
+var bookmarkDate = /* @__PURE__ */ __name((item) => (item.published_at || item.status_at || item.created_at || "").slice(0, 10), "bookmarkDate");
 function bookmarkTags(item, categories = []) {
   const byName = new Map(categories.map((t) => [t.name.toLowerCase(), t]));
   return (item.tags || []).map((name) => {
@@ -48833,15 +48830,14 @@ __name(api, "api");
 
 // src/feeds.js
 var siteTitle2 = "ChrisTorng \u5B78\u7FD2\u5929\u5730";
-var publicDay = /* @__PURE__ */ __name((item) => (item.status_at || item.published_at || item.created_at).slice(0, 10), "publicDay");
 function publicationDates(items) {
   const remaining = /* @__PURE__ */ new Map();
   for (const item of items) {
-    const day = publicDay(item);
+    const day = bookmarkDate(item);
     remaining.set(day, (remaining.get(day) || 0) + 1);
   }
   return items.map((item) => {
-    const day = publicDay(item);
+    const day = bookmarkDate(item);
     const rank = remaining.get(day);
     remaining.set(day, rank - 1);
     const baseline = Date.parse(day + "T00:00:00+08:00");
