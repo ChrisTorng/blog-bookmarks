@@ -46490,6 +46490,47 @@ __name(mathMarkdown, "mathMarkdown");
 
 // src/public-content.js
 var md2 = mathMarkdown(new lib_default({ html: false, linkify: true, breaks: true, typographer: false }));
+var siteOrigins = /* @__PURE__ */ new Set(["https://christorng.idv.tw", "https://blog-staging.christorng.idv.tw"]);
+function externalHttp(value) {
+  try {
+    const url = new URL(value);
+    return /^https?:$/.test(url.protocol) && !siteOrigins.has(url.origin);
+  } catch {
+    return false;
+  }
+}
+__name(externalHttp, "externalHttp");
+var externalAttributes = ' target="_blank" rel="noopener noreferrer" data-external-link="true"';
+function externalMark(mode) {
+  if (mode === "rss") return '<span aria-hidden="true" data-external-link-icon="true"> \u2197</span>';
+  return '<svg xmlns="http://www.w3.org/2000/svg" class="bookmark-external-link-icon" data-external-link-icon="true" aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-.1em;margin-inline-start:.18em;flex:none"><path d="M11 4h5v5m0-5-7 7m4-3v7H5V7h7"/></svg>';
+}
+__name(externalMark, "externalMark");
+var outsideAttrs = /* @__PURE__ */ __name((url) => externalHttp(url) ? externalAttributes : "", "outsideAttrs");
+var outsideMark = /* @__PURE__ */ __name((url, mode) => externalHttp(url) ? externalMark(mode) : "", "outsideMark");
+md2.renderer.rules.link_open = (tokens, i2, options, env, self) => {
+  const token = tokens[i2];
+  const value = token.attrGet("href");
+  try {
+    const url = new URL(value, env.baseUrl);
+    token.attrSet("href", ["http:", "https:", "mailto:"].includes(url.protocol) ? url.href : "#");
+    if (externalHttp(url)) {
+      token.attrSet("target", "_blank");
+      token.attrSet("rel", "noopener noreferrer");
+      token.attrSet("data-external-link", "true");
+    }
+  } catch {
+    token.attrSet("href", "#");
+  }
+  return self.renderToken(tokens, i2, options);
+};
+md2.renderer.rules.link_close = (tokens, i2, options, env, self) => {
+  let j = i2 - 1;
+  while (j >= 0 && tokens[j].type !== "link_open") j--;
+  const label = tokens.slice(j + 1, i2);
+  const mark = j >= 0 && tokens[j].attrGet("data-external-link") === "true" && label.some((t) => t.type === "text" && t.content.trim() || t.type === "code_inline" || t.type === "math_inline") ? externalMark(env.mathMode) : "";
+  return mark + self.renderToken(tokens, i2, options);
+};
 var bookmarkPermalink = /* @__PURE__ */ __name((item) => item.slug ? "/bookmarks/" + encodeURIComponent(item.slug) + "/" : "/bookmarks/view/?id=" + encodeURIComponent(item.id), "bookmarkPermalink");
 var bookmarkDate = /* @__PURE__ */ __name((item) => (item.published_at || item.status_at || item.created_at || "").slice(0, 10), "bookmarkDate");
 function bookmarkTags(item, categories = []) {
@@ -46517,7 +46558,7 @@ function bookmarkSource(url) {
   }
 }
 __name(bookmarkSource, "bookmarkSource");
-function alternateSource(item) {
+function alternateSource(item, mathMode) {
   try {
     const url = new URL(item.redirect_url || item.preferred_url);
     const original = new URL(item.url);
@@ -46528,13 +46569,13 @@ function alternateSource(item) {
     let label = host;
     if (host === "web.archive.org") label = "Web Archive";
     else if (archiveTodayHost.test(host)) label = "Archive.today";
-    return '<p class="mt-1 text-xs text-gray-600 dark:text-gray-300">\u66FF\u4EE3\u7DB2\u5740 <a href="' + esc(url.href) + '" target="_blank" rel="noopener noreferrer" class="text-primary-500 hover:text-primary-600 underline" style="overflow-wrap:anywhere">' + esc(label) + "</a></p>";
+    return '<p class="mt-1 text-xs text-gray-600 dark:text-gray-300">\u66FF\u4EE3\u7DB2\u5740 <a href="' + esc(url.href) + '"' + outsideAttrs(url) + ' class="text-primary-500 hover:text-primary-600 underline" style="overflow-wrap:anywhere">' + esc(label) + outsideMark(url, mathMode) + "</a></p>";
   } catch {
     return "";
   }
 }
 __name(alternateSource, "alternateSource");
-function bookmarkReferences(item) {
+function bookmarkReferences(item, mathMode = "web") {
   const links = (item.references || []).filter((ref) => {
     try {
       return ["http:", "https:"].includes(new URL(ref.url).protocol);
@@ -46546,13 +46587,13 @@ function bookmarkReferences(item) {
   return '<div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm" aria-label="\u5EF6\u4F38\u53C3\u8003\u7DB2\u5740">' + links.map((ref) => {
     const hn = ref.kind === "hacker-news";
     const label = hn ? "Hacker News \u7559\u8A00" : ref.title || new URL(ref.url).hostname;
-    const icon = hn ? '<img src="https://news.ycombinator.com/favicon.ico" width="16" height="16" alt="" loading="lazy" class="h-4 w-4 shrink-0">' : '<span aria-hidden="true">\u2197</span>';
-    return '<a href="' + esc(ref.url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(hn ? ref.title || label : label) + '" class="inline-flex max-w-full min-w-0 items-center gap-1.5 text-primary-500 hover:text-primary-600">' + icon + '<span class="min-w-0 break-words">' + esc(label) + "</span></a>";
+    const icon = hn ? '<img src="https://news.ycombinator.com/favicon.ico" width="16" height="16" alt="" loading="lazy" class="h-4 w-4 shrink-0">' : "";
+    return '<a href="' + esc(ref.url) + '"' + outsideAttrs(ref.url) + ' title="' + esc(hn ? ref.title || label : label) + '" class="inline-flex max-w-full min-w-0 items-center gap-1.5 text-primary-500 hover:text-primary-600">' + icon + '<span class="min-w-0 break-words">' + esc(label) + outsideMark(ref.url, mathMode) + "</span></a>";
   }).join("") + "</div>";
 }
 __name(bookmarkReferences, "bookmarkReferences");
 function renderSummary(markdown, baseUrl, mathMode = "web") {
-  return md2.render(String(markdown || ""), { mathMode }).replace(/\b(href|src)="([^"]*)"/gi, (full, attr, encoded) => {
+  return md2.render(String(markdown || ""), { mathMode, baseUrl }).replace(/\b(src)="([^"]*)"/gi, (full, attr, encoded) => {
     const value = encoded.replaceAll("&amp;", "&");
     try {
       const u = new URL(value, baseUrl);
@@ -46582,7 +46623,7 @@ function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", perma
   const hasReading = item.reading_summary?.summary;
   const remaining = Number.isFinite(item.reading_summary?.reduction_percent) ? Math.max(0, 100 - item.reading_summary.reduction_percent) : null;
   const readingLabel = remaining !== null && remaining <= 100 ? "\u539F\u6587\u7E2E\u6E1B\u81F3 " + remaining + "% \u7CBE\u8B80\u6458\u8981" : "\u7CBE\u8B80\u6458\u8981";
-  const english = '<p class="mt-1 text-sm leading-snug"><a class="text-primary-500 hover:text-primary-600" href="' + esc(target) + '" target="_blank" rel="noopener noreferrer">' + renderMathTitle(item.title_original && item.title_original !== item.title ? item.title_original : "\u958B\u555F\u539F\u6587", mathMode) + "</a></p>";
+  const english = '<p class="mt-1 text-sm leading-snug"><a class="text-primary-500 hover:text-primary-600" href="' + esc(target) + '"' + outsideAttrs(target) + ">" + renderMathTitle(item.title_original && item.title_original !== item.title ? item.title_original : "\u958B\u555F\u539F\u6587", mathMode) + outsideMark(target, mathMode) + "</a></p>";
   let image2 = null;
   try {
     const uri = new URL(item.image_url || "");
@@ -46590,7 +46631,7 @@ function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", perma
       image2 = uri.href;
   } catch {
   }
-  const thumbnail = image2 ? '<a href="' + esc(target) + '" target="_blank" rel="noopener noreferrer" class="bookmark-image mt-2 block w-full max-w-56 md:max-w-none" aria-label="\u958B\u555F\u539F\u59CB\u6587\u7AE0"><img src="' + esc(image2) + '" alt="" width="176" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="max-h-40 w-full rounded-md object-contain" style="max-width:100%;height:auto;max-height:160px;object-fit:contain"></a>' : "";
+  const thumbnail = image2 ? '<a href="' + esc(target) + '"' + outsideAttrs(target) + ' class="bookmark-image mt-2 block w-full max-w-56 md:max-w-none" aria-label="\u958B\u555F\u539F\u59CB\u6587\u7AE0"><img src="' + esc(image2) + '" alt="" width="176" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="max-h-40 w-full rounded-md object-contain" style="max-width:100%;height:auto;max-height:160px;object-fit:contain"></a>' : "";
   const imageFallback = mathMode === "rss" && image2 && /\.webp$/i.test(new URL(image2).pathname) ? '<p class="bookmark-rss-image-fallback" style="margin:3px 0 8px;font-size:small"><a href="' + esc(destination) + '">\u5728\u7DB2\u7AD9\u770B\u5716\u7247</a></p>' : "";
   const shortSummary = item.summary ? renderSummary(item.summary, item.url, mathMode) : "";
   const readingLink = layout === "list" && hasReading ? '<a class="bookmark-reading-link text-primary-500" href="' + esc(destination + "#reading-summary") + '">' + readingLabel + "</a>" : "";
@@ -46607,7 +46648,7 @@ function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", perma
   const status = item.status !== 3 && item.status !== 4 ? '<span class="text-gray-500">\u672A\u516C\u958B</span>' : "";
   const adminLink = showAdminLink && item.id ? '<a class="text-gray-500 hover:text-primary-500" href="/bookmarks/admin/?edit=' + encodeURIComponent(item.id) + '" target="_blank" rel="noopener noreferrer">\u5F8C\u53F0\u7BA1\u7406 \u2197</a>' : "";
   const relatedNotes = relatedNotesHtml ? '<aside aria-label="\u5F15\u7528\u96A8\u7B46" class="mt-3 min-w-0 rounded-r-lg border-l-4 border-primary-500 bg-gray-50/60 px-3 py-2 dark:bg-gray-800/40"><hr><p><strong>\u5F15\u7528\u96A8\u7B46</strong></p>' + relatedNotesHtml + "</aside>" : "";
-  const html2 = '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700"><div class="entry-meta ' + (topMeta ? "" : "mb-2 flex flex-wrap items-center gap-3 ") + 'text-xs"><time class="text-gray-500" datetime="' + esc(date) + '">' + esc(displayDate) + "</time>" + tagLine + status + adminLink + '</div><div class="bookmark-layout bookmark-layout-' + (layout === "detail" ? "detail" : "list") + (image2 ? " bookmark-layout-with-image" : "") + '"><' + headingTag + ' class="' + headingClass + 'bookmark-heading text-xl leading-snug font-bold">' + star + '<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + esc(destination) + '">' + renderMathTitle(item.title, mathMode) + "</a></" + headingTag + '><div class="bookmark-origin min-w-0">' + english + '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">' + bookmarkSource(item.url) + "</div>" + alternateSource(item) + "</div>" + thumbnail + imageFallback + summary + "</div>" + reading + bookmarkReferences(item) + relatedNotes + "</article>";
+  const html2 = '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700"><div class="entry-meta ' + (topMeta ? "" : "mb-2 flex flex-wrap items-center gap-3 ") + 'text-xs"><time class="text-gray-500" datetime="' + esc(date) + '">' + esc(displayDate) + "</time>" + tagLine + status + adminLink + '</div><div class="bookmark-layout bookmark-layout-' + (layout === "detail" ? "detail" : "list") + (image2 ? " bookmark-layout-with-image" : "") + '"><' + headingTag + ' class="' + headingClass + 'bookmark-heading text-xl leading-snug font-bold">' + star + '<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + esc(destination) + '">' + renderMathTitle(item.title, mathMode) + "</a></" + headingTag + '><div class="bookmark-origin min-w-0">' + english + '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">' + bookmarkSource(item.url) + "</div>" + alternateSource(item, mathMode) + "</div>" + thumbnail + imageFallback + summary + "</div>" + reading + bookmarkReferences(item, mathMode) + relatedNotes + "</article>";
   return mathMode === "rss" ? html2.replace(/<img\b[^>]*>/gi, (tag) => tag.replace(/\s+(?:loading|decoding)=("[^"]*"|'[^']*')/gi, "")) : html2;
 }
 __name(bookmarkArticleHtml, "bookmarkArticleHtml");
