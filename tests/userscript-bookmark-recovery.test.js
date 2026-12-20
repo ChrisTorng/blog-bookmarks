@@ -1,0 +1,106 @@
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+const source=readFileSync(new URL('../tampermonkey/BlogBookmarks.user.js',import.meta.url),'utf8');
+const script=source.split('// BEGIN READING_INSIGHTS')[1].split('// END READING_INSIGHTS')[0];
+const id='d8d93c1b-bfc7-4aa9-926e-9f638e8132fc';
+const origin='https://christorng.idv.tw/bookmarks/admin/';
+
+class Element {
+ constructor(tag){
+  this.tagName=tag;this.children=[];this.attributes=new Map();this.listeners=new Map();this.dataset={};
+  this.style={values:new Map(),setProperty:(k,v)=>this.style.values.set(k,v),removeProperty:k=>this.style.values.delete(k)};
+ }
+ addEventListener(type,fn){this.listeners.set(type,fn);}
+ click(){return this.listeners.get('click')?.();}
+ append(...nodes){for(const node of nodes){this.children.push(node);node.parentElement=this;}}
+ replaceChildren(...nodes){this.children=[];this.append(...nodes);}
+ attachShadow(){return this.root=new Element('shadow');}
+ setAttribute(k,v){this.attributes.set(k,v);}
+ getAttribute(k){return this.attributes.get(k);}
+ removeAttribute(k){this.attributes.delete(k);}
+ hasAttribute(k){return this.attributes.has(k);}
+ contains(n){return n===this||this.children.some(e=>e.contains?.(n));}
+ matches(arg){return arg===':popover-open'&&this.popped;}
+ showPopover(){this.popped=true;}
+ hidePopover(){this.popped=false;}
+ querySelector(){return null;}
+}
+
+function install({answer=()=>({status:403,value:{error:'測試失敗'}}),header=false}={}){
+ const commands=new Map(),requests=[];
+ const html=new Element('html'),body=new Element('body'),siteHeader=new Element('header');
+ html.append(body);body.append(siteHeader);
+ siteHeader.getBoundingClientRect=()=>({top:0,bottom:80,height:80});
+ const window={addEventListener(){},requestAnimationFrame(fn){fn();},getComputedStyle(e){return e===siteHeader?{position:'fixed'}:{visibility:'visible'};}};
+ window.top=window;
+ const doc={documentElement:html,body,title:'Test article',readyState:'complete',referrer:'',
+  createElement:tag=>new Element(tag),addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[],
+  elementFromPoint(){return header?siteHeader:html.children[1];}};
+ runInNewContext(script,{
+  window,document:doc,location:new URL('https://example.test/news'),innerWidth:390,innerHeight:750,URL,
+  GM_getValue:(_key,fallback)=>typeof fallback==='string'?'synthetic-secret':fallback,
+  GM_registerMenuCommand(label,fn){commands.set(label,fn);},
+  GM_xmlhttpRequest(options){
+   const payload=JSON.parse(options.data);
+   requests.push(payload.mode);
+   const {status=200,value}=answer(payload);
+   options.onload({status,responseText:JSON.stringify(value)});
+  },
+  verifiedBookmarkMoves:()=>null, astronomyArticleRoot:()=>null,lessWrongArticleRoot:()=>null,
+  isLessWrongPost:()=>false,msnBookmarkArticleText:()=>null, structuredBookmarkText:()=>'',manualBookmarkPageText:()=>'',
+  setInterval:()=>0,clearInterval(){},setTimeout
+ });
+ const host=html.children[1], [,toggle,panel]=host.root.children;
+ const [head,status,links,actions]=panel.children;
+ const [,collapse,close]=head.children;
+ return {commands,host,toggle,panel,status,links,actions,collapse,close,requests};
+}
+const tick=()=>new Promise(resolve=>setTimeout(resolve,20));
+const hrefs=controls=>controls.links.children.map(l=>l.href);
+
+test('failed lookup opens errors and both management links; ! and menu do not retry by themselves',async()=>{
+ const controls=install(),{toggle,panel,status,requests,close,collapse,actions,commands,host}=controls;
+ toggle.click();
+ await tick();
+ assert.equal(panel.hidden,false);
+ assert.equal(toggle.textContent,'!');
+ assert.equal(status.textContent,'測試失敗');
+ assert.deepEqual(hrefs(controls),[origin,origin+'quick/']);
+ assert.deepEqual(requests,['lookup']);
+ collapse.click();assert.equal(toggle.hidden,false);
+ toggle.click();assert.equal(panel.hidden,false);
+ assert.equal(host.popped,true);
+ assert.deepEqual(requests,['lookup']);
+ close.click();assert.equal(host.style.values.get('display'),'none');
+ assert.equal(host.hasAttribute('popover'),false);
+ commands.get('書籤管理：顯示／恢復')();
+ assert.equal(host.popped,true);
+ assert.equal(panel.hidden,false);
+ assert.deepEqual(requests,['lookup']);
+ actions.children[0].click();await tick();
+ assert.deepEqual(requests,['lookup','lookup']);
+});
+
+test('failed extraction links straight to the known bookmark without publishing',async()=>{
+ const controls=install({answer:()=>({value:{item:{id,status:0,tags:[]},ready:false}})});
+ controls.toggle.click();
+ await tick();
+ assert.equal(controls.panel.hidden,false);
+ assert.match(controls.status.textContent,/尚無可辨識的正文/);
+ assert.deepEqual(hrefs(controls),[origin+'?id='+id,origin+'quick/?id='+id]);
+ assert.deepEqual(controls.requests,['lookup']);
+});
+
+test('moving below an overlapping header preserves the one-click publish path',async()=>{
+ const controls=install({header:true,answer:({mode})=>({value:{item:{id,status:mode==='status'?3:0,tags:['ai']},ready:true}})});
+ assert.equal(controls.host.style.values.get('top'),'88px');
+ controls.toggle.click();
+ await tick();
+ assert.equal(controls.panel.hidden,false);
+ assert.equal(controls.toggle.textContent,'●');
+ assert.equal(controls.host.style.values.get('top'),'88px');
+ assert.deepEqual(controls.requests,['lookup','status']);
+});

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.64
+// @version      0.5.65
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -96,7 +96,7 @@ const tmWebdiagControl = (function register(record) {
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
     return { enabled, read, save, choice, identity, validId, protectedId, fresh };
-})({"name":"Blog Bookmarks","version":"0.5.64","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.65","namespace":"https://christorng.idv.tw/","bundledIn":null});
 if (!tmWebdiagControl.enabled) return;
 // END TM SCRIPT VERSION REGISTRY
 
@@ -2993,7 +2993,7 @@ function manualBookmarkPageText() {
   const result=(semantic.length?semantic:ranked).sort((a,b)=>b.text.length-a.text.length)[0];
   return result?.text||structuredBookmarkText()||(manual?manualBookmarkPageText():'');
  }
- let pageItem=null,pageChecked=false,pageBusy=false,pageError='',pageActions,pageState,pageImage,pageReady=false,pagePhase='';
+ let pageItem=null,pageChecked=false,pageBusy=false,pageError='',pageActions,pageState,pageImage,fullManage,pageReady=false,pagePhase='';
  let source='',host,root,icon,panel,body,meta,retry,manage,expanded=false,hidden=false,touched=false,data=null,busy=false,lastError='',partialSummary='',starting=false,started=false,attempt=0,pollTimer;
  // A viewport scale change during page load, responsive layout, or browser
  // toolbar motion is not a pinch. Only an actual multi-touch gesture may
@@ -3054,8 +3054,8 @@ function manualBookmarkPageText() {
     }
    }
    expanded=true;
-  }catch(e){pageError=e.message;pageChecked=false;}
-  finally{pageBusy=false;pagePhase='';render();if(expanded)place();}
+  }catch(e){pageError=e.message||'書籤處理失敗';pageChecked=false;expanded=true;}
+  finally{pageBusy=false;pagePhase='';render();place();}
  }
  async function pageOperation(mode,status){
   if(pageBusy)return;
@@ -3065,8 +3065,8 @@ function manualBookmarkPageText() {
    if(mode==='capture')extra=capturePayload();
    else if(mode==='status')extra={status};
    acceptPage(await pageRequest(mode,extra));
-  }catch(e){pageError=e.message;}
-  finally{pageBusy=false;render();}
+  }catch(e){pageError=e.message||'書籤處理失敗';expanded=true;}
+  finally{pageBusy=false;render();place();}
  }
  function renderPageActions(){
   pageActions.replaceChildren();
@@ -3074,6 +3074,7 @@ function manualBookmarkPageText() {
   const label=['待閱讀','待處理','不公開','已公開','已推薦','延後處理'][status];
   pageState.textContent=pageBusy?'正在處理書籤（擷取、摘要、分類或儲存）…':pageError||(pageItem?label+' · '+(pageItem.tags||[]).join('、'):'尚未加入書籤');
   const add=(label,fn,disabled=false)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=pageBusy||disabled;b.addEventListener('click',fn);pageActions.append(b);};
+  if(pageError){add('重試書籤處理',()=>void publishPage());return;}
   if(!pageChecked){add('公開書籤',()=>void publishPage());return;}
   if(!pageItem){add('加入書籤 · 產生摘要與分類',()=>void publishPage());return;}
   if(status<2||status===5){
@@ -3092,6 +3093,44 @@ function manualBookmarkPageText() {
  }
  function viewport(){const v=window.visualViewport;return {w:v?.width||innerWidth,h:v?.height||innerHeight,x:v?.offsetLeft||0,y:v?.offsetTop||0,s:Math.max(1,Math.min(4,1/(v?.scale||1)))};}
  function syncVisibility(){if(host)host.style.setProperty('display',hidden?'none':'block','important');}
+ function releaseRaisedPanel(){
+  if(!host?.hasAttribute('popover'))return;
+  try{if(host.matches(':popover-open'))host.hidePopover();}catch{}
+  host.removeAttribute('popover');
+ }
+ function restorePanel(){
+  if(!host){
+   if(!document.body){document.addEventListener('DOMContentLoaded',restorePanel,{once:true});return;}
+   void begin(true);return;
+  }
+  hidden=false;touched=true;expanded=true;
+  render();
+  // Browser top layer gives the explicit recovery action a path past a site
+  // header/modal even when the page uses the maximum CSS z-index.
+  if(typeof host.showPopover==='function'){
+   releaseRaisedPanel();
+   host.setAttribute('popover','manual');
+   try{host.showPopover();}catch{host.removeAttribute('popover');}
+  }
+  place();
+ }
+ function headerBelow(left,top,scale,v){
+  if(hidden||host.hasAttribute('popover')||!document.elementFromPoint)return top;
+  // Respect the intentional scroll-hide policy and do not use a page dialog
+  // as an anchor. Only move down for a short sticky/fixed strip covering us.
+  if(window.getComputedStyle?.(host)?.visibility==='hidden')return top;
+  const hit=document.elementFromPoint(left+16*scale,top+16*scale);
+  if(!hit||hit===host||host.contains(hit))return top;
+  for(let el=hit,depth=0;el&&depth<8;el=el.parentElement,depth++){
+   if(el===document.body||el===document.documentElement)break;
+   const position=window.getComputedStyle?.(el)?.position;
+   if(position!=='sticky'&&position!=='fixed')continue;
+   const bounds=el.getBoundingClientRect(),next=bounds.bottom+8*scale;
+   if(bounds.top<=top+16*scale&&bounds.height<=v.h/3&&next+40*scale<=v.y+v.h)
+    return next;
+  }
+  return top;
+ }
  function place(){
   if(!host)return;
   const currentScale=window.visualViewport?.scale||1,currentOrientation=window.screen?.orientation?.type;
@@ -3108,22 +3147,24 @@ function manualBookmarkPageText() {
    host.style.setProperty('left',documentAnchor.x+'px','important');host.style.setProperty('top',documentAnchor.y+'px','important');
    return;
   }
-  const v=viewport(),scale=v.s,left=v.x+8*scale,top=v.y+8*scale;
+  const v=viewport(),scale=v.s,left=v.x+8*scale,baseTop=v.y+8*scale;
   const scrollX=window.scrollX||0,scrollY=window.scrollY||0;
-  documentAnchor={x:left+scrollX,y:top+scrollY};
   host.style.setProperty('position','fixed','important');
-  host.style.setProperty('left',left+'px','important');host.style.setProperty('top',top+'px','important');
+  host.style.setProperty('left',left+'px','important');host.style.setProperty('top',baseTop+'px','important');
   host.style.setProperty('transform','scale('+scale+')','important');
+  const top=headerBelow(left,baseTop,scale,v);
+  if(top!==baseTop)host.style.setProperty('top',top+'px','important');
+  documentAnchor={x:left+scrollX,y:top+scrollY};
   host.style.setProperty('transform-origin','top left','important');
   panel.style.width=Math.min(460,Math.max(100,v.w/scale-16))+'px';
   panel.style.left='0px';panel.style.top='0px';panel.style.bottom='auto';
-  panel.style.maxHeight=Math.max(75,v.h/scale-16)+'px';
+  panel.style.maxHeight=Math.max(75,(v.y+v.h-top)/scale-8)+'px';
  }
  const svg='<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10l4 4v14H5z"/><path d="M14 3v5h5M8 12h8M8 16h8"/></svg>';
  function make(){
   if(host||!document.body)return;
   host=document.createElement('div');host.id='tm-reading-insights';host.className='notranslate';host.setAttribute('translate','no');
-  host.style.cssText='position:fixed!important;z-index:2147483639!important;width:32px!important;height:32px!important;display:block!important;pointer-events:none!important;margin:0!important;padding:0!important;transform:none!important;';
+  host.style.cssText='position:fixed!important;z-index:2147483639!important;width:32px!important;height:32px!important;inset:auto!important;display:block!important;pointer-events:none!important;margin:0!important;padding:0!important;border:0!important;background:transparent!important;overflow:visible!important;transform:none!important;';
   root=host.attachShadow({mode:'closed'});
   const style=document.createElement('style');style.textContent=':host{color-scheme:light dark;font:16px/1.55 system-ui,sans-serif;color:CanvasText}button{font:inherit;color:inherit;cursor:pointer;border:1px solid color-mix(in srgb,CanvasText 22%,transparent);border-radius:7px;background:Canvas;padding:4px;min-width:38px;min-height:38px}#toggle{display:grid;place-items:center;box-sizing:border-box;width:32px;height:32px;min-width:32px;min-height:32px;opacity:.86;pointer-events:auto;box-shadow:0 1px 4px #0003;padding:0}#toggle:hover,#toggle:focus-visible{opacity:1}#toggle[data-busy=true]{outline:2px dotted currentColor;animation:tm-bookmark-progress 1s linear infinite}@keyframes tm-bookmark-progress{50%{outline-color:transparent}}section{position:absolute;box-sizing:border-box;width:min(420px,calc(100vw - 16px));background:Canvas;border:1px solid color-mix(in srgb,CanvasText 22%,transparent);border-radius:10px;padding:10px 13px;box-shadow:0 3px 16px #0003;overflow:auto;overscroll-behavior:contain;pointer-events:auto}section[hidden],img[hidden]{display:none!important}header{display:flex;align-items:center;gap:5px;position:sticky;top:-10px;background:Canvas;z-index:1;padding:3px 0}header{padding-right:38px}#toggle[hidden]{display:none!important}strong{flex:1}#meta{font-size:12px;opacity:.9;margin:3px 0 8px}#meta .reading-bar{display:flex;height:8px;background:#64748b;border-radius:4px;overflow:hidden;justify-content:flex-end;margin-bottom:4px}#meta .reading-bar span{height:100%;background:#22a06b}#meta .reading-labels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;white-space:nowrap;font-size:clamp(9px,3vw,12px);font-variant-numeric:tabular-nums}#meta .reading-labels span:nth-child(2){text-align:center}#meta .reading-labels span:last-child{text-align:right}#body a{color:LinkText;text-decoration:underline}#body{overflow-wrap:anywhere;font-size:16px;line-height:1.6}#body p{margin:.55em 0}#body h1,#body h2,#body h3,#body h4{font-size:1.12em;line-height:1.35;margin:.85em 0 .35em}#body ul,#body ol{padding-inline-start:1.35em;margin:.4em 0}#body li{margin:.3em 0}#body code{white-space:pre-wrap;background:color-mix(in srgb,CanvasText 9%,Canvas);border-radius:3px;padding:0 .15em}#body pre{white-space:pre-wrap;margin:.5em 0}#body blockquote{margin:.5em 0;padding-inline-start:.7em;border-inline-start:3px solid currentColor}#retry{margin-top:8px;width:100%}#retry[hidden]{display:none!important}';
   icon=document.createElement('button');icon.id='toggle';icon.type='button';icon.innerHTML=svg;icon.title='書籤管理';icon.setAttribute('aria-label',icon.title);
@@ -3133,43 +3174,43 @@ function manualBookmarkPageText() {
   const close=document.createElement('button');close.type='button';close.textContent='×';close.title='隱藏本頁圖示';close.setAttribute('aria-label',close.title);
   head.append(title,collapse,close);meta=document.createElement('div');meta.id='meta';body=document.createElement('div');body.id='body';body.setAttribute('aria-live','polite');
   retry=document.createElement('button');retry.id='retry';retry.type='button';retry.textContent='產生精讀摘要';retry.hidden=true;
-  manage=document.createElement('button');manage.type='button';manage.textContent='快速書籤管理 ↗';manage.style.cssText='width:100%;margin:4px 0 8px';
-  manage.addEventListener('click',()=>void openBookmark());
+  const manageLinks=document.createElement('nav');manageLinks.setAttribute('aria-label','開啟書籤後台');
+  manageLinks.style.cssText='display:flex;flex-wrap:wrap;gap:6px 12px;margin:4px 0 8px';
+  function managementLink(label){
+   const link=document.createElement('a');link.textContent=label;link.target='_blank';link.rel='noopener noreferrer';
+   link.style.cssText='color:LinkText;text-decoration:underline;padding:4px 0;overflow-wrap:anywhere';
+   manageLinks.append(link);return link;
+  }
+  fullManage=managementLink('完整書籤管理 ↗');
+  manage=managementLink('快速書籤管理 ↗');
   pageState=document.createElement('div');pageState.setAttribute('aria-live','polite');pageState.style.cssText='font-size:13px;margin:4px 0';
   pageActions=document.createElement('div');pageActions.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px';
   pageImage=document.createElement('img');pageImage.alt='書籤圖片';pageImage.hidden=true;pageImage.referrerPolicy='no-referrer';pageImage.style.cssText='display:block;float:right;max-width:35%;max-height:110px;object-fit:contain;margin:0 0 6px 8px;border-radius:4px';pageImage.addEventListener('error',()=>{pageImage.hidden=true;});
-  panel.append(head,pageState,manage,pageActions,meta,pageImage,body,retry);root.append(style,icon,panel);document.documentElement.append(host);
-  icon.addEventListener('click',()=>{touched=true;if(pageBusy)return;if(!isPublished()||!pageChecked){void publishPage();return;}expanded=!expanded;render();});
+  panel.append(head,pageState,manageLinks,pageActions,meta,pageImage,body,retry);root.append(style,icon,panel);document.documentElement.append(host);
+  icon.addEventListener('click',()=>{touched=true;if(pageBusy)return;if(pageError){restorePanel();return;}if(!isPublished()||!pageChecked){void publishPage();return;}expanded=!expanded;render();place();});
   collapse.addEventListener('click',()=>{touched=true;expanded=false;render();});
   close.addEventListener('click',()=>{touched=true;hidden=true;expanded=false;render();});
   retry.addEventListener('click',()=>{touched=true;expanded=true;void generate(true);});
-  window.addEventListener('scroll',place,{passive:true});window.addEventListener('resize',place,{passive:true});window.visualViewport?.addEventListener('resize',place,{passive:true});window.visualViewport?.addEventListener('scroll',place,{passive:true});
+  let placementQueued=false;
+  const queuePlacement=()=>{
+   if(!window.requestAnimationFrame){place();return;}
+   if(placementQueued)return;
+   placementQueued=true;
+   window.requestAnimationFrame(()=>{placementQueued=false;place();});
+  };
+  window.addEventListener('scroll',queuePlacement,{passive:true});window.addEventListener('resize',queuePlacement,{passive:true});window.visualViewport?.addEventListener('resize',queuePlacement,{passive:true});window.visualViewport?.addEventListener('scroll',queuePlacement,{passive:true});
   document.addEventListener('touchstart',startPinch,{capture:true,passive:true});
   document.addEventListener('touchmove',startPinch,{capture:true,passive:true});
   document.addEventListener('touchend',endPinch,{capture:true,passive:true});
   document.addEventListener('touchcancel',endPinch,{capture:true,passive:true});
   window.addEventListener('pageshow',place);window.addEventListener('focus',place);
-  render();place();
+  render();place();queuePlacement();
  }
- async function openBookmark(){
-  if(pageItem?.id){openTab('https://christorng.idv.tw/bookmarks/admin/quick/?id='+encodeURIComponent(pageItem.id));return;}
-  manage.disabled=true;manage.textContent='查詢書籤中…';
-  try{
-   const items=await new Promise((resolve,reject)=>GM_xmlhttpRequest({
-    method:'POST',url:endpoint.replace(/\/reading$/,'/status'),anonymous:true,redirect:'error',timeout:15000,
-    headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},
-    data:JSON.stringify({urls:[source]}),
-    onload:r=>{try{if(r.status<200||r.status>=300)throw Error('HTTP '+r.status);resolve(JSON.parse(r.responseText));}catch(e){reject(e);}},
-    onerror:()=>reject(Error('無法查詢書籤')),ontimeout:()=>reject(Error('查詢逾時'))
-   }));
-   const id=items?.[0]?.id;
-   if(!id){manage.textContent='尚未加入或正在新增，請重試';return;}
-   const url='https://christorng.idv.tw/bookmarks/admin/quick/?id='+encodeURIComponent(id);
-   if(typeof GM_openInTab==='function')GM_openInTab(url,{active:true,insert:true});
-   else window.open(url,'_blank','noopener');
-   manage.textContent='快速書籤管理 ↗';
-  }catch(e){manage.textContent='查詢失敗，按此重試';}
-  finally{manage.disabled=false;}
+ function updateManagementLinks(){
+  const id=String(pageItem?.id||'');
+  const query=/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)?'?id='+encodeURIComponent(id):'';
+  fullManage.href='https://christorng.idv.tw/bookmarks/admin/'+query;
+  manage.href='https://christorng.idv.tw/bookmarks/admin/quick/'+query;
  }
  function renderReadingMarkdown(target,text){
   const frag=document.createDocumentFragment();
@@ -3250,12 +3291,13 @@ function manualBookmarkPageText() {
   // Other installed versions of the shared scroll controller may use the old selector.
   if(pageBusy){host.style.setProperty('translate','none','important');host.style.setProperty('visibility','visible','important');}
   else{host.style.removeProperty('translate');host.style.removeProperty('visibility');}
+  if(!expanded)releaseRaisedPanel();
   syncVisibility();panel.hidden=!expanded;icon.hidden=expanded;icon.setAttribute('aria-expanded',String(expanded));icon.dataset.busy=String(pageBusy||busy||!!data?.generating);
   renderPageActions();
-  manage.hidden=!pageItem&&!data?.tracked;
+  updateManagementLinks();
   icon.textContent=isPublished()?'●':pageItem?'○':pageError?'!':'?';
   icon.style.color=pageError?'#c43d32':isPublished()||pageItem?'#22a06b':'';
-  icon.title=pageBusy?pagePhase:pageError?'處理失敗：'+pageError+'（按一下重試）':isPublished()?'已公開 · 檢視書籤':'按一下公開書籤';
+  icon.title=pageBusy?pagePhase:pageError?'處理失敗：'+pageError+'（按一下查看處理方式）':isPublished()?'已公開 · 檢視書籤':'按一下公開書籤';
   icon.setAttribute('aria-label',icon.title);
   if(pageError)icon.textContent='!';
   if(pageBusy&&!pageItem)icon.textContent='?';
@@ -3316,11 +3358,11 @@ function manualBookmarkPageText() {
   starting=true;
   try{
    source=currentUrl();if(!source)return;
-   make();started=true;
-   if(manual){expanded=true;render();}
+   make();started=Boolean(host);
+   if(manual&&host)restorePanel();
   }finally{starting=false;}
  }
- if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('書籤管理：顯示／恢復',()=>{if(host){hidden=false;touched=true;expanded=true;render();}else void begin(true);});
+ if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('書籤管理：顯示／恢復',restorePanel);
  function scan(){if(!started&&!host)void begin();}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',scan,{once:true});else scan();
  window.addEventListener('pageshow',scan);window.addEventListener('focus',scan);
