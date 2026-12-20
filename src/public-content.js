@@ -100,6 +100,9 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
   const hasReading=item.reading_summary?.summary;
   const remaining=Number.isFinite(item.reading_summary?.reduction_percent)?Math.max(0,100-item.reading_summary.reduction_percent):null;
   const readingLabel=remaining!==null&&remaining<=100?'原文縮減至 '+remaining+'% 精讀摘要':'精讀摘要';
+  const onlinePage=(item.status===3||item.status===4)&&item.slug
+    ? '<p class="bookmark-online-page"><a class="text-primary-500 hover:text-primary-600" href="'+esc(bookmarkPermalink(item))+'">完整媒體及互動線上網頁</a></p>'
+    : '';
   const english='<p class="mt-1 text-sm leading-snug"><a class="text-primary-500 hover:text-primary-600" href="'+esc(target)+'" target="_blank" rel="noopener noreferrer">'+renderMathTitle(item.title_original && item.title_original!==item.title ? item.title_original : '開啟原文',mathMode)+'</a></p>';
   let image=null;
   try {
@@ -139,7 +142,7 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
     '<div class="bookmark-layout bookmark-layout-'+(layout==='detail'?'detail':'list')+(image?' bookmark-layout-with-image':'')+'">'+
     '<h1 class="bookmark-heading text-xl leading-snug font-bold">'+star+'<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="'+
     esc(destination)+'">'+renderMathTitle(item.title,mathMode)+'</a></h1>'+
-    '<div class="bookmark-origin min-w-0">'+english+
+    '<div class="bookmark-origin min-w-0">'+onlinePage+english+
     '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">'+
     bookmarkSource(item.url)+'</div>'+alternateSource(item)+'</div>'+thumbnail+imageFallback+summary+tagLine+'</div>'+reading+
     bookmarkReferences(item)+relatedNotes+'</article>';
