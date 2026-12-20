@@ -46901,10 +46901,15 @@ var lastRepairKey = "last_summary_repair";
 async function repairCandidates(db) {
   const [result, last] = await Promise.all([
     db.prepare("SELECT id,stage,title,title_original,title_zh,url,redirect_url,summary,created_at FROM bookmarks ORDER BY created_at ASC,id ASC").all(),
-    db.prepare("SELECT value,updated_at FROM bookmark_settings WHERE key=?").bind(lastRepairKey).first()
+    db.prepare(`SELECT s.updated_at AS repaired_at,b.id,b.title,b.title_original,b.url,b.summary
+      FROM bookmark_settings s
+      JOIN json_each(CASE WHEN json_valid(s.value) THEN s.value ELSE '[]' END) j
+      JOIN bookmarks b ON b.id=json_extract(CASE WHEN j.type='object' THEN j.value ELSE '{}' END,'$.id')
+      WHERE s.key=? ORDER BY j.key`).bind(lastRepairKey).all()
   ]);
   const items = result.results.filter((x) => needsSummaryRepair(x.summary));
-  const last_repair = last ? { repaired_at: last.updated_at, items: JSON.parse(last.value) } : null;
+  const recent = last.results.filter((row) => !needsSummaryRepair(row.summary));
+  const last_repair = recent.length ? { repaired_at: recent[0].repaired_at, items: recent.map(({ repaired_at, ...item }) => item) } : null;
   return { total: items.length, items, last_repair };
 }
 __name(repairCandidates, "repairCandidates");
@@ -47039,16 +47044,16 @@ async function commitArticleSummary(env, id, { content, description }) {
   const summary = description ?? await summarizeSubmittedArticle(env, item, content);
   if (summary.length > 5e3 || needsSummaryRepair(summary)) throw Error("\u4F86\u6E90\u6458\u8981\u672A\u901A\u904E\u54C1\u8CEA\u6AA2\u67E5");
   const repaired_at = (/* @__PURE__ */ new Date()).toISOString();
-  const [update, log] = await env.DB.batch([
+  const [update] = await env.DB.batch([
     env.DB.prepare("UPDATE bookmarks SET summary=?,updated_at=? WHERE id=? AND summary IS ?").bind(summary, repaired_at, id, item.summary ?? null),
     env.DB.prepare(`INSERT INTO bookmark_settings(key,value,updated_at)
-      SELECT ?,json_array(json_object('id',id,'title',title,'title_original',title_original,'url',url,'summary',summary)),?
+      SELECT ?,json_array(json_object('id',id)),?
       FROM bookmarks WHERE id=? AND changes()=1
-      ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
-      RETURNING value`).bind(lastRepairKey, repaired_at, id)
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`).bind(lastRepairKey, repaired_at, id)
   ]);
   if (!update.meta.changes) throw Error("\u6458\u8981\u5DF2\u88AB\u5176\u4ED6\u64CD\u4F5C\u66F4\u65B0\uFF0C\u8ACB\u91CD\u65B0\u6574\u7406");
-  return { id, summary, saved: true, last_repair: { repaired_at, items: JSON.parse(log.results[0].value) } };
+  const { title, title_original, url } = item;
+  return { id, summary, saved: true, last_repair: { repaired_at, items: [{ id, title, title_original, url, summary }] } };
 }
 __name(commitArticleSummary, "commitArticleSummary");
 async function readSubmittedContent(req, { allowDescription = false } = {}) {
