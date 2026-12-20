@@ -100,7 +100,7 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
   const hasReading=item.reading_summary?.summary;
   const remaining=Number.isFinite(item.reading_summary?.reduction_percent)?Math.max(0,100-item.reading_summary.reduction_percent):null;
   const readingLabel=remaining!==null&&remaining<=100?'原文縮減至 '+remaining+'% 精讀摘要':'精讀摘要';
-  const english='<p class="mt-1 text-sm leading-snug"><a class="text-primary-500 hover:text-primary-600" href="'+esc(target)+'" target="_blank" rel="noopener noreferrer">'+renderMathTitle(item.title_original && item.title_original!==item.title ? item.title_original : '原始網頁',mathMode)+'</a></p>';
+  const english='<p class="mt-1 text-sm leading-snug"><a class="text-primary-500 hover:text-primary-600" href="'+esc(target)+'" target="_blank" rel="noopener noreferrer">'+renderMathTitle(item.title_original && item.title_original!==item.title ? item.title_original : '開啟原文',mathMode)+'</a></p>';
   let image=null;
   try {
     const uri=new URL(item.image_url||'');
@@ -122,7 +122,7 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
   const reading=layout==='detail' && showReading && hasReading
     ? '<section id="reading-summary" class="my-3 min-w-0" aria-label="精讀摘要"><p class="font-bold">精讀摘要</p>'+readingStatsHtml(item.reading_summary)+'<div class="prose max-w-none text-sm dark:prose-invert">'+renderSummary(item.reading_summary.summary,item.url,mathMode)+'</div></section>' : '';
   const tags=bookmarkTags(item,categories).map(t=>
-    '<a class="text-primary-500" href="/bookmarks/?tag='+encodeURIComponent(t.id)+'">#'+esc(t.name)+'</a>').join(' ');
+    '<a class="text-primary-500" href="/bookmarks/tags/'+encodeURIComponent(t.id)+'/">#'+esc(t.name)+'</a>').join(' ');
   const tagLine=tags?'<div class="bookmark-tags flex flex-wrap items-center gap-3 text-sm">'+tags+'</div>':'';
   const star=item.status===4?'<span class="bookmark-recommended-star" aria-hidden="true" style="color:#eab308">★</span> ':'';
   const status=item.status!==3&&item.status!==4?'<span class="text-gray-500">未公開</span>':'';

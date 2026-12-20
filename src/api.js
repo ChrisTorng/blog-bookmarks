@@ -42,7 +42,7 @@ function refreshRedirectTitle(env,ctx,item) {
 export function opts(url,privateList=false){
  const filter=url.searchParams.get('filter')||(privateList?'pending':'published');
  const defaultSort=privateList&&['pending','unread','readPending','deferred'].includes(filter)?'old':'new';
- return {privateList,filter,tag:url.searchParams.get('tag')||'',page:url.searchParams.get('page')||1,sort:url.searchParams.get('sort')||defaultSort,q:url.searchParams.get('q')||'',from:url.searchParams.get('from')||'',to:url.searchParams.get('to')||''};
+ return {privateList,filter,tag:url.searchParams.get('tag')||'',page:url.searchParams.get('page')||1,sort:url.searchParams.get('sort')||defaultSort,q:url.searchParams.get('q')||'',from:url.searchParams.get('from')||'',to:url.searchParams.get('to')||'',recommended:!privateList&&url.searchParams.get('recommended')==='1'};
 }
 async function input(req){
  if(!req.headers.get('Content-Type')?.startsWith('application/json'))throw Error('需要 JSON 格式');

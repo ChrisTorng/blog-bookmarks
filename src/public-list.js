@@ -1,3 +1,4 @@
+import { bookmarkBound } from './bookmark-window.js';
 import { list, publicTagsList, esc } from './data.js';
 import { bookmarkArticleHtml, bookmarkPermalink } from './public-content.js';
 import { relatedNoteHtml } from './note-references.js';
@@ -10,8 +11,9 @@ export async function publicBookmarksList(req, env, ctx) {
   const filter = {
     tag: (p.get('tag') || '').slice(0, 100),
     q: (p.get('q') || '').slice(0, 100),
-    from: /^\d{4}-\d{2}-\d{2}$/.test(p.get('from') || '') ? p.get('from') : '',
-    to: /^\d{4}-\d{2}-\d{2}$/.test(p.get('to') || '') ? p.get('to') : '',
+    from: bookmarkBound(p.get('from'))?.value||'',
+    to: bookmarkBound(p.get('to'))?.value||'',
+    recommended:p.get('recommended')==='1',
     sort: ['old','new','recommended','title'].includes(p.get('sort')) ? p.get('sort') : 'new',
     page: Math.max(1, Math.min(100000, Number(p.get('page')) || 1)),
   };
@@ -27,10 +29,10 @@ export async function publicBookmarksList(req, env, ctx) {
   const buildLink = (changes = {}) => {
     const next = { ...filter, ...changes };
     const search = new URLSearchParams();
-    for (const key of ['tag','q','from','to','sort','page']) {
+    for (const key of ['tag','q','from','to','sort','page','recommended']) {
       const value = next[key];
       if (!value || (key === 'sort' && value === 'new') || (key === 'page' && Number(value) === 1)) continue;
-      search.set(key, String(value));
+      search.set(key,key==='recommended'?'1':String(value));
     }
     return '/bookmarks/' + (search.size ? '?' + search.toString() : '');
   };

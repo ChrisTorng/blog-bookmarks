@@ -1,3 +1,4 @@
+import { bookmarkWindow } from './bookmark-window.js';
 import { preferredRedirect, primaryUrl, REDIRECT_TITLE_KEY } from './redirect.js';
 import { ensureSlug, translatedBookmarkSlug } from './slug.js';
 import { needsSummaryRepair } from './metadata.js';
@@ -98,9 +99,13 @@ export async function byUrl(db,url) {
   const row=await db.prepare(`SELECT ${fields} FROM bookmarks b WHERE b.normalized_url=? OR b.redirect_url=? LIMIT 1`).bind(normalUrl(url),normalUrl(url)).first();
   return decode(row);
 }
-export async function list(db, {privateList=false,filter='pending',page=1,tag='',sort='new',q='',from='',to='',includeReading=true}={}) {
+export async function list(db, {privateList=false,filter='pending',page=1,tag='',sort='new',q='',from='',to='',recommended=false,includeReading=true}={}) {
   const n=Math.max(1,Math.min(100000,Number(page)||1)), params=[], conditions=[];
-  if(!privateList) conditions.push('b.stage>=3');
+  if(!privateList) {
+    conditions.push('b.stage>=3');
+    // Keep the time-range index eligible even for the recommended edition.
+    if(recommended)conditions.push('+b.stage=4');
+  }
   else if(filter==='pending') conditions.push('b.stage IN (0,1) AND b.deferred=0');
   else if(filter==='unread') conditions.push('b.stage=0');
   else if(filter==='readPending') conditions.push('b.stage=1 AND b.deferred=0');
@@ -119,16 +124,14 @@ export async function list(db, {privateList=false,filter='pending',page=1,tag=''
     conditions.push('('+searchable.map(col=>`INSTR(LOWER(COALESCE(b.${col},'')),LOWER(?))>0`).join(' OR ')+')');
     params.push(...Array(searchable.length).fill(q.slice(0,100)));
   }
-  const dateExpression=privateList?'b.created_at':publicStamp;
-  // SQLite applies the Taipei offset before extracting the public calendar date.
-  if(/^\d{4}-\d{2}-\d{2}$/.test(from)){
-    conditions.push(`date(${dateExpression}, '+8 hours') >= ?`);params.push(from);
-  }
-  if(/^\d{4}-\d{2}-\d{2}$/.test(to)){
-    conditions.push(`date(${dateExpression}, '+8 hours') <= ?`);params.push(to);
-  }
+  const {start,end,timed}=bookmarkWindow(from,to);
+  const exact=!privateList&&timed;
+  const dateCol=privateList?'b.created_at':exact?'b.published_at':publicStamp;
+  if(exact)conditions.push('b.published_at IS NOT NULL');
+  if(start){conditions.push(`${dateCol} >= ?`);params.push(start);}
+  if(end){conditions.push(`${dateCol} < ?`);params.push(end);}
   const where=conditions.length?' WHERE '+conditions.join(' AND '):'';
-  const publicCountOnly=!privateList&&!q&&!/^\d{4}-\d{2}-\d{2}$/.test(from)&&!/^\d{4}-\d{2}-\d{2}$/.test(to);
+  const publicCountOnly=!privateList&&!q&&!start&&!end&&!recommended;
   let total;
   if(publicCountOnly){
     if(tag) total=(await db.prepare('SELECT public_count AS n FROM bookmark_tag_counts WHERE tag_id=?').bind(tag.toLowerCase()).first())?.n ?? 0;
@@ -141,7 +144,6 @@ export async function list(db, {privateList=false,filter='pending',page=1,tag=''
     }
   }
   if(total===undefined)total=(await db.prepare('SELECT COUNT(*) n FROM bookmarks b'+where).bind(...params).first()).n;
-  const dateCol=privateList?'b.created_at':publicStamp;
   const order=sort==='old'?`${dateCol} ASC,b.id ASC`:sort==='title'?'b.title COLLATE NOCASE ASC,b.id DESC':sort==='recommended'?`b.stage DESC,${dateCol} DESC,b.id DESC`:`${dateCol} DESC,b.id DESC`;
   // Get IDs first, so sorting and offset never evaluate the projection's
   // correlated tag and redirect-title subqueries for skipped candidates.
