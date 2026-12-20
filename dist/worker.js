@@ -46503,7 +46503,13 @@ function bookmarkTags(item, categories = []) {
   });
 }
 __name(bookmarkTags, "bookmarkTags");
-function bookmarkSource(url) {
+var rssPublisherImages = /* @__PURE__ */ new Map([
+  [
+    "https://hackernews.betacat.io/image/deec1e22c7e942723b3c2d709d2d212c.webp",
+    "https://scottjg.com/posts/2026-11-11-reverse-engineering-my-coway-air-purifier-to-ditch-the-cloud/coway-airmega-icons-cover.jpg"
+  ]
+]);
+function bookmarkSource(url, mathMode = "web") {
   try {
     const u = new URL(url);
     if (u.protocol !== "https:" && u.protocol !== "http:") return "";
@@ -46514,7 +46520,8 @@ function bookmarkSource(url) {
     } catch {
     }
     const label = u.hostname + (decoded ? "/" + decoded : "");
-    return '<span class="inline-flex max-w-full min-w-0 items-center gap-1.5" title="' + esc(label) + '"><img src="https://www.google.com/s2/favicons?domain=' + encodeURIComponent(u.hostname) + '&amp;sz=32" alt="" width="16" height="16" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="h-4 w-4 shrink-0 rounded-sm">&nbsp;<span class="min-w-0 truncate">' + esc(label).replace(/[./]/g, (c) => c + "&#8203;") + "</span></span>";
+    return '<span class="inline-flex max-w-full min-w-0 items-center gap-1.5" title="' + esc(label) + '">' + // These source hosts currently publish no favicon; avoid a known 404 in feeds.
+    (mathMode === "rss" && (u.hostname === "www.beren.io" || u.hostname === "beren.io") ? '<span aria-hidden="true" style="display:inline-block;width:16px;text-align:center">\u25C7</span>' : '<img src="https://www.google.com/s2/favicons?domain=' + encodeURIComponent(u.hostname) + '&amp;sz=32" alt="" width="16" height="16" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="h-4 w-4 shrink-0 rounded-sm">') + '&nbsp;<span class="min-w-0 truncate">' + esc(label).replace(/[./]/g, (c) => c + "&#8203;") + "</span></span>";
   } catch {
     return "";
   }
@@ -46589,10 +46596,12 @@ function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", perma
   let image2 = null;
   try {
     const uri = new URL(item.image_url || "");
-    if (uri.protocol === "https:" && !uri.username && !uri.password) image2 = uri.href;
+    if (uri.protocol === "https:" && !uri.username && !uri.password)
+      image2 = mathMode === "rss" ? rssPublisherImages.get(uri.href) || uri.href : uri.href;
   } catch {
   }
   const thumbnail = image2 ? '<a href="' + esc(target) + '" target="_blank" rel="noopener noreferrer" class="bookmark-image mt-2 block w-full max-w-56 md:max-w-none" aria-label="\u958B\u555F\u539F\u59CB\u6587\u7AE0"><img src="' + esc(image2) + '" alt="" width="176" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="max-h-40 w-full rounded-md object-contain" style="max-width:100%;height:auto;max-height:160px;object-fit:contain"></a>' : "";
+  const imageFallback = mathMode === "rss" && image2 && /\.webp$/i.test(new URL(image2).pathname) ? '<p class="bookmark-rss-image-fallback" style="margin:3px 0 8px;font-size:small"><a href="' + esc(destination) + '">\u5728\u7DB2\u7AD9\u770B\u5716\u7247</a></p>' : "";
   const shortSummary = item.summary ? renderSummary(item.summary, item.url, mathMode) : "";
   const readingLink = layout === "list" && hasReading ? '<a class="bookmark-reading-link text-primary-500" href="' + esc(destination + "#reading-summary") + '">' + readingLabel + "</a>" : "";
   const shortWithLink = shortSummary + (readingLink ? '<p class="bookmark-reading-line">' + readingLink + "</p>" : "");
@@ -46604,7 +46613,8 @@ function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", perma
   const status = item.status !== 3 && item.status !== 4 ? '<span class="text-gray-500">\u672A\u516C\u958B</span>' : "";
   const adminLink = showAdminLink && item.id ? '<a class="text-gray-500 hover:text-primary-500" href="/bookmarks/admin/?edit=' + encodeURIComponent(item.id) + '" target="_blank" rel="noopener noreferrer">\u5F8C\u53F0\u7BA1\u7406 \u2197</a>' : "";
   const relatedNotes = relatedNotesHtml ? '<aside aria-label="\u5F15\u7528\u96A8\u7B46" class="mt-3 min-w-0 rounded-r-lg border-l-4 border-primary-500 bg-gray-50/60 px-3 py-2 dark:bg-gray-800/40"><hr><p><strong>\u5F15\u7528\u96A8\u7B46</strong></p>' + relatedNotesHtml + "</aside>" : "";
-  return '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700"><div class="mb-2 flex items-center justify-between gap-3 text-xs"><time class="text-gray-500" datetime="' + esc(date) + '">' + esc(date) + "</time>" + status + adminLink + '</div><div class="bookmark-layout bookmark-layout-' + (layout === "detail" ? "detail" : "list") + (image2 ? " bookmark-layout-with-image" : "") + '"><h1 class="bookmark-heading text-xl leading-snug font-bold">' + star + '<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + esc(destination) + '">' + renderMathTitle(item.title, mathMode) + '</a></h1><div class="bookmark-origin min-w-0">' + english + '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">' + bookmarkSource(item.url) + "</div>" + alternateSource(item) + "</div>" + thumbnail + summary + tagLine + "</div>" + reading + bookmarkReferences(item) + relatedNotes + "</article>";
+  const html = '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700"><div class="mb-2 flex items-center justify-between gap-3 text-xs"><time class="text-gray-500" datetime="' + esc(date) + '">' + esc(date) + "</time>" + status + adminLink + '</div><div class="bookmark-layout bookmark-layout-' + (layout === "detail" ? "detail" : "list") + (image2 ? " bookmark-layout-with-image" : "") + '"><h1 class="bookmark-heading text-xl leading-snug font-bold">' + star + '<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + esc(destination) + '">' + renderMathTitle(item.title, mathMode) + '</a></h1><div class="bookmark-origin min-w-0">' + english + '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">' + bookmarkSource(item.url, mathMode) + "</div>" + alternateSource(item) + "</div>" + thumbnail + imageFallback + summary + tagLine + "</div>" + reading + bookmarkReferences(item) + relatedNotes + "</article>";
+  return mathMode === "rss" ? html.replace(/<img\b[^>]*>/gi, (tag) => tag.replace(/\s+(?:loading|decoding)=("[^"]*"|'[^']*')/gi, "")) : html;
 }
 __name(bookmarkArticleHtml, "bookmarkArticleHtml");
 
@@ -48794,9 +48804,9 @@ function rss(items, siteUrl, tag = "", tagLabel = "", categories = [], noteHtmlB
   return '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>' + esc(title) + "</title><link>" + esc(feedLink) + "</link><description>ChrisTorng \u5206\u4EAB\u7684\u66F8\u7C64</description><language>zh-TW</language>" + items.map((item, index) => {
     const url = base2 + bookmarkPermalink(item);
     const guid = item.rss_guid || url;
-    const content = bookmarkArticleHtml(item, categories, noteHtmlById[item.id], url, false, { mathMode: "rss", showRecommendation: false }).replace(/\b(href|src)="\/(?!\/)/g, (_, attr) => attr + '="' + base2 + "/");
+    const content = bookmarkArticleHtml(item, categories, noteHtmlById[item.id], url, false, { mathMode: "rss" }).replace(/\b(href|src)="\/(?!\/)/g, (_, attr) => attr + '="' + base2 + "/");
     const labels = recommended ? [] : bookmarkTags(item, categories);
-    return "<item><title>" + esc((!recommended && item.status === 4 ? "\u2605 " : "") + plainMathTitle(item.title)) + "</title><link>" + esc(url) + '</link><guid isPermaLink="true">' + esc(guid) + "</guid><pubDate>" + dates[index] + "</pubDate>" + labels.map((t) => "<category>" + esc(t.name) + "</category>").join("") + "<description>" + esc(content) + "</description><content:encoded><![CDATA[" + content.replaceAll("]]>", "]]]]><![CDATA[>") + "]]></content:encoded></item>";
+    return "<item><title>" + esc((item.status === 4 ? "\u2605 " : "") + plainMathTitle(item.title)) + "</title><link>" + esc(url) + '</link><guid isPermaLink="true">' + esc(guid) + "</guid><pubDate>" + dates[index] + "</pubDate>" + labels.map((t) => "<category>" + esc(t.name) + "</category>").join("") + "<description>" + esc(content) + "</description><content:encoded><![CDATA[" + content.replaceAll("]]>", "]]]]><![CDATA[>") + "]]></content:encoded></item>";
   }).join("") + "</channel></rss>";
 }
 __name(rss, "rss");
