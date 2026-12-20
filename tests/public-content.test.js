@@ -17,7 +17,7 @@ const item={
 test('public permalink and RSS share safe rendered bookmark content',()=>{
   const html=bookmarkArticleHtml(item,categories)
   const feed=rss([item],'https://christorng.idv.tw','','',categories)
-  assert.ok(html.includes('<a href="https://news.ycombinator.com/item?id=50381033">Hacker news 討論</a>'))
+  assert.match(html, /<a href="https:\/\/news\.ycombinator\.com\/item\?id=50381033" target="_blank" rel="noopener noreferrer"[^>]*>Hacker news 討論<svg/)
   assert.ok(html.includes('<strong>重點</strong>'))
   assert.ok(html.includes('<img src="https://example.org/image.png" alt="小圖"'))
   assert.ok(html.includes('My psychophysics as a bilateral cochlear implant user'))
@@ -110,7 +110,7 @@ test('source favicon immediately follows original title and mobile and RSS order
     assert.equal((html.match(/google\.com\/s2\/favicons/g)||[]).length,1);
   }
   const xml=rss([entry],'https://christorng.idv.tw','','',categories);
-  assert.match(xml, /My psychophysics as a bilateral cochlear implant user<\/a><\/p><div[^>]*><span[^>]*><img[^>]*google\.com\/s2\/favicons/);
+  assert.match(xml, /My psychophysics as a bilateral cochlear implant user<span[^>]*> ↗<\/span><\/a><\/p><div[^>]*><span[^>]*><img[^>]*google\.com\/s2\/favicons/);
 });
 
 test('public bookmark variants keep the original and alternative destinations independently accessible',()=>{
@@ -124,14 +124,14 @@ test('public bookmark variants keep the original and alternative destinations in
   const archiveLink=`替代網址 <a href="${url}" target="_blank" rel="noopener noreferrer"`;
   for(const output of [html,bookmarkArticleHtml(entry),rss([titled],'https://christorng.idv.tw')]){
     assert.ok(output.includes(archiveLink));
-    assert.ok(output.includes('overflow-wrap:anywhere">Archive.today</a>'));
+    assert.ok(output.includes('overflow-wrap:anywhere">Archive.today<'));
   }
   for(const [target,label] of [
     ['https://web.archive.org/'+item.url,'Web Archive'],
     ['https://archive.ph/snapshot','Archive.today'],
     ['https://archive.today.example.org/another/article','archive.today.example.org'],
   ]){
-    assert.match(bookmarkArticleHtml({...item,preferred_url:target}),new RegExp(`>${label.replaceAll('.','\\.')}</a>`));
+    assert.match(bookmarkArticleHtml({...item,preferred_url:target}),new RegExp(`>${label.replaceAll('.','\\.')}<svg`));
   }
   assert.doesNotMatch(bookmarkArticleHtml({...item,preferred_url:item.url}),/替代網址/);
   assert.doesNotMatch(bookmarkArticleHtml({...item,redirect_url:'javascript:alert(1)'}),/替代網址|javascript:/);
@@ -158,7 +158,7 @@ test('recommendation RSS has one audience and its canonical item links and GUIDs
 
 test('short source display splits URL detection tokens without hiding the real source link',()=>{
  const html=bookmarkArticleHtml({...item,title:'重讀 Vetta',title_original:'Rereading Vetta',url:'https://example.org/articles/vetta'},categories,'','',false,{showReading:false});
- assert.match(html,/<p[^>]*><a[^>]*href="https:\/\/example\.org\/articles\/vetta"[^>]*>Rereading Vetta<\/a><\/p>/);
+ assert.match(html,/<p[^>]*><a[^>]*href="https:\/\/example\.org\/articles\/vetta"[^>]*>Rereading Vetta<svg[^>]*>[\s\S]*?<\/svg><\/a><\/p>/);
  assert.match(html,/<span[^>]*title="example\.org\/articles"[^>]*><img[^>]*>[^<]*<span[^>]*>example\.&#8203;org\/&#8203;articles<\/span><\/span>/);
  assert.doesNotMatch(html,/<a[^>]*>example\.&#8203;org/);
 });
@@ -221,4 +221,32 @@ test('web, embed and RSS share one localized date and category line without chan
  assert.match(feed,/<category>科技<\/category>/);
  assert.doesNotMatch(recommended,/<category>/);
  assert.match(recommended,/<pubDate>Fri, 06 Nov 2026 16:00:00 GMT<\/pubDate>/);
+});
+
+test('reference favicons coexist with one new-tab cue for every external text link',()=>{
+ const hn='https://news.ycombinator.com/item?id=42';
+ const ext={...item,url:'https://example.org/post',redirect_url:'https://archive.is/fixture',image_url:'https://example.org/image.webp',
+   references:[{url:hn,title:'Discussion',kind:'hacker-news'},{url:'https://github.com/example/project',title:'Reference'},
+     {url:'https://christorng.idv.tw/notes/',title:'站內隨筆'}],
+   summary:'[摘要連結](https://example.org/one?x=1&y=2) [站內](https://christorng.idv.tw/about/) [信箱](mailto:contact@example.org) [![圖](https://example.org/chart.png)](https://example.org/image-only)'};
+ const href=(html,url)=>[...html.matchAll(/<a\b[^>]*>.*?<\/a>/gs)].find(([a])=>a.includes('href="'+url+'"'))?.[0];
+ for(const mode of ['web','rss']){
+   const html=bookmarkArticleHtml(ext,categories,'','',false,{mathMode:mode});
+   const hnLink=href(html,hn);
+   assert.match(hnLink,/favicon\.ico/);
+   assert.match(hnLink,/Hacker News 留言/);
+   for(const url of [hn,'https://example.org/post','https://archive.is/fixture','https://github.com/example/project','https://example.org/one?x=1&amp;y=2']){
+     const a=href(html,url);
+     assert.match(a,/target="_blank" rel="noopener noreferrer"/);
+     assert.equal((a.match(/data-external-link-icon=/g)||[]).length,1);
+   }
+   const imageOnly=href(html,'https://example.org/image-only');
+   assert.match(imageOnly,/target="_blank"/);
+   assert.doesNotMatch(imageOnly,/data-external-link-icon/);
+   for(const url of ['/bookmarks/'+item.slug+'/','/bookmarks/tags/tech/','https://christorng.idv.tw/notes/','https://christorng.idv.tw/about/','mailto:contact@example.org']){
+     const a=href(html,url);
+     assert.ok(a,url);
+     assert.doesNotMatch(a,/target="_blank"|data-external-link-icon/);
+   }
+ }
 });
