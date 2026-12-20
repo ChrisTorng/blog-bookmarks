@@ -19,7 +19,13 @@ export function bookmarkTags(item,categories=[]) {
     return {id:category?.id||String(name).toLowerCase(),name:category?.name_zh||category?.name||name};
   });
 }
-export function bookmarkSource(url) {
+// Publisher-origin JPEG, verified to be the same artwork as the stored WebP.
+const rssPublisherImages=new Map([
+  ['https://hackernews.betacat.io/image/deec1e22c7e942723b3c2d709d2d212c.webp',
+   'https://scottjg.com/posts/2026-11-11-reverse-engineering-my-coway-air-purifier-to-ditch-the-cloud/coway-airmega-icons-cover.jpg'],
+]);
+
+export function bookmarkSource(url,mathMode='web') {
   try {
     const u=new URL(url);
     if(u.protocol!=='https:' && u.protocol!=='http:')return '';
@@ -28,8 +34,11 @@ export function bookmarkSource(url) {
     try{decoded=decodeURIComponent(first)}catch{}
     const label=u.hostname+(decoded?'/'+decoded:'');
     return '<span class="inline-flex max-w-full min-w-0 items-center gap-1.5" title="'+esc(label)+'">'+
-      '<img src="https://www.google.com/s2/favicons?domain='+encodeURIComponent(u.hostname)+
-      '&amp;sz=32" alt="" width="16" height="16" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="h-4 w-4 shrink-0 rounded-sm">'+
+      // These source hosts currently publish no favicon; avoid a known 404 in feeds.
+      (mathMode==='rss'&&(u.hostname==='www.beren.io'||u.hostname==='beren.io')
+       ? '<span aria-hidden="true" style="display:inline-block;width:16px;text-align:center">◇</span>'
+       : '<img src="https://www.google.com/s2/favicons?domain='+encodeURIComponent(u.hostname)+
+         '&amp;sz=32" alt="" width="16" height="16" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="h-4 w-4 shrink-0 rounded-sm">')+
       '&nbsp;<span class="min-w-0 truncate">'+esc(label).replace(/[./]/g,c=>c+'&#8203;')+'</span></span>';
   }catch{return ''}
 }
@@ -104,7 +113,8 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
   let image=null;
   try {
     const uri=new URL(item.image_url||'');
-    if(uri.protocol==='https:' && !uri.username && !uri.password)image=uri.href;
+    if(uri.protocol==='https:' && !uri.username && !uri.password)
+      image=mathMode==='rss'?(rssPublisherImages.get(uri.href)||uri.href):uri.href;
   }catch{}
   const thumbnail=image
     ? '<a href="'+esc(target)+'" target="_blank" rel="noopener noreferrer" '+
@@ -137,7 +147,7 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
     esc(destination)+'">'+renderMathTitle(item.title,mathMode)+'</a></h1>'+
     '<div class="bookmark-origin min-w-0">'+english+
     '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">'+
-    bookmarkSource(item.url)+'</div>'+alternateSource(item)+'</div>'+thumbnail+summary+tagLine+'</div>'+reading+
+    bookmarkSource(item.url,mathMode)+'</div>'+alternateSource(item)+'</div>'+thumbnail+summary+tagLine+'</div>'+reading+
     bookmarkReferences(item)+relatedNotes+'</article>';
   // RSS viewers may not implement viewport-based loading or async decoding.
   // Keep ordinary HTTPS img sources and privacy attributes; only remove those hints.

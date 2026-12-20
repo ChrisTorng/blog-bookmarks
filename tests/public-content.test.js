@@ -171,3 +171,15 @@ test('RSS images remain plain HTTPS resources and do not rely on viewport or dec
  assert.match(source,/<img[^>]+thumbnail\.webp[^>]+referrerpolicy="no-referrer"/);
  assert.doesNotMatch(source,/<img[^>]+(?:loading|decoding)=/);
 });
+
+test('RSS prefers the verified matching publisher JPEG and uses an icon placeholder only where known missing',()=>{
+ const image_url='https://hackernews.betacat.io/image/deec1e22c7e942723b3c2d709d2d212c.webp';
+ const coway={...item,url:'https://scottjg.com/posts/2026-11-11-reverse-engineering-my-coway-air-purifier-to-ditch-the-cloud/',image_url};
+ assert.ok(bookmarkArticleHtml(coway,categories).includes(image_url));
+ const embedded=bookmarkArticleHtml(coway,categories,'','',false,{mathMode:'rss'});
+ assert.match(embedded,/<img[^>]+src="https:\/\/scottjg\.com\/posts\/[^"]+\/coway-airmega-icons-cover\.jpg"/);
+ assert.ok(!embedded.includes(image_url));
+ const beren=bookmarkArticleHtml({...item,url:'https://www.beren.io/test/'},categories,'','',false,{mathMode:'rss'});
+ assert.match(beren,/<span [^>]*title="www\.beren\.io\/test"[^>]*><span [^>]*>◇<\/span>/);
+ assert.doesNotMatch(beren,/google\.com\/s2\/favicons/);
+});
