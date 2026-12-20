@@ -97,14 +97,14 @@ test('canonical short embed keeps both title destinations and never exposes long
 });
 function bookmarkPermalinkForTest(entry){return '/bookmarks/'+entry.slug+'/'}
 
-test('source favicon immediately follows original title and mobile and RSS order source, image, summary, tags',()=>{
+test('source favicon immediately follows original title and mobile and RSS order date/category, title, source, image, summary',()=>{
   const entry={...item,image_url:'https://example.org/thumbnail.webp',reading_summary:{summary:'LONG_READING_SUMMARY'}};
   for(const options of [{},{showReading:false},{mathMode:'rss'}]){
     const html=bookmarkArticleHtml(entry,categories,'','',false,options);
     const titleEnd=html.indexOf('</a></p>',html.indexOf('My psychophysics as a bilateral cochlear implant user'));
     assert.ok(titleEnd>=0);
     assert.match(html.slice(titleEnd), /^<\/a><\/p><div class="mt-1 [^"]+"><span [^>]+title="claude\.ai\/artifact"><img src="https:\/\/www\.google\.com\/s2\/favicons/);
-    assert.ok(html.indexOf('bookmark-summary')<html.indexOf('bookmark-tags'));
+    assert.ok(html.indexOf('entry-tags')<html.indexOf('bookmark-heading'));
     assert.ok(html.indexOf('claude.&#8203;ai/&#8203;artifact</span>')<html.indexOf('thumbnail.webp'));
     assert.ok(html.indexOf('thumbnail.webp')<html.indexOf('bookmark-summary'));
     assert.equal((html.match(/google\.com\/s2\/favicons/g)||[]).length,1);
@@ -205,14 +205,20 @@ test('public bookmark cards and feed bodies omit the redundant media link but re
  assert.doesNotMatch(feed,/bookmark-online-page|完整媒體及互動線上網頁/);
 });
 
-test('canonical bookmark page and list can share entry metadata without changing embeds or feeds',()=>{
- const html=bookmarkArticleHtml(item,categories,'','',false,{entryMeta:true});
- assert.match(html,/<div class="entry-meta text-xs"><time[^>]*>2026-11-07<\/time><\/div>/);
- assert.match(html,/<div class="entry-tags bookmark-tags[^>]*><a[^>]*href="\/bookmarks\/tags\/tech\/">#科技<\/a>/);
- assert.ok(html.indexOf('bookmark-summary')<html.indexOf('entry-tags'));
- assert.match(html,/<h1 class="entry-title bookmark-heading /);
- assert.equal((html.match(/#科技/g)||[]).length,1);
+test('web, embed and RSS share one localized date and category line without changing machine data',()=>{
+ const web=bookmarkArticleHtml(item,categories,'','',false,{entryMeta:true});
+ const embed=bookmarkArticleHtml(item,categories);
+ const feed=rss([item],'https://christorng.idv.tw','','',categories);
+ const recommended=rss([item],'https://christorng.idv.tw','','',categories,{}, {recommended:true});
+ for(const html of [web,embed,feed,recommended]){
+  assert.match(html,/<time[^>]*datetime="2026-11-07"[^>]*>2026\/11\/7<\/time> <span class="entry-tags"><a[^>]*href="(?:https:\/\/christorng\.idv\.tw)?\/bookmarks\/tags\/tech\/">#科技<\/a>/);
+  assert.ok(html.indexOf('entry-tags')<html.indexOf('bookmark-summary'));
+ }
+ assert.match(web,/<h1 class="entry-title bookmark-heading /);
  assert.match(bookmarkArticleHtml(item,categories,'','',false,{entryMeta:true,layout:'list'}),/<h2 class="entry-list-title bookmark-heading /);
- assert.doesNotMatch(bookmarkArticleHtml(item,categories),/entry-meta|entry-title/);
- assert.doesNotMatch(rss([item],'https://christorng.idv.tw','','',categories),/entry-meta|entry-title/);
+ assert.doesNotMatch(embed,/entry-title/);
+ assert.match(feed,/<pubDate>Fri, 06 Nov 2026 16:00:00 GMT<\/pubDate>/);
+ assert.match(feed,/<category>科技<\/category>/);
+ assert.doesNotMatch(recommended,/<category>/);
+ assert.match(recommended,/<pubDate>Fri, 06 Nov 2026 16:00:00 GMT<\/pubDate>/);
 });
