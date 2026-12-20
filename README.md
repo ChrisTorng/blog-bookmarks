@@ -31,6 +31,7 @@ For manual first-time setup: run `npm ci`, copy .dev.vars.example to .dev.vars, 
 - **Write note** opens the Notes editor with a bookmark reference. Notes must also be running.
 - The manager generates a separate Tampermonkey ingest token. The userscript is under tampermonkey/; this token is distinct from the local admin token.
 - **Tampermonkey 安裝與更新**：直接開啟 [Blog Bookmarks.user.js](https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js)，使用 Tampermonkey 安裝。腳本 metadata 的 `@updateURL` 與 `@downloadURL` 均指向這個 Raw URL。
+- **圖片回傳**：快速書籤管理開啟圖片網址後，先用 Image Text OCR 的「譯」辨識，再按綠色「回傳圖片辨識文字」。只回傳辨識文字，不傳送圖檔，也不會自動公開書籤。
 - **任意網頁一鍵公開（0.5.62）**：左上角 `?` 初始不查詢，點一次背景查詢、必要時擷取正文、摘要及分類，公開前顯示空心圓、公開後顯示實心圓及摘要、縮圖。已公開／推薦直接檢視；失敗顯示 `!`，可重試。精讀摘要仍可手動產生。
 - **暫時除錯停用（0.5.61 起）**：可從 Web Diagnostics 的腳本除錯設定取消勾選 Blog Bookmarks，再套用並重整。僅限此分頁及網址，不修改 Tampermonkey 的永久啟用狀態。
 - 目前只在 `hackernews.betacat.io` 注入；收藏星號不佔版面高度：收合時位於標題右下，展開時在文章範圍內貼螢幕右側，於手機以固定螢幕高度校正 Edge 工具列顯隱造成的位移。收合／展開、日期導覽、已讀、熱度高亮、外部連結背景分頁與手機圖片排版均由 `BlogBookmarks.user.js` 維護。
