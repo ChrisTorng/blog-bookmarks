@@ -1,9 +1,8 @@
 import { esc } from './data.js';
 import { plainMathTitle } from './math-content.js';
-import { bookmarkArticleHtml, bookmarkPermalink, bookmarkTags } from './public-content.js';
+import { bookmarkArticleHtml, bookmarkDate, bookmarkPermalink, bookmarkTags } from './public-content.js';
 
 const siteTitle = 'ChrisTorng 學習天地';
-const publicDay = (item) => (item.status_at || item.published_at || item.created_at).slice(0, 10);
 
 // Public records deliberately contain only Taiwan-local calendar dates; precise reading/
 // publishing times are private. Give same-day entries monotonic synthetic minutes so
@@ -12,11 +11,11 @@ const publicDay = (item) => (item.status_at || item.published_at || item.created
 function publicationDates(items) {
  const remaining = new Map();
  for (const item of items) {
-  const day = publicDay(item);
+  const day = bookmarkDate(item);
   remaining.set(day, (remaining.get(day) || 0) + 1);
  }
  return items.map((item) => {
-  const day = publicDay(item);
+  const day = bookmarkDate(item);
   const rank = remaining.get(day);
   remaining.set(day, rank - 1);
   const baseline = Date.parse(day + 'T00:00:00+08:00');

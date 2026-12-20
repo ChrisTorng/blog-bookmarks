@@ -10,7 +10,7 @@ const md = mathMarkdown(new MarkdownIt({html:false,linkify:true,breaks:true,typo
 export const bookmarkPermalink = item => item.slug
   ? '/bookmarks/' + encodeURIComponent(item.slug) + '/'
   : '/bookmarks/view/?id=' + encodeURIComponent(item.id);
-export const bookmarkDate = item => (item.status_at || item.published_at || item.created_at || '').slice(0,10);
+export const bookmarkDate = item => (item.published_at || item.status_at || item.created_at || '').slice(0,10);
 
 export function bookmarkTags(item,categories=[]) {
   const byName = new Map(categories.map(t=>[t.name.toLowerCase(),t]));
