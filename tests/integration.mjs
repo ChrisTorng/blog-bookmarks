@@ -156,8 +156,13 @@ try{
  assert.ok(!reloaded.body.items.some(item=>item.id===blankId));
  assert.equal((await req(repairPath,'POST',{id:blankId,description:'另一段不應覆寫既有資料的摘要。'},true)).status,400);
  assert.deepEqual((await req(repairPath,'GET',undefined,true)).body.last_repair,repaired.body.last_repair);
- assert.equal((await req('/bookmarks/api/admin/'+blankId,'PATCH',{summary:'手動補充一段有意義的文章摘要。',status:2},true)).body.status,2);
+ const revisedSummary='手動補充一段有意義的文章摘要。';
+ assert.equal((await req('/bookmarks/api/admin/'+blankId,'PATCH',{summary:revisedSummary,status:2},true)).body.status,2);
+ const revisedRepair=(await req(repairPath,'GET',undefined,true)).body.last_repair;
+ assert.equal(revisedRepair.repaired_at,repaired.body.last_repair.repaired_at);
+ assert.equal(revisedRepair.items[0].summary,revisedSummary);
  assert.equal((await req('/bookmarks/api/admin/'+blankId,'DELETE',undefined,true)).body.deleted,true);
+ assert.equal((await req(repairPath,'GET',undefined,true)).body.last_repair,null);
  const tagUpdate=await req('/bookmarks/api/admin/tags/ai','PATCH',{name:'AI Research',name_zh:'人工智慧'},true);
  assert.equal(tagUpdate.status,200,tagUpdate.text);
  assert.equal(tagUpdate.body.id,'ai');
