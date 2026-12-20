@@ -33,7 +33,7 @@ export function rss(items, siteUrl, tag = '', tagLabel = '', categories = [], no
  const base = siteUrl.replace(/\/$/, '');
  const section = recommended ? '推薦書籤' : tag ? (tagLabel || tag) + ' · 書籤' : '所有書籤';
  const title = section + ' RSS | ' + siteTitle;
- const feedLink = base + '/bookmarks/' + (tag ? '?tag=' + encodeURIComponent(tag) : '');
+ const feedLink = base + '/bookmarks/' + (tag ? 'tags/' + encodeURIComponent(tag) + '/' : '');
  const dates = publicationDates(items);
  return '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>'
   + '<title>' + esc(title) + '</title><link>' + esc(feedLink) + '</link>'
@@ -41,10 +41,10 @@ export function rss(items, siteUrl, tag = '', tagLabel = '', categories = [], no
   + items.map((item, index) => {
    const url = base + bookmarkPermalink(item);
    const guid = item.rss_guid || url;
-   const content = bookmarkArticleHtml(item, categories, noteHtmlById[item.id],url,false,{mathMode:'rss'}).replace(/\b(href|src)="\/(?!\/)/g,(_,attr)=>attr+'="'+base+'/');
+   const content = bookmarkArticleHtml(item, categories, noteHtmlById[item.id],url,false,{mathMode:'rss',showRecommendation:false}).replace(/\b(href|src)="\/(?!\/)/g,(_,attr)=>attr+'="'+base+'/');
    const labels = recommended ? [] : bookmarkTags(item, categories);
    // A migrated bookmark keeps its original GUID to avoid RSS duplicates.
-   return '<item><title>' + esc(plainMathTitle(item.title)) + '</title><link>' + esc(url) + '</link>'
+   return '<item><title>' + esc((!recommended && item.status===4?'★ ':'')+plainMathTitle(item.title)) + '</title><link>' + esc(url) + '</link>'
     + '<guid isPermaLink="true">' + esc(guid) + '</guid><pubDate>' + dates[index] + '</pubDate>'
     + labels.map(t => '<category>' + esc(t.name) + '</category>').join('')
     + '<description>' + esc(content) + '</description>'
