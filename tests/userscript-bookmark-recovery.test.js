@@ -104,3 +104,21 @@ test('moving below an overlapping header preserves the one-click publish path',a
  assert.equal(controls.host.style.values.get('top'),'88px');
  assert.deepEqual(controls.requests,['lookup','status']);
 });
+
+test('the explicit retry repeats a failed recommendation, not the initial publication',async()=>{
+ const given=[];
+ const c=install({answer:({mode,status})=>{
+  given.push({mode,status});
+  if(mode==='status'&&given.length===2)return {status:503,value:{error:'暫時失敗'}};
+  return {value:{item:{id,status:mode==='lookup'?3:4,tags:['ai']},ready:true}};
+ }});
+ c.toggle.click();await tick();
+ c.actions.children.find(x=>x.textContent==='推薦').click();await tick();
+ assert.equal(c.panel.hidden,false);
+ assert.equal(c.actions.children[0].textContent,'重試剛才的操作');
+ c.collapse.click();c.toggle.click();
+ assert.equal(given.length,2);
+ c.actions.children[0].click();await tick();
+ assert.deepEqual(given,[{mode:'lookup',status:undefined},{mode:'status',status:4},{mode:'status',status:4}]);
+ assert.equal(c.status.textContent,'已推薦 · ai');
+});

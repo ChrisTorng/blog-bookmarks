@@ -2993,7 +2993,7 @@ function manualBookmarkPageText() {
   const result=(semantic.length?semantic:ranked).sort((a,b)=>b.text.length-a.text.length)[0];
   return result?.text||structuredBookmarkText()||(manual?manualBookmarkPageText():'');
  }
- let pageItem=null,pageChecked=false,pageBusy=false,pageError='',pageActions,pageState,pageImage,fullManage,pageReady=false,pagePhase='';
+ let pageItem=null,pageChecked=false,pageBusy=false,pageError='',pageActions,pageState,pageImage,fullManage,pageReady=false,retryPageAction=null,pagePhase='';
  let source='',host,root,icon,panel,body,meta,retry,manage,expanded=false,hidden=false,touched=false,data=null,busy=false,lastError='',partialSummary='',starting=false,started=false,attempt=0,pollTimer;
  // A viewport scale change during page load, responsive layout, or browser
  // toolbar motion is not a pinch. Only an actual multi-touch gesture may
@@ -3036,7 +3036,7 @@ function manualBookmarkPageText() {
  function isPublished(){return [3,4].includes(pageItem?.status);}
  async function publishPage(){
   if(pageBusy)return;
-  pageBusy=true;pageError='';expanded=false;pagePhase='查詢書籤';render();
+  pageBusy=true;pageError='';retryPageAction=null;expanded=false;pagePhase='查詢書籤';render();
   try{
    if(!pageChecked){source=await trackedSource()||currentUrl();acceptPage(await pageRequest('lookup'));}
    if(!isPublished()){
@@ -3059,13 +3059,13 @@ function manualBookmarkPageText() {
  }
  async function pageOperation(mode,status){
   if(pageBusy)return;
-  pageBusy=true;pageError='';render();
+  pageBusy=true;pageError='';retryPageAction=null;render();
   try{
    let extra={};
    if(mode==='capture')extra=capturePayload();
    else if(mode==='status')extra={status};
    acceptPage(await pageRequest(mode,extra));
-  }catch(e){pageError=e.message||'書籤處理失敗';expanded=true;}
+  }catch(e){pageError=e.message||'書籤處理失敗';retryPageAction=()=>void pageOperation(mode,status);expanded=true;}
   finally{pageBusy=false;render();place();}
  }
  function renderPageActions(){
@@ -3074,7 +3074,7 @@ function manualBookmarkPageText() {
   const label=['待閱讀','待處理','不公開','已公開','已推薦','延後處理'][status];
   pageState.textContent=pageBusy?'正在處理書籤（擷取、摘要、分類或儲存）…':pageError||(pageItem?label+' · '+(pageItem.tags||[]).join('、'):'尚未加入書籤');
   const add=(label,fn,disabled=false)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=pageBusy||disabled;b.addEventListener('click',fn);pageActions.append(b);};
-  if(pageError){add('重試書籤處理',()=>void publishPage());return;}
+  if(pageError){add(retryPageAction?'重試剛才的操作':'重試書籤處理',retryPageAction||(()=>void publishPage()));return;}
   if(!pageChecked){add('公開書籤',()=>void publishPage());return;}
   if(!pageItem){add('加入書籤 · 產生摘要與分類',()=>void publishPage());return;}
   if(status<2||status===5){
