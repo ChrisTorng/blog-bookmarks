@@ -3,7 +3,8 @@ import { preferredRedirect, primaryUrl, REDIRECT_TITLE_KEY } from './redirect.js
 import { ensureSlug, translatedBookmarkSlug } from './slug.js';
 import { needsSummaryRepair } from './metadata.js';
 import { attachPublicReading } from './reading-format.js';
-const publicStamp = `CASE WHEN b.stage=4 THEN COALESCE(b.starred_at,b.published_at,b.created_at) WHEN b.stage=3 THEN COALESCE(b.published_at,b.created_at) ELSE b.created_at END`;
+// Recommendation and edit times must never move an already published entry.
+const publicStamp = `CASE WHEN b.stage>=3 THEN COALESCE(b.published_at,b.created_at) ELSE b.created_at END`;
 const fields = `b.id,b.slug,b.rss_guid,b.url,b.normalized_url,b.redirect_url,b.title,b.title_original,b.title_zh,b.summary,b.image_url,b.source,b.reference_links,CASE WHEN b.stage=1 AND b.deferred=1 THEN 5 ELSE b.stage END AS status,b.created_at,b.updated_at,b.read_at,b.published_at,b.starred_at, ${publicStamp} AS status_at,COALESCE((SELECT json_group_array(t.name) FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id),'[]') AS tags,
   NULLIF((SELECT value FROM bookmark_settings WHERE key='${REDIRECT_TITLE_KEY}'||b.redirect_url),'') AS redirect_title`;
 const decode = row => {
@@ -102,8 +103,8 @@ export async function byUrl(db,url) {
 export async function list(db, {privateList=false,filter='pending',page=1,tag='',sort='new',q='',from='',to='',recommended=false,includeReading=true}={}) {
   const n=Math.max(1,Math.min(100000,Number(page)||1)), params=[], conditions=[];
   if(!privateList) {
-    conditions.push('b.stage>=3');
-    // Keep the time-range index eligible even for the recommended edition.
+    conditions.push('b.stage>=3','b.published_at IS NOT NULL');
+    // Use the publication index for all date ranges and for the recommended edition.
     if(recommended)conditions.push('+b.stage=4');
   }
   else if(filter==='pending') conditions.push('b.stage IN (0,1) AND b.deferred=0');
@@ -124,11 +125,9 @@ export async function list(db, {privateList=false,filter='pending',page=1,tag=''
     conditions.push('('+searchable.map(col=>`INSTR(LOWER(COALESCE(b.${col},'')),LOWER(?))>0`).join(' OR ')+')');
     params.push(...Array(searchable.length).fill(q.slice(0,100)));
   }
-  const {start,end,timed,invalid}=bookmarkWindow(from,to);
+  const {start,end,invalid}=bookmarkWindow(from,to);
   if(invalid)return {items:[],page:n,pages:1,total:0};
-  const exact=!privateList&&timed;
-  const dateCol=privateList?'b.created_at':exact?'b.published_at':publicStamp;
-  if(exact)conditions.push('b.published_at IS NOT NULL');
+  const dateCol=privateList?'b.created_at':'b.published_at';
   if(start){conditions.push(`${dateCol} >= ?`);params.push(start);}
   if(end){conditions.push(`${dateCol} < ?`);params.push(end);}
   const where=conditions.length?' WHERE '+conditions.join(' AND '):'';
@@ -294,10 +293,11 @@ export async function patch(db,id,raw,hasNoteReference,ai=null) {
       const stage=status===5?1:status;
       const legacyStatus=status===5?1:status===2?1:status>=3?status-1:status;
       const readAt=status===5?current.read_at:status>=1?(current.read_at||now):null;
-      const publishAt=[3,4].includes(status)?(current.published_at||now):null;
+      // A private stage hides a record; it does not erase previous publication.
+      const firstPublicCandidate=stage>=3?now:null;
       const starredAt=status===4?(current.status===4&&current.starred_at?current.starred_at:now):null;
-      const updated=await db.prepare('UPDATE bookmarks SET stage=?,deferred=?,status=?,read_at=?,published_at=?,starred_at=?,updated_at=? WHERE id=? AND stage=? AND deferred=? AND ( ?=0 OR summary IS ?)')
-        .bind(stage,status===5?1:0,legacyStatus,readAt,publishAt,starredAt,now,id,current.status===5?1:current.status,current.status===5?1:0,[3,4].includes(status)?1:0,current.summary).run();
+      const updated=await db.prepare('UPDATE bookmarks SET stage=?,deferred=?,status=?,read_at=?,published_at=COALESCE(published_at,?),starred_at=?,updated_at=? WHERE id=? AND stage=? AND deferred=? AND ( ?=0 OR summary IS ?)')
+        .bind(stage,status===5?1:0,legacyStatus,readAt,firstPublicCandidate,starredAt,now,id,current.status===5?1:current.status,current.status===5?1:0,[3,4].includes(status)?1:0,current.summary).run();
       if(!updated.meta.changes)throw new Error('書籤狀態已變更，請重新載入');
     }
   }
@@ -365,36 +365,35 @@ export async function createAndAttachTag(db,raw) {
 // page queries. Use the same projection, ordering and privacy conversion as list().
 export async function publicFeedItems(db, tag = '', { recommended = false } = {}) {
   if (recommended && tag) throw Error('Recommended RSS does not accept categories');
-  // Keep the public partial index eligible and disqualify the stage-only index:
+  // Keep the publication index eligible and disqualify the stage-only index:
   // a unary + prevents SQLite from scanning all recommended rows and sorting.
   const filter = recommended ? ' AND +b.stage=4' : tag ? ' AND EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id=b.id AND bt.tag_id=?)' : '';
-  const order=`${publicStamp} DESC,b.id DESC`;
-  const statement = db.prepare(`WITH selected AS MATERIALIZED (SELECT b.id FROM bookmarks b WHERE b.stage>=3${filter} ORDER BY ${order} LIMIT 100)
+  const order='b.published_at DESC,b.id DESC';
+  const statement = db.prepare(`WITH selected AS MATERIALIZED (SELECT b.id FROM bookmarks b WHERE b.stage>=3 AND b.published_at IS NOT NULL${filter} ORDER BY ${order} LIMIT 100)
     SELECT ${fields} FROM selected s CROSS JOIN bookmarks b ON b.id=s.id ORDER BY ${order}`);
   const rows = await (tag ? statement.bind(tag.toLowerCase()) : statement).all();
   return attachPublicReading(db,rows.results.map(decode).map(publicEntry));
 }
 
-// Sitemap needs only the permanent slug and public Taiwan-local status date.
+// Sitemap needs only the permanent slug and Taiwan-local publication date.
 // Do not hydrate summaries, references and per-bookmark tags for every URL.
 export async function publicSitemapEntries(db) {
   const { results } = await db.prepare(`SELECT b.slug,
-    date(CASE WHEN b.stage=4 THEN COALESCE(b.starred_at,b.published_at,b.created_at)
-              ELSE COALESCE(b.published_at,b.created_at) END, '+8 hours') AS status_at
-    FROM bookmarks b WHERE b.stage>=3 AND b.slug IS NOT NULL AND b.slug <> ''
+    date(b.published_at, '+8 hours') AS status_at
+    FROM bookmarks b WHERE b.stage>=3 AND b.published_at IS NOT NULL AND b.slug IS NOT NULL AND b.slug <> ''
     ORDER BY b.id`).all();
   return results;
 }
 
 // Use original timestamps (public records expose only dates) and the public list's
-// indexed sort expression. Fetch at most one public neighbor in each direction.
+// indexed first-published timestamp. Fetch at most one public neighbor per direction.
 export async function adjacentBookmarks(db,id) {
-  const date = "CASE WHEN stage=4 THEN COALESCE(starred_at,published_at,created_at) WHEN stage=3 THEN COALESCE(published_at,created_at) ELSE created_at END";
-  const current = await db.prepare(`SELECT (${date}) AS stamp FROM bookmarks WHERE id=? AND stage>=3`).bind(id).first();
+  const date = "published_at";
+  const current = await db.prepare(`SELECT (${date}) AS stamp FROM bookmarks WHERE id=? AND stage>=3 AND published_at IS NOT NULL`).bind(id).first();
   if (!current) return {};
   // The tuple comparison alone scans the expression index in SQLite. Add an
   // inclusive timestamp bound for an index seek, retaining the ID tie-breaker.
-  const lookup = (comparison, order) => db.prepare(`SELECT id,slug,title FROM bookmarks WHERE stage>=3 AND slug IS NOT NULL AND slug<>'' AND ((${date}),id) ${comparison} (?,?) AND (${date}) ${comparison}= ? ORDER BY (${date}) ${order},id ${order} LIMIT 1`).bind(current.stamp,id,current.stamp).first();
+  const lookup = (comparison, order) => db.prepare(`SELECT id,slug,title FROM bookmarks WHERE stage>=3 AND published_at IS NOT NULL AND slug IS NOT NULL AND slug<>'' AND ((${date}),id) ${comparison} (?,?) AND (${date}) ${comparison}= ? ORDER BY (${date}) ${order},id ${order} LIMIT 1`).bind(current.stamp,id,current.stamp).first();
   const [prev,next] = await Promise.all([lookup('<','DESC'),lookup('>','ASC')]);
   return {prev,next};
 }
