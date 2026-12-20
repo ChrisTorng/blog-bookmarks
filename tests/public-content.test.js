@@ -189,17 +189,18 @@ test('RSS retains the saved thumbnail and applies the same HTTPS extension rule 
  }
 });
 
-test('published bookmark cards and feeds add one canonical online-page row before the independent source',()=>{
+test('public bookmark cards and feed bodies omit the redundant media link but retain source and permalink',()=>{
  const href='/bookmarks/'+item.slug+'/';
  for(const options of [{},{showReading:false},{mathMode:'rss'}]){
   const block=bookmarkArticleHtml(item,categories,'','',false,options);
-  const header=block.match(/<\/h1><div class="bookmark-origin min-w-0"><p class="bookmark-online-page"><a[^>]*href="([^"]+)"[^>]*>完整媒體及互動線上網頁<\/a><\/p><p[^>]*><a[^>]*href="([^"]+)"/);
-  assert.ok(header);
-  assert.deepEqual(header.slice(1),[href,item.url]);
-  assert.equal((block.match(/完整媒體及互動線上網頁/g)||[]).length,1);
+  const source=block.match(/<\/h1><div class="bookmark-origin min-w-0"><p[^>]*><a[^>]*href="([^"]+)"/);
+  assert.ok(source);
+  assert.equal(source[1],item.url);
+  assert.ok(block.includes('href="'+href+'"'));
+  assert.doesNotMatch(block,/bookmark-online-page|完整媒體及互動線上網頁/);
  }
  const feed=rss([item],'https://christorng.idv.tw','','',categories);
- assert.match(feed,/<p class="bookmark-online-page"><a[^>]*href="https:\/\/christorng\.idv\.tw\/bookmarks\/[^"]+\/"[^>]*>完整媒體及互動線上網頁<\/a><\/p>/);
- for(const entry of [{...item,status:2},{...item,slug:null}])
-  assert.doesNotMatch(bookmarkArticleHtml(entry,categories),/bookmark-online-page/);
+ assert.ok(feed.includes('<link>https://christorng.idv.tw'+href+'</link>'));
+ assert.ok(feed.includes('href="'+item.url+'"'));
+ assert.doesNotMatch(feed,/bookmark-online-page|完整媒體及互動線上網頁/);
 });
