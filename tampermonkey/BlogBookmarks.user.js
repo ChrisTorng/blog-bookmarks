@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.63
+// @version      0.5.64
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -96,7 +96,7 @@ const tmWebdiagControl = (function register(record) {
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
     return { enabled, read, save, choice, identity, validId, protectedId, fresh };
-})({"name":"Blog Bookmarks","version":"0.5.63","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.64","namespace":"https://christorng.idv.tw/","bundledIn":null});
 if (!tmWebdiagControl.enabled) return;
 // END TM SCRIPT VERSION REGISTRY
 
@@ -1754,8 +1754,20 @@ function manualBookmarkPageText() {
     void loadOriginalTitles();
 
     GM_registerMenuCommand('Blog Bookmarks 設定', () => openSettings());
-    GM_registerMenuCommand('開啟書籤管理', () =>
-        window.open('https://christorng.idv.tw/bookmarks/admin/', '_blank', 'noopener,noreferrer'));
+    // Browser menu only: these are navigation links, not authentication checks.
+    for (const [label, path] of [
+        ['Blog 後台總覽', '/bookmarks/admin/hub/'],
+        ['開啟書籤管理', '/bookmarks/admin/'],
+        ['快速處理', '/bookmarks/admin/quick/'],
+        ['摘要修復', '/bookmarks/admin/repair/'],
+        ['分流', '/bookmarks/admin/triage/'],
+        ['隨筆編輯', '/notes/editor/'],
+        ['文章郵件管理', '/notes/editor/newsletter/'],
+        ['草稿預覽', '/drafts/']
+    ]) {
+        GM_registerMenuCommand(label, () =>
+            window.open('https://christorng.idv.tw' + path, '_blank', 'noopener,noreferrer'));
+    }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
     else start();
 })();

@@ -23,6 +23,8 @@ For manual first-time setup: run `npm ci`, copy .dev.vars.example to .dev.vars, 
 
 ## Behavior and integration
 
+- On BetaCat, the Blog Bookmarks userscript menu links to the Blog admin hub and each existing protected author tool. These commands open a new tab; Cloudflare Access still handles sign-in.
+
 - States: 0 unread/private, 1 read/private, 2 public, 3 recommended/public.
 - New bookmarks are private. URLs are deduplicated; fragments are ignored.
 - Public RSS: /bookmarks/feed.xml. Tags and database are independent of Notes.
