@@ -8,6 +8,33 @@ var __export = (target, all) => {
 // src/worker/index.js
 import { WorkerEntrypoint } from "cloudflare:workers";
 
+// src/bookmark-window.js
+var datePattern = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:[T ](\d{1,2}):(\d{2}))?$/;
+function bookmarkBound(value) {
+  const m = datePattern.exec(String(value ?? "").trim());
+  if (!m) return null;
+  const day = [m[1], m[3].padStart(2, "0"), m[4].padStart(2, "0")].join("-");
+  const date = /* @__PURE__ */ new Date(day + "T00:00:00Z");
+  if (!Number.isFinite(date.valueOf()) || date.toISOString().slice(0, 10) !== day) return null;
+  if (m[5] === void 0) return { day, time: "", value: day };
+  if (+m[5] > 23 || +m[6] > 59) return null;
+  const time = m[5].padStart(2, "0") + ":" + m[6];
+  return { day, time, value: day + "T" + time };
+}
+__name(bookmarkBound, "bookmarkBound");
+function bookmarkWindow(from, to) {
+  const a = bookmarkBound(from), b = bookmarkBound(to);
+  const utc = /* @__PURE__ */ __name((part, upper = false) => {
+    if (!part) return "";
+    const base2 = Date.parse(part.day + "T" + (part.time || "00:00") + ":00+08:00");
+    return new Date(base2 + (upper && !part.time ? 864e5 : 0)).toISOString();
+  }, "utc");
+  const start = utc(a), end = utc(b, true);
+  const explicit = [from, to].some((x) => /[T:]/.test(String(x ?? "")));
+  return { start, end, timed: Boolean(a?.time || b?.time), invalid: explicit && (Boolean(from && !a || to && !b) || Boolean(start && end && start >= end)) };
+}
+__name(bookmarkWindow, "bookmarkWindow");
+
 // src/redirect.js
 var archiveTodayHost = /^(?:www\.)?archive\.(?:is|today|ph|fo|li|md|vn)$/i;
 var LEGACY_ARCHIVE_TODAY_HOSTS = /* @__PURE__ */ new Set([
@@ -31563,10 +31590,12 @@ async function byUrl(db, url) {
   return decode3(row);
 }
 __name(byUrl, "byUrl");
-async function list2(db, { privateList = false, filter = "pending", page = 1, tag = "", sort = "new", q = "", from = "", to = "", includeReading = true } = {}) {
+async function list2(db, { privateList = false, filter = "pending", page = 1, tag = "", sort = "new", q = "", from = "", to = "", recommended = false, includeReading = true } = {}) {
   const n = Math.max(1, Math.min(1e5, Number(page) || 1)), params = [], conditions = [];
-  if (!privateList) conditions.push("b.stage>=3");
-  else if (filter === "pending") conditions.push("b.stage IN (0,1) AND b.deferred=0");
+  if (!privateList) {
+    conditions.push("b.stage>=3");
+    if (recommended) conditions.push("+b.stage=4");
+  } else if (filter === "pending") conditions.push("b.stage IN (0,1) AND b.deferred=0");
   else if (filter === "unread") conditions.push("b.stage=0");
   else if (filter === "readPending") conditions.push("b.stage=1 AND b.deferred=0");
   else if (filter === "deferred") conditions.push("b.stage=1 AND b.deferred=1");
@@ -31584,17 +31613,21 @@ async function list2(db, { privateList = false, filter = "pending", page = 1, ta
     conditions.push("(" + searchable.map((col) => `INSTR(LOWER(COALESCE(b.${col},'')),LOWER(?))>0`).join(" OR ") + ")");
     params.push(...Array(searchable.length).fill(q.slice(0, 100)));
   }
-  const dateExpression = privateList ? "b.created_at" : publicStamp;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(from)) {
-    conditions.push(`date(${dateExpression}, '+8 hours') >= ?`);
-    params.push(from);
+  const { start, end, timed, invalid } = bookmarkWindow(from, to);
+  if (invalid) return { items: [], page: n, pages: 1, total: 0 };
+  const exact = !privateList && timed;
+  const dateCol = privateList ? "b.created_at" : exact ? "b.published_at" : publicStamp;
+  if (exact) conditions.push("b.published_at IS NOT NULL");
+  if (start) {
+    conditions.push(`${dateCol} >= ?`);
+    params.push(start);
   }
-  if (/^\d{4}-\d{2}-\d{2}$/.test(to)) {
-    conditions.push(`date(${dateExpression}, '+8 hours') <= ?`);
-    params.push(to);
+  if (end) {
+    conditions.push(`${dateCol} < ?`);
+    params.push(end);
   }
   const where = conditions.length ? " WHERE " + conditions.join(" AND ") : "";
-  const publicCountOnly = !privateList && !q && !/^\d{4}-\d{2}-\d{2}$/.test(from) && !/^\d{4}-\d{2}-\d{2}$/.test(to);
+  const publicCountOnly = !privateList && !q && !start && !end && !recommended;
   let total;
   if (publicCountOnly) {
     if (tag) total = (await db.prepare("SELECT public_count AS n FROM bookmark_tag_counts WHERE tag_id=?").bind(tag.toLowerCase()).first())?.n ?? 0;
@@ -31607,7 +31640,6 @@ async function list2(db, { privateList = false, filter = "pending", page = 1, ta
     }
   }
   if (total === void 0) total = (await db.prepare("SELECT COUNT(*) n FROM bookmarks b" + where).bind(...params).first()).n;
-  const dateCol = privateList ? "b.created_at" : publicStamp;
   const order = sort === "old" ? `${dateCol} ASC,b.id ASC` : sort === "title" ? "b.title COLLATE NOCASE ASC,b.id DESC" : sort === "recommended" ? `b.stage DESC,${dateCol} DESC,b.id DESC` : `${dateCol} DESC,b.id DESC`;
   const pageSql = privateList ? `SELECT ${fields} FROM bookmarks b${where} ORDER BY ${order} LIMIT 20 OFFSET ?` : `WITH selected AS MATERIALIZED (SELECT b.id FROM bookmarks b${where} ORDER BY ${order} LIMIT 20 OFFSET ?)
        SELECT ${fields} FROM selected s CROSS JOIN bookmarks b ON b.id=s.id ORDER BY ${order}`;
@@ -46553,7 +46585,7 @@ function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", perma
   const hasReading = item.reading_summary?.summary;
   const remaining = Number.isFinite(item.reading_summary?.reduction_percent) ? Math.max(0, 100 - item.reading_summary.reduction_percent) : null;
   const readingLabel = remaining !== null && remaining <= 100 ? "\u539F\u6587\u7E2E\u6E1B\u81F3 " + remaining + "% \u7CBE\u8B80\u6458\u8981" : "\u7CBE\u8B80\u6458\u8981";
-  const english = '<p class="mt-1 text-sm leading-snug"><a class="text-primary-500 hover:text-primary-600" href="' + esc(target) + '" target="_blank" rel="noopener noreferrer">' + renderMathTitle(item.title_original && item.title_original !== item.title ? item.title_original : "\u539F\u59CB\u7DB2\u9801", mathMode) + "</a></p>";
+  const english = '<p class="mt-1 text-sm leading-snug"><a class="text-primary-500 hover:text-primary-600" href="' + esc(target) + '" target="_blank" rel="noopener noreferrer">' + renderMathTitle(item.title_original && item.title_original !== item.title ? item.title_original : "\u958B\u555F\u539F\u6587", mathMode) + "</a></p>";
   let image2 = null;
   try {
     const uri = new URL(item.image_url || "");
@@ -46566,7 +46598,7 @@ function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", perma
   const shortWithLink = readingLink && shortSummary.trimEnd().endsWith("</p>") ? shortSummary.trimEnd().slice(0, -4) + " " + readingLink + "</p>" : shortSummary + (readingLink ? "<p>" + readingLink + "</p>" : "");
   const summary = shortWithLink ? '<div class="bookmark-summary text-gray-700 dark:text-gray-200"><div class="prose max-w-none text-sm dark:prose-invert">' + shortWithLink + "</div></div>" : "";
   const reading = layout === "detail" && showReading && hasReading ? '<section id="reading-summary" class="my-3 min-w-0" aria-label="\u7CBE\u8B80\u6458\u8981"><p class="font-bold">\u7CBE\u8B80\u6458\u8981</p>' + readingStatsHtml(item.reading_summary) + '<div class="prose max-w-none text-sm dark:prose-invert">' + renderSummary(item.reading_summary.summary, item.url, mathMode) + "</div></section>" : "";
-  const tags = bookmarkTags(item, categories).map((t) => '<a class="text-primary-500" href="/bookmarks/?tag=' + encodeURIComponent(t.id) + '">#' + esc(t.name) + "</a>").join(" ");
+  const tags = bookmarkTags(item, categories).map((t) => '<a class="text-primary-500" href="/bookmarks/tags/' + encodeURIComponent(t.id) + '/">#' + esc(t.name) + "</a>").join(" ");
   const tagLine = tags ? '<div class="bookmark-tags flex flex-wrap items-center gap-3 text-sm">' + tags + "</div>" : "";
   const star = item.status === 4 ? '<span class="bookmark-recommended-star" aria-hidden="true" style="color:#eab308">\u2605</span> ' : "";
   const status = item.status !== 3 && item.status !== 4 ? '<span class="text-gray-500">\u672A\u516C\u958B</span>' : "";
@@ -48329,7 +48361,7 @@ __name(refreshRedirectTitle, "refreshRedirectTitle");
 function opts(url, privateList = false) {
   const filter = url.searchParams.get("filter") || (privateList ? "pending" : "published");
   const defaultSort = privateList && ["pending", "unread", "readPending", "deferred"].includes(filter) ? "old" : "new";
-  return { privateList, filter, tag: url.searchParams.get("tag") || "", page: url.searchParams.get("page") || 1, sort: url.searchParams.get("sort") || defaultSort, q: url.searchParams.get("q") || "", from: url.searchParams.get("from") || "", to: url.searchParams.get("to") || "" };
+  return { privateList, filter, tag: url.searchParams.get("tag") || "", page: url.searchParams.get("page") || 1, sort: url.searchParams.get("sort") || defaultSort, q: url.searchParams.get("q") || "", from: url.searchParams.get("from") || "", to: url.searchParams.get("to") || "", recommended: !privateList && url.searchParams.get("recommended") === "1" };
 }
 __name(opts, "opts");
 async function input(req) {
@@ -48713,7 +48745,9 @@ async function api(req, env, url, ctx) {
       return json2({ ...item, related_notes_html: notes[item.id] });
     }
     if ((p === "/bookmarks/api" || p === "/bookmarks/api/") && req.method === "GET") {
-      const data = await list2(env.DB, opts(url));
+      const options = opts(url);
+      if (bookmarkWindow(options.from, options.to).invalid) return json2({ error: "\u8D77\u8FC4\u6642\u9593\u7121\u6548", code: "invalid_bookmark_time_range" }, 400);
+      const data = await list2(env.DB, options);
       const notes = await relatedNoteHtml(env, data.items);
       return json2({ ...data, items: data.items.map((item) => ({ ...item, related_notes_html: notes[item.id] })) });
     }
@@ -48774,8 +48808,9 @@ async function publicBookmarksList(req, env, ctx) {
   const filter = {
     tag: (p.get("tag") || "").slice(0, 100),
     q: (p.get("q") || "").slice(0, 100),
-    from: /^\d{4}-\d{2}-\d{2}$/.test(p.get("from") || "") ? p.get("from") : "",
-    to: /^\d{4}-\d{2}-\d{2}$/.test(p.get("to") || "") ? p.get("to") : "",
+    from: bookmarkBound(p.get("from"))?.value || "",
+    to: bookmarkBound(p.get("to"))?.value || "",
+    recommended: p.get("recommended") === "1",
     sort: ["old", "new", "recommended", "title"].includes(p.get("sort")) ? p.get("sort") : "new",
     page: Math.max(1, Math.min(1e5, Number(p.get("page")) || 1))
   };
@@ -48791,10 +48826,10 @@ async function publicBookmarksList(req, env, ctx) {
   const buildLink = /* @__PURE__ */ __name((changes = {}) => {
     const next2 = { ...filter, ...changes };
     const search = new URLSearchParams();
-    for (const key2 of ["tag", "q", "from", "to", "sort", "page"]) {
+    for (const key2 of ["tag", "q", "from", "to", "sort", "page", "recommended"]) {
       const value = next2[key2];
       if (!value || key2 === "sort" && value === "new" || key2 === "page" && Number(value) === 1) continue;
-      search.set(key2, String(value));
+      search.set(key2, key2 === "recommended" ? "1" : String(value));
     }
     return "/bookmarks/" + (search.size ? "?" + search.toString() : "");
   }, "buildLink");
