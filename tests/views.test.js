@@ -36,7 +36,7 @@ test('public bookmarks show Chinese labels while preserving English tag IDs',()=
  const html=listing({items:[item],total:1,page:1,pages:1},[{id:'ai',name:'AI',name_zh:'人工智慧',count:1}],{sort:'new',tag:'ai'});
  assert.match(html,/#人工智慧/);
  assert.match(html,/人工智慧 · 書籤 RSS/);
- assert.match(html,/\/bookmarks\/\?tag=ai/);
+ assert.match(html,/\/bookmarks\/tags\/ai\//);
  assert.doesNotMatch(html,/#AI</);
  const detail=individual(item,[{id:'ai',name:'AI',name_zh:'人工智慧',count:1}]);
  assert.match(detail,/#人工智慧/);
