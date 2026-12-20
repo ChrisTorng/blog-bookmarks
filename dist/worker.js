@@ -25491,15 +25491,15 @@ function invalidSummary(s) {
 }
 __name(invalidSummary, "invalidSummary");
 var clean = /* @__PURE__ */ __name((s) => String(s || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim(), "clean");
-function metadata(html) {
-  const tags = [...html.matchAll(/<meta\b[^>]*>/gi)].map((m) => m[0]);
+function metadata(html2) {
+  const tags = [...html2.matchAll(/<meta\b[^>]*>/gi)].map((m) => m[0]);
   function find(name) {
     const tag = tags.find((t) => t.match(/\s(?:property|name)\s*=\s*(["'])(.*?)\1/i)?.[2]?.toLowerCase() === name);
     return tag?.match(/\scontent\s*=\s*(["'])(.*?)\1/i)?.[2] || "";
   }
   __name(find, "find");
   return {
-    title: clean(find("og:title") || html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]),
+    title: clean(find("og:title") || html2.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]),
     description: clean(find("og:description") || find("description")),
     originalUrl: clean(find("og:url"))
   };
@@ -25591,8 +25591,8 @@ async function betaCatExact(item, transport = fetch) {
     try {
       const page = await transport("https://hackernews.betacat.io/daily/" + date + "/", { redirect: "manual" });
       if (!page.ok) continue;
-      const html = (await page.text()).slice(0, 15e5);
-      const links = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
+      const html2 = (await page.text()).slice(0, 15e5);
+      const links = [...html2.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
       const matching = links.filter((m) => m[1].includes("post-url")).filter((m) => {
         const url = m[1].match(/href=["']([^"']+)["']/)?.[1];
         return url && sameArticle(item.url, url.replace(/&amp;/g, "&"));
@@ -36796,19 +36796,19 @@ var buildExpression$1 = /* @__PURE__ */ __name(function buildExpression(expressi
   if (surrounding === void 0) {
     surrounding = [null, null];
   }
-  var groups = [];
+  var groups2 = [];
   for (var i2 = 0; i2 < expression.length; i2++) {
     var output = buildGroup$1(expression[i2], options);
     if (output instanceof DocumentFragment) {
       var children = output.children;
-      groups.push(...children);
+      groups2.push(...children);
     } else {
-      groups.push(output);
+      groups2.push(output);
     }
   }
-  tryCombineChars(groups);
+  tryCombineChars(groups2);
   if (!isRealGroup) {
-    return groups;
+    return groups2;
   }
   var glueOptions = options;
   if (expression.length === 1) {
@@ -36822,7 +36822,7 @@ var buildExpression$1 = /* @__PURE__ */ __name(function buildExpression(expressi
   var dummyPrev = makeSpan([surrounding[0] || "leftmost"], [], options);
   var dummyNext = makeSpan([surrounding[1] || "rightmost"], [], options);
   var isRoot = isRealGroup === "root";
-  _traverseNonSpaceNodes(groups, (node2, prev) => {
+  _traverseNonSpaceNodes(groups2, (node2, prev) => {
     var prevType = prev.classes[0];
     var type = node2.classes[0];
     if (prevType === "mbin" && binRightCanceller.has(type)) {
@@ -36833,7 +36833,7 @@ var buildExpression$1 = /* @__PURE__ */ __name(function buildExpression(expressi
   }, {
     node: dummyPrev
   }, dummyNext, isRoot);
-  _traverseNonSpaceNodes(groups, (node2, prev) => {
+  _traverseNonSpaceNodes(groups2, (node2, prev) => {
     var _tightSpacings$prevTy, _spacings$prevType;
     var prevType = getTypeOfDomTree(prev);
     var type = getTypeOfDomTree(node2);
@@ -36844,7 +36844,7 @@ var buildExpression$1 = /* @__PURE__ */ __name(function buildExpression(expressi
   }, {
     node: dummyPrev
   }, dummyNext, isRoot);
-  return groups;
+  return groups2;
 }, "buildExpression");
 var _traverseNonSpaceNodes = /* @__PURE__ */ __name(function traverseNonSpaceNodes(nodes, callback, prev, next, isRoot) {
   if (next) {
@@ -37277,7 +37277,7 @@ var buildExpression2 = /* @__PURE__ */ __name(function buildExpression3(expressi
     }
     return [group];
   }
-  var groups = [];
+  var groups2 = [];
   var lastGroup;
   for (var i2 = 0; i2 < expression.length; i2++) {
     var _group = buildGroup2(expression[i2], options);
@@ -37293,12 +37293,12 @@ var buildExpression2 = /* @__PURE__ */ __name(function buildExpression3(expressi
         continue;
       } else if (_group.type === "mn" && isNumberPunctuation(lastGroup)) {
         _group.children = [...lastGroup.children, ..._group.children];
-        groups.pop();
+        groups2.pop();
       } else if ((_group.type === "msup" || _group.type === "msub") && _group.children.length >= 1 && (lastGroup.type === "mn" || isNumberPunctuation(lastGroup))) {
         var base2 = _group.children[0];
         if (base2 instanceof MathNode && base2.type === "mn") {
           base2.children = [...lastGroup.children, ...base2.children];
-          groups.pop();
+          groups2.pop();
         }
       } else if (lastGroup.type === "mi" && lastGroup.children.length === 1) {
         var lastChild = lastGroup.children[0];
@@ -37306,15 +37306,15 @@ var buildExpression2 = /* @__PURE__ */ __name(function buildExpression3(expressi
           var child = _group.children[0];
           if (child instanceof TextNode && child.text.length > 0) {
             child.text = child.text.slice(0, 1) + "\u0338" + child.text.slice(1);
-            groups.pop();
+            groups2.pop();
           }
         }
       }
     }
-    groups.push(_group);
+    groups2.push(_group);
     lastGroup = _group;
   }
-  return groups;
+  return groups2;
 }, "buildExpression");
 var buildExpressionRow = /* @__PURE__ */ __name(function buildExpressionRow2(expression, options, isOrdgroup) {
   return makeRow(buildExpression2(expression, options, isOrdgroup));
@@ -39092,13 +39092,13 @@ var lap = {
 var verts = /* @__PURE__ */ new Set(["|", "\\lvert", "\\rvert", "\\vert"]);
 var doubleVerts = /* @__PURE__ */ new Set(["\\|", "\\lVert", "\\rVert", "\\Vert"]);
 var makeStackedDelim = /* @__PURE__ */ __name(function makeStackedDelim2(delim, heightTotal, center, options, mode, classes) {
-  var top;
+  var top2;
   var middle;
   var repeat;
   var bottom;
   var svgLabel = "";
   var viewBoxWidth = 0;
-  top = repeat = bottom = delim;
+  top2 = repeat = bottom = delim;
   middle = null;
   var font = "Size1-Regular";
   if (delim === "\\uparrow") {
@@ -39106,15 +39106,15 @@ var makeStackedDelim = /* @__PURE__ */ __name(function makeStackedDelim2(delim, 
   } else if (delim === "\\Uparrow") {
     repeat = bottom = "\u2016";
   } else if (delim === "\\downarrow") {
-    top = repeat = "\u23D0";
+    top2 = repeat = "\u23D0";
   } else if (delim === "\\Downarrow") {
-    top = repeat = "\u2016";
+    top2 = repeat = "\u2016";
   } else if (delim === "\\updownarrow") {
-    top = "\\uparrow";
+    top2 = "\\uparrow";
     repeat = "\u23D0";
     bottom = "\\downarrow";
   } else if (delim === "\\Updownarrow") {
-    top = "\\Uparrow";
+    top2 = "\\Uparrow";
     repeat = "\u2016";
     bottom = "\\Downarrow";
   } else if (verts.has(delim)) {
@@ -39126,91 +39126,91 @@ var makeStackedDelim = /* @__PURE__ */ __name(function makeStackedDelim2(delim, 
     svgLabel = "doublevert";
     viewBoxWidth = 556;
   } else if (delim === "[" || delim === "\\lbrack") {
-    top = "\u23A1";
+    top2 = "\u23A1";
     repeat = "\u23A2";
     bottom = "\u23A3";
     font = "Size4-Regular";
     svgLabel = "lbrack";
     viewBoxWidth = 667;
   } else if (delim === "]" || delim === "\\rbrack") {
-    top = "\u23A4";
+    top2 = "\u23A4";
     repeat = "\u23A5";
     bottom = "\u23A6";
     font = "Size4-Regular";
     svgLabel = "rbrack";
     viewBoxWidth = 667;
   } else if (delim === "\\lfloor" || delim === "\u230A") {
-    repeat = top = "\u23A2";
+    repeat = top2 = "\u23A2";
     bottom = "\u23A3";
     font = "Size4-Regular";
     svgLabel = "lfloor";
     viewBoxWidth = 667;
   } else if (delim === "\\lceil" || delim === "\u2308") {
-    top = "\u23A1";
+    top2 = "\u23A1";
     repeat = bottom = "\u23A2";
     font = "Size4-Regular";
     svgLabel = "lceil";
     viewBoxWidth = 667;
   } else if (delim === "\\rfloor" || delim === "\u230B") {
-    repeat = top = "\u23A5";
+    repeat = top2 = "\u23A5";
     bottom = "\u23A6";
     font = "Size4-Regular";
     svgLabel = "rfloor";
     viewBoxWidth = 667;
   } else if (delim === "\\rceil" || delim === "\u2309") {
-    top = "\u23A4";
+    top2 = "\u23A4";
     repeat = bottom = "\u23A5";
     font = "Size4-Regular";
     svgLabel = "rceil";
     viewBoxWidth = 667;
   } else if (delim === "(" || delim === "\\lparen") {
-    top = "\u239B";
+    top2 = "\u239B";
     repeat = "\u239C";
     bottom = "\u239D";
     font = "Size4-Regular";
     svgLabel = "lparen";
     viewBoxWidth = 875;
   } else if (delim === ")" || delim === "\\rparen") {
-    top = "\u239E";
+    top2 = "\u239E";
     repeat = "\u239F";
     bottom = "\u23A0";
     font = "Size4-Regular";
     svgLabel = "rparen";
     viewBoxWidth = 875;
   } else if (delim === "\\{" || delim === "\\lbrace") {
-    top = "\u23A7";
+    top2 = "\u23A7";
     middle = "\u23A8";
     bottom = "\u23A9";
     repeat = "\u23AA";
     font = "Size4-Regular";
   } else if (delim === "\\}" || delim === "\\rbrace") {
-    top = "\u23AB";
+    top2 = "\u23AB";
     middle = "\u23AC";
     bottom = "\u23AD";
     repeat = "\u23AA";
     font = "Size4-Regular";
   } else if (delim === "\\lgroup" || delim === "\u27EE") {
-    top = "\u23A7";
+    top2 = "\u23A7";
     bottom = "\u23A9";
     repeat = "\u23AA";
     font = "Size4-Regular";
   } else if (delim === "\\rgroup" || delim === "\u27EF") {
-    top = "\u23AB";
+    top2 = "\u23AB";
     bottom = "\u23AD";
     repeat = "\u23AA";
     font = "Size4-Regular";
   } else if (delim === "\\lmoustache" || delim === "\u23B0") {
-    top = "\u23A7";
+    top2 = "\u23A7";
     bottom = "\u23AD";
     repeat = "\u23AA";
     font = "Size4-Regular";
   } else if (delim === "\\rmoustache" || delim === "\u23B1") {
-    top = "\u23AB";
+    top2 = "\u23AB";
     bottom = "\u23A9";
     repeat = "\u23AA";
     font = "Size4-Regular";
   }
-  var topMetrics = getMetrics(top, font, mode);
+  var topMetrics = getMetrics(top2, font, mode);
   var topHeightTotal = topMetrics.height + topMetrics.depth;
   var repeatMetrics = getMetrics(repeat, font, mode);
   var repeatHeightTotal = repeatMetrics.height + repeatMetrics.depth;
@@ -39267,7 +39267,7 @@ var makeStackedDelim = /* @__PURE__ */ __name(function makeStackedDelim2(delim, 
       stack.push(makeInner(repeat, _innerHeight, options));
     }
     stack.push(lap);
-    stack.push(makeGlyphSpan(top, font, mode));
+    stack.push(makeGlyphSpan(top2, font, mode));
   }
   var newOptions = options.havingBaseStyle(Style$1.TEXT);
   var inner2 = makeVList({
@@ -42288,10 +42288,10 @@ var assembleSupSub = /* @__PURE__ */ __name((base2, supGroup, subGroup, options,
       }]
     });
   } else if (sub2) {
-    var top = base2.height - baseShift;
+    var top2 = base2.height - baseShift;
     finalGroup = makeVList({
       positionType: "top",
-      positionData: top,
+      positionData: top2,
       children: [{
         type: "kern",
         size: options.fontMetrics().bigOpSpacing5
@@ -43864,9 +43864,9 @@ var Namespace = class {
         this.undefStack[this.undefStack.length - 1][name] = value;
       }
     } else {
-      var top = this.undefStack[this.undefStack.length - 1];
-      if (top && !top.hasOwnProperty(name)) {
-        top[name] = this.current[name];
+      var top2 = this.undefStack[this.undefStack.length - 1];
+      if (top2 && !top2.hasOwnProperty(name)) {
+        top2[name] = this.current[name];
       }
     }
     if (value == null) {
@@ -46440,8 +46440,8 @@ function formula(tex, display = false, mode = "web") {
   if (value.length > 4e3) return escape5(value);
   try {
     if (mode === "rss") return rssMathImage(value, display);
-    const html = katex.renderToString(value, { displayMode: display, throwOnError: true, trust: false, maxExpand: 1e3, maxSize: 20 });
-    return '<span class="notranslate' + (display ? " block max-w-full overflow-x-auto" : "") + '">' + html + "</span>";
+    const html2 = katex.renderToString(value, { displayMode: display, throwOnError: true, trust: false, maxExpand: 1e3, maxSize: 20 });
+    return '<span class="notranslate' + (display ? " block max-w-full overflow-x-auto" : "") + '">' + html2 + "</span>";
   } catch {
     return escape5(value);
   }
@@ -46610,8 +46610,8 @@ function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", perma
   const status = item.status !== 3 && item.status !== 4 ? '<span class="text-gray-500">\u672A\u516C\u958B</span>' : "";
   const adminLink = showAdminLink && item.id ? '<a class="text-gray-500 hover:text-primary-500" href="/bookmarks/admin/?edit=' + encodeURIComponent(item.id) + '" target="_blank" rel="noopener noreferrer">\u5F8C\u53F0\u7BA1\u7406 \u2197</a>' : "";
   const relatedNotes = relatedNotesHtml ? '<aside aria-label="\u5F15\u7528\u96A8\u7B46" class="mt-3 min-w-0 rounded-r-lg border-l-4 border-primary-500 bg-gray-50/60 px-3 py-2 dark:bg-gray-800/40"><hr><p><strong>\u5F15\u7528\u96A8\u7B46</strong></p>' + relatedNotesHtml + "</aside>" : "";
-  const html = '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700"><div class="entry-meta ' + (topMeta ? "" : "mb-2 flex flex-wrap items-center gap-3 ") + 'text-xs"><time class="text-gray-500" datetime="' + esc(date) + '">' + esc(displayDate) + "</time>" + tagLine + status + adminLink + '</div><div class="bookmark-layout bookmark-layout-' + (layout === "detail" ? "detail" : "list") + (image2 ? " bookmark-layout-with-image" : "") + '"><' + headingTag + ' class="' + headingClass + 'bookmark-heading text-xl leading-snug font-bold">' + star + '<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + esc(destination) + '">' + renderMathTitle(item.title, mathMode) + "</a></" + headingTag + '><div class="bookmark-origin min-w-0">' + english + '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">' + bookmarkSource(item.url) + "</div>" + alternateSource(item) + "</div>" + thumbnail + imageFallback + summary + "</div>" + reading + bookmarkReferences(item) + relatedNotes + "</article>";
-  return mathMode === "rss" ? html.replace(/<img\b[^>]*>/gi, (tag) => tag.replace(/\s+(?:loading|decoding)=("[^"]*"|'[^']*')/gi, "")) : html;
+  const html2 = '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700"><div class="entry-meta ' + (topMeta ? "" : "mb-2 flex flex-wrap items-center gap-3 ") + 'text-xs"><time class="text-gray-500" datetime="' + esc(date) + '">' + esc(displayDate) + "</time>" + tagLine + status + adminLink + '</div><div class="bookmark-layout bookmark-layout-' + (layout === "detail" ? "detail" : "list") + (image2 ? " bookmark-layout-with-image" : "") + '"><' + headingTag + ' class="' + headingClass + 'bookmark-heading text-xl leading-snug font-bold">' + star + '<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + esc(destination) + '">' + renderMathTitle(item.title, mathMode) + "</a></" + headingTag + '><div class="bookmark-origin min-w-0">' + english + '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">' + bookmarkSource(item.url) + "</div>" + alternateSource(item) + "</div>" + thumbnail + imageFallback + summary + "</div>" + reading + bookmarkReferences(item) + relatedNotes + "</article>";
+  return mathMode === "rss" ? html2.replace(/<img\b[^>]*>/gi, (tag) => tag.replace(/\s+(?:loading|decoding)=("[^"]*"|'[^']*')/gi, "")) : html2;
 }
 __name(bookmarkArticleHtml, "bookmarkArticleHtml");
 
@@ -46649,9 +46649,9 @@ async function publicBookmarkPage(request, item, categories = [], relatedNotesHt
     response = await fetch(siteUrl + "/notes-shell/", { headers: { Accept: "text/html" }, signal: AbortSignal.timeout(5e3) });
     if (preview) {
       if (!response.ok || !(response.headers.get("Content-Type") || "").includes("text/html")) return privatePreviewFallback(title, body);
-      const html = await response.text();
-      if (!/\bid=["']notes-content["']/i.test(html)) return privatePreviewFallback(title, body);
-      response = new Response(html, { status: 200, headers: response.headers });
+      const html2 = await response.text();
+      if (!/\bid=["']notes-content["']/i.test(html2)) return privatePreviewFallback(title, body);
+      response = new Response(html2, { status: 200, headers: response.headers });
     }
   } catch (error2) {
     if (preview) return privatePreviewFallback(title, body);
@@ -46675,20 +46675,20 @@ async function publicBookmarkPage(request, item, categories = [], relatedNotesHt
       el.remove();
     } });
   }
-  const headers = new Headers(response.headers);
-  headers.set("Cache-Control", preview ? "private, no-store" : "no-store");
+  const headers2 = new Headers(response.headers);
+  headers2.set("Cache-Control", preview ? "private, no-store" : "no-store");
   if (preview) {
-    headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-    headers.set("Referrer-Policy", "no-referrer");
-    headers.delete("Cache-Tag");
-    headers.delete("CDN-Cache-Control");
-    headers.delete("Cloudflare-CDN-Cache-Control");
-    headers.delete("Surrogate-Control");
-    headers.delete("ETag");
-    headers.delete("Last-Modified");
+    headers2.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    headers2.set("Referrer-Policy", "no-referrer");
+    headers2.delete("Cache-Tag");
+    headers2.delete("CDN-Cache-Control");
+    headers2.delete("Cloudflare-CDN-Cache-Control");
+    headers2.delete("Surrogate-Control");
+    headers2.delete("ETag");
+    headers2.delete("Last-Modified");
   }
-  headers.delete("content-length");
-  return rewrite.transform(new Response(response.body, { status: 200, headers }));
+  headers2.delete("content-length");
+  return rewrite.transform(new Response(response.body, { status: 200, headers: headers2 }));
 }
 __name(publicBookmarkPage, "publicBookmarkPage");
 
@@ -46773,6 +46773,59 @@ async function isAdmin(req, env) {
   }
 }
 __name(isAdmin, "isAdmin");
+
+// src/admin-hub.js
+var hubPath = "/bookmarks/admin/hub/";
+var isBookmarkAdminHub = /* @__PURE__ */ __name((pathname) => pathname === hubPath || pathname === hubPath.slice(0, -1), "isBookmarkAdminHub");
+var headers = {
+  "Cache-Control": "private, no-store",
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+  "X-Robots-Tag": "noindex, nofollow, noarchive"
+};
+var groups = [
+  { title: "\u6587\u7AE0\u8207\u96A8\u7B46", links: [
+    ["/notes/editor/", "\u96A8\u7B46\u7DE8\u8F2F", "\u65B0\u589E\u3001\u7DE8\u8F2F\u6216\u767C\u4F48\u96A8\u7B46"],
+    ["/notes/editor/newsletter/", "\u6587\u7AE0\u90F5\u4EF6\u7BA1\u7406", "\u9810\u89BD\u3001\u5BC4\u9001\u8207\u67E5\u8A62 Kit \u7D00\u9304"]
+  ] },
+  { title: "\u66F8\u7C64", links: [
+    ["/bookmarks/admin/", "\u66F8\u7C64\u7BA1\u7406", "\u641C\u5C0B\u3001\u7DE8\u8F2F\u3001\u516C\u958B\u6216\u63A8\u85A6"],
+    ["/bookmarks/admin/quick/", "\u66F8\u7C64\u5FEB\u901F\u8655\u7406", "\u8655\u7406\u5F85\u516C\u958B\u7684\u66F8\u7C64"],
+    ["/bookmarks/admin/triage/", "\u66F8\u7C64\u95B1\u8B80\u9810\u7BE9", "\u5148\u6574\u7406\u5F85\u8655\u7406\u9805\u76EE"],
+    ["/bookmarks/admin/repair/", "\u66F8\u7C64\u6458\u8981\u4FEE\u5FA9", "\u6AA2\u67E5\u539F\u6587\u548C\u91CD\u65B0\u6574\u7406\u6458\u8981"]
+  ] },
+  { title: "\u4F7F\u7528\u5176\u4ED6\u767B\u5165\u7684\u670D\u52D9", links: [
+    ["/drafts/", "\u6587\u7AE0\u8349\u7A3F\u9810\u89BD", "\u4F7F\u7528 Vercel \u767B\u5165"],
+    ["https://app.kit.com/campaigns", "Kit \u5EE3\u64AD", "\u4F7F\u7528 Kit \u767B\u5165\uFF0C\u67E5\u8A62\u5B8C\u6574\u6B77\u53F2\u7D00\u9304"]
+  ] }
+];
+var top = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>\u5F8C\u53F0\u7E3D\u89BD\uFF5CChrisTorng \u5B78\u7FD2\u5929\u5730</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;font:1rem/1.55 system-ui,sans-serif;background:Canvas;color:CanvasText}
+main{max-inline-size:62rem;margin-inline:auto;padding:clamp(1rem,4vw,3rem);box-sizing:border-box}
+h1{font-size:clamp(1.65rem,4vw,2.4rem);margin:0 0 .4rem}h2{font-size:1.15rem;margin:1.6rem 0 .55rem}
+p{margin:.25rem 0 1rem}
+ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr));gap:.65rem;padding:0;margin:0;list-style:none}
+a{display:block;min-block-size:44px;box-sizing:border-box;border:1px solid GrayText;border-radius:.55rem;padding:.6rem .75rem;color:LinkText}
+a:focus-visible{outline:2px solid Highlight;outline-offset:3px}a:hover{border-color:LinkText}
+small{display:block;color:CanvasText;margin-top:.2rem}
+</style></head><body><main><h1>Blog \u5F8C\u53F0\u7E3D\u89BD</h1><p>\u6587\u7AE0\u3001\u96A8\u7B46\u3001\u66F8\u7C64\u7684\u7BA1\u7406\u5165\u53E3\u3002\u5404\u5DE5\u5177\u4ECD\u4F7F\u7528\u539F\u4F86\u7684\u767B\u5165\u4FDD\u8B77\u3002</p>`;
+function html() {
+  return top + groups.map((g) => "<section><h2>" + g.title + "</h2><ul>" + g.links.map(([href, title, description]) => '<li><a href="' + href + '"  rel="noreferrer">' + title + "<small>" + description + "</small></a></li>").join("") + "</ul></section>").join("") + "</main></body></html>";
+}
+__name(html, "html");
+async function bookmarkAdminHub(request, env, { authenticate, cached: cached2 = false } = {}) {
+  if (cached2 || typeof authenticate !== "function" || !await authenticate(request, env))
+    return new Response("\u672A\u7D93\u7BA1\u7406\u54E1\u9A57\u8B49", { status: 401, headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" } });
+  if (request.method !== "GET" && request.method !== "HEAD")
+    return new Response(null, { status: 405, headers: { ...headers, "Allow": "GET, HEAD" } });
+  if (new URL(request.url).pathname !== hubPath)
+    return new Response(null, { status: 308, headers: { ...headers, Location: hubPath } });
+  return new Response(request.method === "HEAD" ? null : html(), { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
+}
+__name(bookmarkAdminHub, "bookmarkAdminHub");
 
 // src/token.js
 async function digest(value) {
@@ -47025,8 +47078,8 @@ function safeArticleUrl(value) {
 }
 __name(safeArticleUrl, "safeArticleUrl");
 function cleanText(raw, removeChrome = true) {
-  const html = String(raw || "").replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ");
-  const body = removeChrome ? html.replace(/<(?:nav|footer|header|aside|svg|form)\b[^>]*>[\s\S]*?<\/(?:nav|footer|header|aside|svg|form)>/gi, " ") : html;
+  const html2 = String(raw || "").replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ");
+  const body = removeChrome ? html2.replace(/<(?:nav|footer|header|aside|svg|form)\b[^>]*>[\s\S]*?<\/(?:nav|footer|header|aside|svg|form)>/gi, " ") : html2;
   return body.replace(/<(?:br|p|li|h[1-6]|summary|button)\b[^>]*>|<\/(?:p|li|h[1-6]|div|section|blockquote|summary|button)>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&#(x[\da-f]+|\d+);/gi, (_, x) => {
     const n = x[0].toLowerCase() === "x" ? parseInt(x.slice(1), 16) : Number(x);
     return n > 0 && n <= 1114111 ? String.fromCodePoint(n) : " ";
@@ -47044,17 +47097,17 @@ function cleanText(raw, removeChrome = true) {
   })[x.toLowerCase()] || " ").replace(/[ \t]{2,}/g, " ").replace(/\n\s*\n\s*\n/g, "\n\n").trim();
 }
 __name(cleanText, "cleanText");
-function publisherQuickSummary(html, url) {
-  for (const [, details] of html.matchAll(/<details\b[^>]*>([\s\S]*?)<\/details>/gi)) {
+function publisherQuickSummary(html2, url) {
+  for (const [, details] of html2.matchAll(/<details\b[^>]*>([\s\S]*?)<\/details>/gi)) {
     const text3 = cleanText(details, false);
     const summary = wsjQuickSummary(text3 + "\nSee more", url);
     if (summary) return summary;
   }
-  return wsjQuickSummary(cleanText(html, false), url);
+  return wsjQuickSummary(cleanText(html2, false), url);
 }
 __name(publisherQuickSummary, "publisherQuickSummary");
-function articleText(html) {
-  const body = String(html || "").match(/<article\b[^>]*>([\s\S]*?)<\/article>/i)?.[1] || String(html || "").match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1] || String(html || "").match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)?.[1] || html;
+function articleText(html2) {
+  const body = String(html2 || "").match(/<article\b[^>]*>([\s\S]*?)<\/article>/i)?.[1] || String(html2 || "").match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1] || String(html2 || "").match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)?.[1] || html2;
   return cleanText(body).slice(0, 16e3);
 }
 __name(articleText, "articleText");
@@ -47094,16 +47147,16 @@ async function fetchReadableArticle(item, fetcher = fetch) {
       const r = await fetcher(url, { redirect: "manual", headers: { Accept: "text/html" }, signal: AbortSignal.timeout(4500) });
       if (!r.ok || !/(?:text\/html|application\/xhtml\+xml)/i.test(r.headers.get("content-type") || "")) continue;
       if (Number(r.headers.get("content-length") || 0) > 1e6) continue;
-      const html = await readLimited(r, wsj ? 1e6 : 36e4);
-      const meta = metadata(html);
+      const html2 = await readLimited(r, wsj ? 1e6 : 36e4);
+      const meta = metadata(html2);
       if (/^(?:just a moment|access denied|verification required|attention required|請稍等|網站安全檢查)/i.test(meta.title)) continue;
       const canonical = meta.originalUrl ? new URL(meta.originalUrl, url).href : "";
       const isSnapshot = wsj && /^(?:archive\.(?:is|today|ph)|web\.archive\.org)$/.test(new URL(url).hostname);
       const isVerifiedSnapshot = isSnapshot && sameArticle(item.url, canonical);
       if (isSnapshot ? !isVerifiedSnapshot : canonical && !sameArticle(url, canonical)) continue;
-      const publisherSummary = wsj && (sameArticle(item.url, url) || isVerifiedSnapshot) ? publisherQuickSummary(html, item.url) : "";
+      const publisherSummary = wsj && (sameArticle(item.url, url) || isVerifiedSnapshot) ? publisherQuickSummary(html2, item.url) : "";
       if (publisherSummary) return { text: "", publisherSummary };
-      const text3 = articleText(html);
+      const text3 = articleText(html2);
       if (text3.length >= 450 && !needsSummaryRepair(text3.slice(0, 650)) && !/^(?:404\s+)?page not found\b|^site unavailable\b/i.test(text3)) {
         if (!wsj) return { text: text3, publisherSummary: "" };
         fallbackText ||= text3;
@@ -47396,8 +47449,8 @@ var decodeHtml = /* @__PURE__ */ __name((s) => s.replace(/&(#x[0-9a-f]+|#\d+|amp
   }
   return named[v.toLowerCase()] || all;
 }), "decodeHtml");
-function extractArticle(html, { preserveHeadings = false } = {}) {
-  const body = html.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i)?.[1] || html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1] || html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)?.[1] || "";
+function extractArticle(html2, { preserveHeadings = false } = {}) {
+  const body = html2.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i)?.[1] || html2.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1] || html2.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)?.[1] || "";
   if (!body) return "";
   const clean3 = body.replace(/<!--[\s\S]*?-->/g, " ").replace(/<(script|style|noscript|svg|nav|aside|header|footer|form)\b[^>]*>[\s\S]*?<\/\1>/gi, " ").replace(/<h([2-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (match2, level, title) => preserveHeadings ? "\n" + "#".repeat(Number(level)) + " " + title.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() + "\n" : match2).replace(/<\/(?:p|div|li|h[1-6]|section|br|tr|blockquote)>/gi, "\n").replace(/<[^>]+>/g, " ");
   return decodeHtml(clean3).replace(/[ \t]+/g, " ").replace(/\n(?:\s*\n)+/g, "\n").split("\n").map((line) => preserveHeadings ? line.trim() : line).join("\n").trim();
@@ -47428,14 +47481,14 @@ async function inspectTriage(env, id) {
     return { available: false, reason: "\u4F86\u6E90\u7AD9\u672A\u63D0\u4F9B\u53EF\u64F7\u53D6\u7684 HTML \u6B63\u6587\uFF08HTTP " + response.status + "\uFF09\u3002" };
   const declared = Number(response.headers.get("Content-Length") || 0);
   if (declared > 13e5) return { available: false, reason: "\u4F86\u6E90\u9801\u9762\u904E\u5927\uFF0C\u7121\u6CD5\u78BA\u8A8D\u5168\u6587\u5B8C\u6574\u6027\u3002" };
-  let html;
+  let html2;
   try {
-    html = await response.text();
+    html2 = await response.text();
   } catch {
     return { available: false, reason: "\u64F7\u53D6\u6B63\u6587\u5931\u6557\u3002" };
   }
-  if (html.length > 13e5) return { available: false, reason: "\u4F86\u6E90\u9801\u9762\u904E\u5927\uFF0C\u7121\u6CD5\u78BA\u8A8D\u5168\u6587\u5B8C\u6574\u6027\u3002" };
-  const article = extractArticle(html);
+  if (html2.length > 13e5) return { available: false, reason: "\u4F86\u6E90\u9801\u9762\u904E\u5927\uFF0C\u7121\u6CD5\u78BA\u8A8D\u5168\u6587\u5B8C\u6574\u6027\u3002" };
+  const article = extractArticle(html2);
   if (article.length < 300 || needsSummaryRepair(article.slice(0, 300)))
     return { available: false, reason: "\u672A\u627E\u5230\u53EF\u4FE1\u7684\u6587\u7AE0\u6B63\u6587\uFF08\u53EF\u80FD\u662F\u767B\u5165\u3001\u9A57\u8B49\u3001\u5F71\u7247\u6216\u4E92\u52D5\u7DB2\u7AD9\uFF09\u3002" };
   const stats = countText(article);
@@ -47586,7 +47639,7 @@ async function readLimitedText(response, maxBytes = MAX_HTML) {
   }
 }
 __name(readLimitedText, "readLimitedText");
-async function fetchReadingText(url, fetcher = fetch, selectHtml = (html) => html) {
+async function fetchReadingText(url, fetcher = fetch, selectHtml = (html2) => html2) {
   const start = safeArticleUrl(url);
   if (!start) return null;
   try {
@@ -47602,12 +47655,12 @@ async function fetchReadingText(url, fetcher = fetch, selectHtml = (html) => htm
       break;
     }
     if (!response?.ok || !/(?:text\/html|application\/xhtml\+xml)/i.test(response.headers.get("content-type") || "") || Number(response.headers.get("content-length") || 0) > MAX_HTML) return null;
-    const html = await readLimitedText(response);
-    if (!html) return null;
-    if (!/<(?:article|main)\b[^>]*>[\s\S]*?<\/(?:article|main)>/i.test(html)) return null;
-    if (/<title[^>]*>\s*(?:Just a moment|Access Denied|Attention Required|Verify|安全驗證)/i.test(html)) return null;
-    if (/"isAccessibleForFree"\s*:\s*(?:false|"false")/i.test(html)) return null;
-    const text3 = extractArticle(selectHtml(html) || "", { preserveHeadings: true });
+    const html2 = await readLimitedText(response);
+    if (!html2) return null;
+    if (!/<(?:article|main)\b[^>]*>[\s\S]*?<\/(?:article|main)>/i.test(html2)) return null;
+    if (/<title[^>]*>\s*(?:Just a moment|Access Denied|Attention Required|Verify|安全驗證)/i.test(html2)) return null;
+    if (/"isAccessibleForFree"\s*:\s*(?:false|"false")/i.test(html2)) return null;
+    const text3 = extractArticle(selectHtml(html2) || "", { preserveHeadings: true });
     return safeText(text3) ? text3 : null;
   } catch {
     return null;
@@ -47874,13 +47927,13 @@ async function lookupReference(raw, transport = fetch) {
   return { found: !!info, reference: { url, title, kind: "link" } };
 }
 __name(lookupReference, "lookupReference");
-var githubReadme = /* @__PURE__ */ __name((html) => [...html.matchAll(/<article\b([^>]*)>[\s\S]*?<\/article>/gi)].find(([, attributes]) => /\bclass="[^"]*\bmarkdown-body\b[^"]*"/i.test(attributes))?.[0], "githubReadme");
+var githubReadme = /* @__PURE__ */ __name((html2) => [...html2.matchAll(/<article\b([^>]*)>[\s\S]*?<\/article>/gi)].find(([, attributes]) => /\bclass="[^"]*\bmarkdown-body\b[^"]*"/i.test(attributes))?.[0], "githubReadme");
 async function referenceText(url, transport) {
   const source = new URL(url);
   const repo = source.hostname === "github.com" && source.pathname.match(/^\/([\w.-]+)\/([\w.-]+)\/?$/);
   if (repo) {
-    const html = await fetchReadingText(url, transport, githubReadme);
-    if (html) return html;
+    const html2 = await fetchReadingText(url, transport, githubReadme);
+    if (html2) return html2;
     const api2 = "https://api.github.com/repos/" + repo.slice(1).map(encodeURIComponent).join("/") + "/readme";
     const response = await transport(api2, {
       redirect: "error",
@@ -47921,9 +47974,9 @@ __name(previewReferenceSummary, "previewReferenceSummary");
 
 // src/auto-image.js
 var clean2 = /* @__PURE__ */ __name((value) => String(value || "").replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).trim(), "clean");
-function readSocialImages(html, articleUrl) {
+function readSocialImages(html2, articleUrl) {
   const metas = {};
-  for (const [tag] of String(html).matchAll(/<meta\b[^>]*>/gi)) {
+  for (const [tag] of String(html2).matchAll(/<meta\b[^>]*>/gi)) {
     const attrs = {};
     for (const m of tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g))
       attrs[m[1].toLowerCase()] = clean2(m[2] ?? m[3] ?? m[4]);
@@ -47971,7 +48024,7 @@ async function pageSource(item, fetcher) {
       if (!res.ok || !/(?:text\/html|application\/xhtml\+xml)/i.test(res.headers.get("content-type") || "")) continue;
       if (Number(res.headers.get("content-length") || 0) > 15e5) continue;
       const reader = res.body?.getReader(), decoder = new TextDecoder();
-      let html = "", size2 = 0;
+      let html2 = "", size2 = 0;
       if (reader) {
         try {
           while (size2 < 35e4) {
@@ -47979,15 +48032,15 @@ async function pageSource(item, fetcher) {
             if (done) break;
             const chunk = value2.slice(0, 35e4 - size2);
             size2 += chunk.byteLength;
-            html += decoder.decode(chunk, { stream: true });
+            html2 += decoder.decode(chunk, { stream: true });
             if (chunk.length !== value2.length) break;
           }
         } finally {
           await reader.cancel().catch(() => {
           });
         }
-      } else html = (await res.text()).slice(0, 35e4);
-      const candidate = readSocialImages(html, url);
+      } else html2 = (await res.text()).slice(0, 35e4);
+      const candidate = readSocialImages(html2, url);
       if (!candidate) continue;
       if (candidate.canonical && !samePath(url, new URL(candidate.canonical, url).href)) continue;
       const expected = item.title_original || item.title || "";
@@ -48294,9 +48347,9 @@ async function fetchTitle(target, original, transport) {
       await response.body?.cancel();
       return "";
     }
-    const html = await readLimitedText(response, 512e3);
-    if (!html) return "";
-    const { title, originalUrl } = metadata(html);
+    const html2 = await readLimitedText(response, 512e3);
+    if (!html2) return "";
+    const { title, originalUrl } = metadata(html2);
     if (!trustedTitle(title) || /^(?:(?:attention required|captcha|security check|verify (?:that )?you are human|robot check)\b|保存網頁|請稍等|安全驗證)/i.test(title) || archive && /^(?:wayback machine|internet archive|archive\.\w+|webpage archive)$/i.test(title)) return "";
     if (originalUrl) {
       const canonical = new URL(originalUrl, url).href;
@@ -48564,10 +48617,10 @@ async function api(req, env, url, ctx) {
     }
     if (p === "/bookmarks/api/admin/quick" && req.method === "GET") {
       const result = await reviewWindow(env.DB, url.searchParams.get("size"));
-      const groups = ["recent", "pending", "deferred"];
-      const all = await attachReading(env.DB, groups.flatMap((k) => result[k] || []));
+      const groups2 = ["recent", "pending", "deferred"];
+      const all = await attachReading(env.DB, groups2.flatMap((k) => result[k] || []));
       const byId = new Map(all.map((x) => [x.id, x]));
-      for (const k of groups) result[k] = (result[k] || []).map((x) => byId.get(x.id));
+      for (const k of groups2) result[k] = (result[k] || []).map((x) => byId.get(x.id));
       return json2(result);
     }
     if (p === "/bookmarks/api/admin/summary-repair") {
@@ -48870,11 +48923,11 @@ async function publicBookmarksList(req, env, ctx) {
     rewrite = rewrite.on(selector, { element(el) {
       el.remove();
     } });
-  const headers = new Headers(shell.headers);
-  headers.set("Content-Type", "text/html; charset=utf-8");
-  headers.set("Cache-Control", "no-store");
-  headers.delete("Content-Length");
-  return rewrite.transform(new Response(shell.body, { status: 200, headers }));
+  const headers2 = new Headers(shell.headers);
+  headers2.set("Content-Type", "text/html; charset=utf-8");
+  headers2.set("Cache-Control", "no-store");
+  headers2.delete("Content-Length");
+  return rewrite.transform(new Response(shell.body, { status: 200, headers: headers2 }));
 }
 __name(publicBookmarksList, "publicBookmarksList");
 
@@ -48910,6 +48963,7 @@ var worker = {
       return new Response(null, { status: response.status, headers: response.headers });
     }
     const url = new URL(req.url), path2 = url.pathname;
+    if (isBookmarkAdminHub(path2)) return bookmarkAdminHub(req, env, { authenticate: isAdmin, cached: inner2 });
     if (req.method === "GET" && path2 === recommendedFeedPath && url.search)
       return Response.redirect(url.origin + recommendedFeedPath, 301);
     if (!inner2 && req.method === "GET" && env.AUTH_MODE !== "local" && isPublicPage(path2) && ctx?.exports?.PublicCache?.fetch) {
@@ -49012,10 +49066,10 @@ var PublicCache = class extends WorkerEntrypoint {
     const location = response.headers.get("Location");
     const redirect = response.status === 308 && location && location.startsWith(url.origin + "/bookmarks/") && /^\/bookmarks\/[a-z0-9-]{1,100}\/$/.test(new URL(location).pathname);
     if (!redirect && (response.status !== 200 || !/(text\/html|\/xml|\+xml)/i.test(type))) return response;
-    const headers = new Headers(response.headers);
-    headers.set("Cache-Control", "public, max-age=0, s-maxage=" + (redirect || /^\/bookmarks\/[a-z0-9-]{1,100}\/$/.test(url.pathname) ? 3600 : 300));
-    headers.set("Cache-Tag", "blog-bookmarks-public");
-    return new Response(response.body, { status: response.status, headers });
+    const headers2 = new Headers(response.headers);
+    headers2.set("Cache-Control", "public, max-age=0, s-maxage=" + (redirect || /^\/bookmarks\/[a-z0-9-]{1,100}\/$/.test(url.pathname) ? 3600 : 300));
+    headers2.set("Cache-Tag", "blog-bookmarks-public");
+    return new Response(response.body, { status: response.status, headers: headers2 });
   }
   async purgePublic() {
     const result = await this.ctx.cache.purge({ purgeEverything: true });
