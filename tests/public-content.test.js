@@ -21,7 +21,7 @@ test('public permalink and RSS share safe rendered bookmark content',()=>{
   assert.ok(html.includes('<strong>重點</strong>'))
   assert.ok(html.includes('<img src="https://example.org/image.png" alt="小圖"'))
   assert.ok(html.includes('My psychophysics as a bilateral cochlear implant user'))
-  assert.ok(html.includes('claude.ai/artifact'))
+  assert.ok(html.includes('claude.&#8203;ai/&#8203;artifact'))
   assert.ok(html.includes('#科技'))
   assert.match(html, /bookmark-recommended-star[^>]*aria-hidden="true"[^>]*>★<\/span>/)
   assert.ok(html.includes('&nbsp;<span class="min-w-0 truncate">'))
@@ -82,7 +82,8 @@ test('list and RSS link to reading summary without duplicating it; detail owns t
   const feed=rss([entry],'https://christorng.idv.tw','','',categories);
   assert.doesNotMatch(feed,/完整精讀內容/);
   assert.match(feed,/#reading-summary">原文縮減至 8% 精讀摘要<\/a>/);
-  assert.match(list,/#reading-summary">原文縮減至 8% 精讀摘要<\/a>/);
+  assert.match(list,/<\/p>\s*<p class="bookmark-reading-line"><a[^>]+#reading-summary">原文縮減至 8% 精讀摘要<\/a><\/p>/);
+  assert.match(feed,/<\/p>\s*<p class="bookmark-reading-line"><a[^>]+#reading-summary">原文縮減至 8% 精讀摘要<\/a><\/p>/);
 });
 
 
@@ -104,7 +105,7 @@ test('source favicon immediately follows original title and mobile and RSS order
     assert.ok(titleEnd>=0);
     assert.match(html.slice(titleEnd), /^<\/a><\/p><div class="mt-1 [^"]+"><span [^>]+title="claude\.ai\/artifact"><img src="https:\/\/www\.google\.com\/s2\/favicons/);
     assert.ok(html.indexOf('bookmark-summary')<html.indexOf('bookmark-tags'));
-    assert.ok(html.indexOf('claude.ai/artifact</span>')<html.indexOf('thumbnail.webp'));
+    assert.ok(html.indexOf('claude.&#8203;ai/&#8203;artifact</span>')<html.indexOf('thumbnail.webp'));
     assert.ok(html.indexOf('thumbnail.webp')<html.indexOf('bookmark-summary'));
     assert.equal((html.match(/google\.com\/s2\/favicons/g)||[]).length,1);
   }
@@ -137,11 +138,21 @@ test('public bookmark variants keep the original and alternative destinations in
 });
 
 test('recommendation RSS has one audience and its canonical item links and GUIDs stay unchanged',()=>{
- const ordinary=rss([item],'https://christorng.idv.tw','','',categories);
+ const ordinary=rss([item,{...item,id:'ordinary',slug:'ordinary',status:3,title:'普通書籤'}],'https://christorng.idv.tw','','',categories);
  const recommended=rss([item],'https://christorng.idv.tw','','',categories,{}, {recommended:true});
  assert.match(ordinary,/<title>所有書籤 RSS \| ChrisTorng 學習天地<\/title>/);
  assert.match(recommended,/<title>推薦書籤 RSS \| ChrisTorng 學習天地<\/title>/);
  assert.match(recommended,/<link>https:\/\/christorng\.idv\.tw\/bookmarks\/<\/link>/);
  assert.equal(recommended.match(/<guid[^>]*>.*?<\/guid>/)?.[0],ordinary.match(/<guid[^>]*>.*?<\/guid>/)?.[0]);
- assert.doesNotMatch(recommended,/<category>/);
+ assert.doesNotMatch(recommended,/<category>|★/);
+ assert.match(ordinary,/<item><title>★ 我作為雙側人工電子耳使用者的心理物理學<\/title>/);
+ assert.match(ordinary,/<item><title>普通書籤<\/title>/);
+ assert.doesNotMatch(ordinary,/<span[^>]*bookmark-recommended-star/);
+});
+
+test('short source display splits URL detection tokens without hiding the real source link',()=>{
+ const html=bookmarkArticleHtml({...item,title:'重讀 Vetta',title_original:'Rereading Vetta',url:'https://example.org/articles/vetta'},categories,'','',false,{showReading:false});
+ assert.match(html,/<p[^>]*><a[^>]*href="https:\/\/example\.org\/articles\/vetta"[^>]*>Rereading Vetta<\/a><\/p>/);
+ assert.match(html,/<span[^>]*title="example\.org\/articles"[^>]*><img[^>]*>[^<]*<span[^>]*>example\.&#8203;org\/&#8203;articles<\/span><\/span>/);
+ assert.doesNotMatch(html,/<a[^>]*>example\.&#8203;org/);
 });

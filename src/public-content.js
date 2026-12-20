@@ -30,7 +30,7 @@ export function bookmarkSource(url) {
     return '<span class="inline-flex max-w-full min-w-0 items-center gap-1.5" title="'+esc(label)+'">'+
       '<img src="https://www.google.com/s2/favicons?domain='+encodeURIComponent(u.hostname)+
       '&amp;sz=32" alt="" width="16" height="16" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="h-4 w-4 shrink-0 rounded-sm">'+
-      '&nbsp;<span class="min-w-0 truncate">'+esc(label)+'</span></span>';
+      '&nbsp;<span class="min-w-0 truncate">'+esc(label).replace(/[./]/g,c=>c+'&#8203;')+'</span></span>';
   }catch{return ''}
 }
 function alternateSource(item) {
@@ -94,7 +94,7 @@ export function readingStatsHtml(reading) {
     '<td align="right" style="border:0;padding:0;text-align:right;white-space:nowrap">摘要 '+fmt(summary)+' 字</td></tr></table></div>';
 }
 // Keep a shared card renderer while only the permalink/preview exposes the long summary.
-export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',permalink='',showAdminLink=false,{showReading=true,mathMode='web',layout=showReading&&mathMode==='web'?'detail':'list'}={}) {
+export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',permalink='',showAdminLink=false,{showReading=true,showRecommendation=true,mathMode='web',layout=showReading&&mathMode==='web'?'detail':'list'}={}) {
   const target=item.url,date=bookmarkDate(item);
   const destination=permalink||bookmarkPermalink(item);
   const hasReading=item.reading_summary?.summary;
@@ -115,16 +115,14 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
   const shortSummary=item.summary?renderSummary(item.summary,item.url,mathMode):'';
   const readingLink=layout==='list'&&hasReading
     ? '<a class="bookmark-reading-link text-primary-500" href="'+esc(destination+'#reading-summary')+'">'+readingLabel+'</a>' : '';
-  const shortWithLink=readingLink&&shortSummary.trimEnd().endsWith('</p>')
-    ? shortSummary.trimEnd().slice(0,-4)+' '+readingLink+'</p>'
-    : shortSummary+(readingLink?'<p>'+readingLink+'</p>':'');
+  const shortWithLink=shortSummary+(readingLink?'<p class="bookmark-reading-line">'+readingLink+'</p>':'');
   const summary=shortWithLink?'<div class="bookmark-summary text-gray-700 dark:text-gray-200"><div class="prose max-w-none text-sm dark:prose-invert">'+shortWithLink+'</div></div>':'';
   const reading=layout==='detail' && showReading && hasReading
     ? '<section id="reading-summary" class="my-3 min-w-0" aria-label="精讀摘要"><p class="font-bold">精讀摘要</p>'+readingStatsHtml(item.reading_summary)+'<div class="prose max-w-none text-sm dark:prose-invert">'+renderSummary(item.reading_summary.summary,item.url,mathMode)+'</div></section>' : '';
   const tags=bookmarkTags(item,categories).map(t=>
     '<a class="text-primary-500" href="/bookmarks/tags/'+encodeURIComponent(t.id)+'/">#'+esc(t.name)+'</a>').join(' ');
   const tagLine=tags?'<div class="bookmark-tags flex flex-wrap items-center gap-3 text-sm">'+tags+'</div>':'';
-  const star=item.status===4?'<span class="bookmark-recommended-star" aria-hidden="true" style="color:#eab308">★</span> ':'';
+  const star=showRecommendation&&item.status===4?'<span class="bookmark-recommended-star" aria-hidden="true" style="color:#eab308">★</span> ':'';
   const status=item.status!==3&&item.status!==4?'<span class="text-gray-500">未公開</span>':'';
   const adminLink=showAdminLink && item.id
     ? '<a class="text-gray-500 hover:text-primary-500" href="/bookmarks/admin/?edit='+encodeURIComponent(item.id)+'" target="_blank" rel="noopener noreferrer">後台管理 ↗</a>' : '';

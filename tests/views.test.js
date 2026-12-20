@@ -44,7 +44,7 @@ test('public bookmarks show Chinese labels while preserving English tag IDs',()=
 test('RSS title is all bookmarks or selected Chinese tag',()=>{
  assert.ok(rss([item],'https://christorng.idv.tw').includes('<title>所有書籤 RSS | ChrisTorng 學習天地</title>'));
  assert.ok(rss([item],'https://christorng.idv.tw','ai','人工智慧').includes('<title>人工智慧 · 書籤 RSS | ChrisTorng 學習天地</title>'));
- assert.match(rss([item],'https://christorng.idv.tw','ai','人工智慧'),/bookmarks\/\?tag=ai/);
+ assert.match(rss([item],'https://christorng.idv.tw','ai','人工智慧'),/bookmarks\/tags\/ai\//);
 });
 
 test('public list/detail/RSS prioritize redirect and retain source URL and bilingual title',()=>{
