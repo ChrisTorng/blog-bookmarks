@@ -12,12 +12,12 @@ const item={
  starred_at:'2026-11-03T12:00:00Z',
  status_at:'2026-11-03T12:00:00Z'
 };
-test('public listing uses last publication status time, not collection time',()=>{
+test('public listing uses first publication time, not recommendation or collection time',()=>{
  const html=listing({items:[item],total:1,page:1,pages:1},[{id:'ai',name:'AI',count:1}],{sort:'new',tag:''});
  assert.match(html,/bm-sidebar/);
  assert.match(html,/bm-mobile-tag/);
  assert.match(html,/推薦/);
- assert.match(html,/2026-11-03/);
+ assert.match(html,/2026-10-01/);
  assert.doesNotMatch(html,/2026\/09\/01/);
  assert.match(html,/\?x=1&amp;y=2/);
 });
@@ -26,9 +26,9 @@ test('detail links original URL and has site bookmark path',()=>{
  assert.match(html,/前往網站/);
  assert.match(html,/書籤列表/);
 });
-test('RSS timestamps use recommendation event not first collection',()=>{
+test('RSS dates use first publication, not recommendation or collection',()=>{
  const xml=rss([item],'https://christorng.idv.tw');
- assert.match(xml,/Mon, 02 Nov 2026 16:00:00 GMT/);
+ assert.match(xml,/Wed, 30 Sep 2026 16:00:00 GMT/);
  assert.doesNotMatch(xml,/Tue, 01 Sep 2026/);
 });
 
@@ -68,7 +68,7 @@ test('public bookmarks expose date only with compact heading and root tag outsid
  assert.match(x,/class="bm-root"/);
  assert.match(x,/class="bm-item-heading"/);
  assert.match(x,/class="bm-date"/);
- assert.match(x,/<time datetime="2026-11-03">2026-11-03<\/time>/);
+ assert.match(x,/<time datetime="2026-10-01">2026-10-01<\/time>/);
  assert.doesNotMatch(x,/12:00/);
  assert.match(x,/name="q"/);
  assert.match(x,/name="from"/);
@@ -78,7 +78,7 @@ test('public bookmarks expose date only with compact heading and root tag outsid
  assert.match(x,/<svg/);
  const detail=individual(item);
  assert.doesNotMatch(detail,/12:00/);
- assert.match(detail,/datetime="2026-11-03"/);
+ assert.match(detail,/datetime="2026-10-01"/);
 });
 test('sort and search state persist across pagination and tag links',()=>{
  const x=listing({items:[item],total:41,page:2,pages:3},[{id:'ai',name:'AI',name_zh:'人工智慧',count:1}],

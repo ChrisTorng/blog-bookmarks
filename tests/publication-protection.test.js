@@ -47,3 +47,20 @@ test('dedicated clear SQL rejects public/recommended stage, permits private with
   sqlite.close();
  }
 });
+
+test('repair, recommendation, unpublish and republish retain the first public timestamp',async()=>{
+ const {patch,sqlite}=fixture(3);
+ const first='2026-11-08T16:01:02.345Z';
+ sqlite.prepare("UPDATE bookmarks SET published_at=? WHERE id='x'").run(first);
+ for(const update of [{summary:'Corrected summary'}, {status:4}, {status:2}, {summary:'Summary repaired while private'}, {status:3}, {status:4}]){
+   const result=await patch(update);
+   assert.equal(result.published_at,first);
+   assert.equal(result.slug,'original-slug');
+ }
+ sqlite.close();
+ const fresh=fixture(0);
+ assert.equal((await fresh.patch({status:1})).published_at,null);
+ const published=await fresh.patch({status:3});
+ assert.match(published.published_at,/^\d{4}-\d{2}-\d{2}T/);
+ fresh.sqlite.close();
+});

@@ -89,7 +89,7 @@ export function listing(data,tags,opt) {
  const sortOptions=[['new','最新'],['old','最早'],['recommended','推薦優先'],['title','依標題']].map(([id,name])=>`<option value="${id}"${sort===id?' selected':''}>${name}</option>`).join('');
  const toolbar=`<form id="bookmark-filter-form" method="get" action="/bookmarks/" class="bm-toolbar"><label class="bm-mobile-tag">分類 <select name="tag" aria-label="選擇書籤分類">${options}</select></label><label class="bm-search">搜尋 <input type="search" name="q" value="${esc(search)}" placeholder="標題、摘要、網址" aria-label="搜尋書籤"></label><label>起 <input type="date" name="from" value="${esc(from)}" aria-label="開始日期"></label><label>迄 <input type="date" name="to" value="${esc(to)}" aria-label="結束日期"></label><label>排序 <select name="sort" aria-label="書籤排序">${sortOptions}</select></label></form>`;
  const entries=data.items.map(b=>{
-   const time=b.status_at||b.published_at||b.created_at;
+   const time=b.published_at||b.status_at||b.created_at;
    const date=zhTime(time);
    const target=b.preferred_url||b.redirect_url||b.url;
    const originalTitle=b.title_original&&b.title_original!==b.title?`<p class="bm-original-title" lang="en">${esc(b.title_original)}</p>`:'';
@@ -104,7 +104,7 @@ export function listing(data,tags,opt) {
 
 export function individual(b,tags=[]) {
  const labels=new Map(tags.map(t=>[t.name.toLowerCase(),t]));
- const time=b.status_at||b.published_at||b.created_at;
+ const time=b.published_at||b.status_at||b.created_at;
  const target=b.preferred_url||b.redirect_url||b.url;
  const originalTitle=b.title_original&&b.title_original!==b.title?`<p class="bm-original-title" lang="en">${esc(b.title_original)}</p>`:'';
  const source=target!==b.url?`<p class="bm-original-url">原始網址：<a href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">${esc(b.url)}</a></p>`:'';

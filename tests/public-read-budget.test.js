@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
-import {list,publicFeedItems} from '../src/data.js';
+import {adjacentBookmarks,list,publicFeedItems,publicSitemapEntries} from '../src/data.js';
 
 function fixture(){
  const sql=new DatabaseSync(':memory:');
@@ -10,8 +10,8 @@ function fixture(){
  for(const path of readdirSync(migrations).filter(p=>p.endsWith('.sql')&&!p.startsWith('0015')).sort())
   sql.exec(readFileSync(new URL(path,migrations),'utf8'));
  const migration=readFileSync(new URL('0015_public_total.sql',migrations),'utf8');
- const insert=sql.prepare("INSERT INTO bookmarks(id,url,normalized_url,title,created_at,updated_at,stage,slug) VALUES(?,?,?,?,?,?,?,?)");
- const insertRow=(id,stage,stamp)=>insert.run(id,'https://example.org/'+id,'https://example.org/'+id,id,stamp,stamp,stage,id);
+ const insert=sql.prepare("INSERT INTO bookmarks(id,url,normalized_url,title,created_at,updated_at,stage,slug,published_at) VALUES(?,?,?,?,?,?,?,?,?)");
+ const insertRow=(id,stage,stamp)=>insert.run(id,'https://example.org/'+id,'https://example.org/'+id,id,stamp,stamp,stage,id,stage>=3?stamp:null);
  sql.exec("INSERT INTO tags(id,name) VALUES ('alpha','Alpha');");
  for(let n=0;n<250;n++){
   const id=String(n).padStart(3,'0');
@@ -44,7 +44,7 @@ test('public totals stay exact across visibility changes, insertions and deletio
 
 test('selected IDs preserve pagination, categories, date filters and feed order',async()=>{
  const {sql,migration,db,log}=fixture();sql.exec(migration);
- const ord="CASE WHEN stage=4 THEN COALESCE(starred_at,published_at,created_at) WHEN stage=3 THEN COALESCE(published_at,created_at) ELSE created_at END";
+ const ord="published_at";
  const all=sql.prepare("SELECT id FROM bookmarks WHERE stage>=3 ORDER BY "+ord+" DESC,id DESC").all().map(x=>x.id);
  assert.deepEqual((await list(db,{page:2,includeReading:false})).items.map(x=>x.id),all.slice(20,40));
  assert.ok(log.some(x=>x.includes('selected AS MATERIALIZED')));
@@ -65,7 +65,7 @@ test('recommended feed selects stage 4 before limiting and uses the public order
  assert.ok(feed.every(item=>item.status===4));
  assert.equal(log.filter(q=>q.includes('selected AS MATERIALIZED')).length,1);
  const query=log.find(q=>q.includes('selected AS MATERIALIZED'));
- assert.ok(sql.prepare('EXPLAIN QUERY PLAN '+query).all().some(r=>r.detail.includes('idx_bookmarks_public_status_order')));
+ assert.ok(sql.prepare('EXPLAIN QUERY PLAN '+query).all().some(r=>r.detail.includes('idx_bookmarks_public_published_at')));
  await assert.rejects(publicFeedItems(db,'alpha',{recommended:true}),/does not accept categories/);
 });
 
@@ -95,4 +95,20 @@ test('Taipei timed edition uses genuine publication, includes start, excludes en
   const plan=sql.prepare('EXPLAIN QUERY PLAN '+q).all(...parameters);
   assert.ok(plan.some(r=>/SEARCH b USING INDEX idx_bookmarks_public_published_at/.test(r.detail)),JSON.stringify(plan));
  }
+});
+
+test('repair or later recommendation does not move older bookmarks in any public surface',async()=>{
+ const {sql,insertRow,db}=fixture();
+ insertRow('first',4,'2026-12-17T16:01:00Z');
+ insertRow('next',4,'2026-12-18T16:01:00Z');
+ sql.exec("UPDATE bookmarks SET summary='Corrected summary',updated_at='2026-12-21T00:00:00Z',starred_at='2026-12-21T00:00:00Z' WHERE id='first'");
+ assert.deepEqual((await list(db,{includeReading:false})).items.slice(0,2).map(b=>[b.id,b.status_at]),[['next','2026-12-19'],['first','2026-12-18']]);
+ assert.equal((await list(db,{from:'2026-12-21',to:'2026-12-21',includeReading:false})).total,0);
+ assert.equal((await list(db,{from:'2026-12-18',to:'2026-12-18',includeReading:false})).items[0].id,'first');
+ for(const recommended of [false,true]){
+   const feed=await publicFeedItems(db,'',{recommended});
+   assert.deepEqual(feed.slice(0,2).map(b=>[b.id,b.status_at]),[['next','2026-12-19'],['first','2026-12-18']]);
+ }
+ assert.equal((await adjacentBookmarks(db,'first')).next.id,'next');
+ assert.equal((await publicSitemapEntries(db)).find(row=>row.slug==='first').status_at,'2026-12-18');
 });
