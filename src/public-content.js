@@ -122,6 +122,9 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
       '<img src="'+esc(image)+'" alt="" width="176" loading="lazy" decoding="async" referrerpolicy="no-referrer" '+
       'class="max-h-40 w-full rounded-md object-contain" style="max-width:100%;height:auto;max-height:160px;object-fit:contain"></a>'
     : '';
+  const imageFallback=mathMode==='rss'&&image&&/\.webp$/i.test(new URL(image).pathname)
+    ? '<p class="bookmark-rss-image-fallback" style="margin:3px 0 8px;font-size:small"><a href="'+esc(destination)+'">在網站看圖片</a></p>'
+    : '';
   const shortSummary=item.summary?renderSummary(item.summary,item.url,mathMode):'';
   const readingLink=layout==='list'&&hasReading
     ? '<a class="bookmark-reading-link text-primary-500" href="'+esc(destination+'#reading-summary')+'">'+readingLabel+'</a>' : '';
@@ -147,7 +150,7 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
     esc(destination)+'">'+renderMathTitle(item.title,mathMode)+'</a></h1>'+
     '<div class="bookmark-origin min-w-0">'+english+
     '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">'+
-    bookmarkSource(item.url,mathMode)+'</div>'+alternateSource(item)+'</div>'+thumbnail+summary+tagLine+'</div>'+reading+
+    bookmarkSource(item.url,mathMode)+'</div>'+alternateSource(item)+'</div>'+thumbnail+imageFallback+summary+tagLine+'</div>'+reading+
     bookmarkReferences(item)+relatedNotes+'</article>';
   // RSS viewers may not implement viewport-based loading or async decoding.
   // Keep ordinary HTTPS img sources and privacy attributes; only remove those hints.

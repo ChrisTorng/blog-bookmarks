@@ -170,6 +170,8 @@ test('RSS images remain plain HTTPS resources and do not rely on viewport or dec
  assert.match(web,/<img[^>]+thumbnail\.webp[^>]+loading="lazy"[^>]+decoding="async"/);
  assert.match(source,/<img[^>]+thumbnail\.webp[^>]+referrerpolicy="no-referrer"/);
  assert.doesNotMatch(source,/<img[^>]+(?:loading|decoding)=/);
+ assert.match(source,/<\/a><p class="bookmark-rss-image-fallback"[^>]*><a href="\/bookmarks\/[^"/]+\/">在網站看圖片<\/a><\/p>/);
+ assert.doesNotMatch(web,/在網站看圖片/);
 });
 
 test('RSS prefers the verified matching publisher JPEG and uses an icon placeholder only where known missing',()=>{
@@ -179,6 +181,7 @@ test('RSS prefers the verified matching publisher JPEG and uses an icon placehol
  const embedded=bookmarkArticleHtml(coway,categories,'','',false,{mathMode:'rss'});
  assert.match(embedded,/<img[^>]+src="https:\/\/scottjg\.com\/posts\/[^"]+\/coway-airmega-icons-cover\.jpg"/);
  assert.ok(!embedded.includes(image_url));
+ assert.doesNotMatch(embedded,/在網站看圖片/);
  const beren=bookmarkArticleHtml({...item,url:'https://www.beren.io/test/'},categories,'','',false,{mathMode:'rss'});
  assert.match(beren,/<span [^>]*title="www\.beren\.io\/test"[^>]*><span [^>]*>◇<\/span>/);
  assert.doesNotMatch(beren,/google\.com\/s2\/favicons/);
