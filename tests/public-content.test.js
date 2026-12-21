@@ -24,7 +24,7 @@ test('public permalink and RSS share safe rendered bookmark content',()=>{
   assert.doesNotMatch(html,/claude\.&#8203;ai/);
   assert.ok(html.includes('#科技'))
   assert.match(html, /bookmark-recommended-star[^>]*aria-hidden="true"[^>]*>★<\/span>/)
-  assert.ok(html.includes('&nbsp;<span class="min-w-0 truncate">'))
+  assert.match(html,/bookmark-original-favicon/)
   assert.ok(!html.includes('<script>'))
   assert.ok(!html.includes('[Hacker news 討論]('))
   assert.match(feed, /<content:encoded><!\[CDATA\[<article[^>]*>.*bookmark-layout-list/s)
@@ -119,7 +119,7 @@ test('public bookmark variants keep the original and alternative destinations in
   const url=alternate.replace('&','&amp;');
   const titled={...entry,redirect_title:'Archive view <verified>'};
   const html=bookmarkArticleHtml(titled,categories);
-  assert.match(html, /href="https:\/\/claude\.ai\/artifact\/abc"[^>]+>My psychophysics/);
+  assert.match(html, /href="https:\/\/claude\.ai\/artifact\/abc"[^>]+><img[^>]*bookmark-original-favicon[^>]*>My psychophysics/);
   assert.match(html, /href="https:\/\/claude\.ai\/artifact\/abc"[^>]+aria-label="開啟原始文章"/);
   const archiveLink=`替代網址 <a href="${url}" target="_blank" rel="noopener noreferrer"`;
   for(const output of [html,bookmarkArticleHtml(entry),rss([titled],'https://christorng.idv.tw')]){
@@ -156,9 +156,9 @@ test('recommendation RSS has one audience and its canonical item links and GUIDs
  }
 });
 
-test('short source display splits URL detection tokens without hiding the real source link',()=>{
+test('favicon is inside the actual source link; no separate short URL is shown',()=>{
  const html=bookmarkArticleHtml({...item,title:'重讀 Vetta',title_original:'Rereading Vetta',url:'https://example.org/articles/vetta'},categories,'','',false,{showReading:false});
- assert.match(html,/<p[^>]*><a[^>]*href="https:\/\/example\.org\/articles\/vetta"[^>]*>Rereading Vetta<svg[^>]*>[\s\S]*?<\/svg><\/a><\/p>/);
+ assert.match(html,/<p[^>]*><a[^>]*href="https:\/\/example\.org\/articles\/vetta"[^>]*><img[^>]*bookmark-original-favicon[^>]*>Rereading Vetta<svg[^>]*>[\s\S]*?<\/svg><\/a><\/p>/);
  assert.match(html,/<a[^>]*href="https:\/\/example\.org\/articles\/vetta"[^>]*><img[^>]*bookmark-original-favicon[^>]*>Rereading Vetta/);
  assert.doesNotMatch(html,/<a[^>]*>example\.&#8203;org/);
 });
