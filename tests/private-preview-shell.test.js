@@ -13,8 +13,8 @@ test('private preview remains readable and uncacheable without a legacy shell', 
   ]){
     const original=globalThis.fetch;
     try{
-      globalThis.fetch=mock;
-      const r=await publicBookmarkPage(req,item,[],'',{}, {preview:true});
+      globalThis.fetch=()=>{throw Error('Do not use global fetch for a Workers route');};
+      const r=await publicBookmarkPage(req,item,[],'',{}, {preview:true,previewShell:{fetch:mock}});
       assert.equal(r.status,200);
       assert.match(r.headers.get('Cache-Control'),/private.*no-store/);
       assert.match(r.headers.get('X-Robots-Tag'),/noindex/);
@@ -24,4 +24,42 @@ test('private preview remains readable and uncacheable without a legacy shell', 
       assert.match(html,/管理員預覽/);
     }finally{globalThis.fetch=original;}
   }
+});
+
+test('authorized preview inserts the shared detail into a sterile Astro shell',async()=>{
+ const previousFetch=globalThis.fetch, previousRewrite=globalThis.HTMLRewriter;
+ const shell='<html><head><title>Empty shell</title></head><body><header class="site-header">Astro shell</header><article id="notes-content" data-bookmark-preview-shell="v1" class="reading legacy-reading live-detail"></article></body></html>';
+ let requestCount=0;
+ try {
+   globalThis.fetch=()=>{throw Error('Unexpected global fetch');};
+   const previewShell={fetch:async request=>{
+     requestCount++;
+     assert.equal(request.url,'https://example.test/bookmarks/bookmark-preview-shell-v1/');
+     assert.equal(request.headers.get('Accept'),'text/html');
+     assert.equal(request.headers.get('Authorization'),null);
+     assert.equal(request.headers.get('Cookie'),null);
+     assert.equal(request.redirect,'manual');
+     return new Response(shell,{headers:{'Content-Type':'text/html','Cache-Control':'public','Cache-Tag':'public','ETag':'abc'}});
+   }};
+   globalThis.HTMLRewriter=class{
+     on(selector,handler){if(selector==='#notes-content')this.slot=handler;return this;}
+     transform(response){
+       let fragment;
+       this.slot.element({setInnerContent(value,opt){assert.equal(opt.html,true);fragment=value;}});
+       return new Response(shell.replace('</article>',fragment+'</article>'),{headers:response.headers});
+     }
+   };
+   const r=await publicBookmarkPage(req,{...item,tags:['ai'],image_url:'https://example.org/cover.jpg'},[{id:'ai',name:'AI',name_zh:'人工智慧'}],'',{}, {preview:true,previewShell});
+   assert.equal(requestCount,1);
+   assert.equal(r.headers.get('Cache-Control'),'private, no-store');
+   assert.equal(r.headers.get('Referrer-Policy'),'no-referrer');
+   assert.match(r.headers.get('X-Robots-Tag'),/noindex/);
+   for(const key of ['etag','cache-tag']) assert.equal(r.headers.get(key),null);
+   const html=await r.text();
+   assert.match(html,/Astro shell/);
+   assert.match(html,/class="entry-meta text-xs".*?<time[^>]+>2026\/12\/7<\/time>.*?entry-tags.*?#人工智慧/);
+   assert.match(html,/class="entry-title bookmark-heading[^"]*"/);
+   assert.match(html,/bookmark-layout-detail bookmark-layout-with-image/);
+   assert.equal([...html.matchAll(/未公開/g)].length,1);
+ } finally {globalThis.fetch=previousFetch;globalThis.HTMLRewriter=previousRewrite;}
 });

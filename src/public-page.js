@@ -21,7 +21,7 @@ function privatePreviewFallback(title,body) {
   }});
 }
 
-export async function publicBookmarkPage(request,item,categories=[],relatedNotesHtml='',adjacent={}, {preview=false}={}) {
+export async function publicBookmarkPage(request,item,categories=[],relatedNotesHtml='',adjacent={}, {preview=false,previewShell}={}) {
   const siteUrl = new URL(request.url).origin;
   const permalink = preview ? '/bookmarks/api/admin/preview/?id=' + encodeURIComponent(item.id) : pageUrl(item);
   const canonical = siteUrl + permalink;
@@ -30,7 +30,7 @@ export async function publicBookmarkPage(request,item,categories=[],relatedNotes
     .replace(/[*_~#]/g,'').slice(0,180);
   const body = '<section class="w-full py-5 pb-12">'+
     '<a class="text-primary-500 text-sm" href="/bookmarks/"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="inline-block align-text-bottom"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg> 書籤列表</a>'+
-    (preview ? '<p class="my-2 text-sm text-gray-500">管理員預覽（未公開）</p>' : adjacentNavigation(adjacent))+'<div class="mt-4" data-blog-entry data-kind="bookmarks" data-id="'+esc(item.id)+'" data-slug="'+esc(item.slug)+'" data-staged="true">'+bookmarkArticleHtml(item,categories,relatedNotesHtml,preview ? permalink : '',false,{entryMeta:!preview})+'</div>'+(preview ? '' : adjacentNavigation(adjacent))+'</section>';
+    (preview ? '<p class="my-2 text-sm text-gray-500">管理員預覽（未公開）</p>' : adjacentNavigation(adjacent))+'<div class="mt-4" data-blog-entry data-kind="bookmarks" data-id="'+esc(item.id)+'" data-slug="'+esc(item.slug)+'" data-staged="true">'+bookmarkArticleHtml(item,categories,relatedNotesHtml,preview ? permalink : '',false,{entryMeta:true,showPrivateStatus:!preview})+'</div>'+(preview ? '' : adjacentNavigation(adjacent))+'</section>';
   const meta = preview ? '<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">' : '<meta name="description" content="'+esc(description)+'">'+
     '<meta name="robots" content="index,follow">'+
     '<link rel="canonical" href="'+esc(canonical)+'">'+
@@ -40,15 +40,21 @@ export async function publicBookmarkPage(request,item,categories=[],relatedNotes
     (item.image_url && /^https:\/\/[^/]+/i.test(item.image_url)
       ? '<meta property="og:image" content="'+esc(item.image_url)+'">' : '')+
     '<link rel="alternate" type="application/rss+xml" title="所有書籤 RSS | '+siteTitle+'" href="/bookmarks/feed.xml">';
-  // A static GitHub Pages shell provides the same navigation, typography, color
-  // scheme and responsive layout used by the bookmark list.
+  // Private previews use the current Astro shell, never the migration-era shell.
+  // The legacy shell remains the upstream fragment envelope for public detail.
   let response;
   try {
-    response=await fetch(siteUrl+'/notes-shell/',{headers:{Accept:'text/html'},signal:AbortSignal.timeout(5000)});
+    const headers={Accept:'text/html'};
+    if(preview){
+      if(!previewShell?.fetch)return privatePreviewFallback(title,body);
+      response=await previewShell.fetch(new Request(siteUrl+'/bookmarks/bookmark-preview-shell-v1/',{headers,redirect:'manual'}));
+    }else{
+      response=await fetch(siteUrl+'/notes-shell/',{headers,signal:AbortSignal.timeout(5000)});
+    }
     if(preview){
       if(!response.ok || !(response.headers.get('Content-Type')||'').includes('text/html')) return privatePreviewFallback(title,body);
       const html=await response.text();
-      if(!/\bid=["']notes-content["']/i.test(html)) return privatePreviewFallback(title,body);
+      if(!/<article\b(?=[^>]*\bid=["']notes-content["'])(?=[^>]*\bdata-bookmark-preview-shell=["']v1["'])[^>]*>/i.test(html)) return privatePreviewFallback(title,body);
       response=new Response(html,{status:200,headers:response.headers});
     }
   } catch(error) {

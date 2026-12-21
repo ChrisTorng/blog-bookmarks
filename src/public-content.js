@@ -131,7 +131,7 @@ export function readingStatsHtml(reading) {
     '<td align="right" style="border:0;padding:0;text-align:right;white-space:nowrap">摘要 '+fmt(summary)+' 字</td></tr></table></div>';
 }
 // Keep a shared card renderer while only the permalink/preview exposes the long summary.
-export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',permalink='',showAdminLink=false,{showReading=true,showRecommendation=true,mathMode='web',entryMeta=false,layout=showReading&&mathMode==='web'?'detail':'list'}={}) {
+export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',permalink='',showAdminLink=false,{showReading=true,showRecommendation=true,showPrivateStatus=true,mathMode='web',entryMeta=false,layout=showReading&&mathMode==='web'?'detail':'list'}={}) {
   const target=item.url,date=bookmarkDate(item);
   const destination=permalink||bookmarkPermalink(item);
   const hasReading=item.reading_summary?.summary;
@@ -169,7 +169,7 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
   const headingTag=topMeta&&layout==='list'?'h2':'h1';
   const headingClass=topMeta?(layout==='list'?'entry-list-title ':'entry-title '):'';
   const star=showRecommendation&&item.status===4?'<span class="bookmark-recommended-star" aria-hidden="true" style="color:#eab308">★</span> ':'';
-  const status=item.status!==3&&item.status!==4?'<span class="text-gray-500">未公開</span>':'';
+  const status=showPrivateStatus&&item.status!==3&&item.status!==4?'<span class="text-gray-500">未公開</span>':'';
   const adminLink=showAdminLink && item.id
     ? '<a class="text-gray-500 hover:text-primary-500" href="/bookmarks/admin/?edit='+encodeURIComponent(item.id)+'" target="_blank" rel="noopener noreferrer">後台管理 ↗</a>' : '';
   const relatedNotes=relatedNotesHtml

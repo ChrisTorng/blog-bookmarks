@@ -15,6 +15,10 @@
   },
   "services": [
     {
+      "binding": "ASTRO_PREVIEW_SHELL",
+      "service": "blog-astro-production"
+    },
+    {
       "binding": "NOTE_REFERENCES",
       "service": "blog-notes",
       "entrypoint": "BookmarkReferences"

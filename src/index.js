@@ -76,7 +76,7 @@ const worker = {
     if (!item) return reply('找不到書籤','text/plain; charset=utf-8',404);
     if ([3,4].includes(item.status) && item.slug) return Response.redirect(url.origin+'/bookmarks/'+encodeURIComponent(item.slug)+'/',302);
     const [tags,items] = await Promise.all([tagsList(env.DB,true),attachPublicReading(env.DB,[item])]);
-    return publicBookmarkPage(req,items[0],tags,'',{}, {preview:true});
+    return publicBookmarkPage(req,items[0],tags,'',{}, {preview:true,previewShell:env.ASTRO_PREVIEW_SHELL});
   }
   if (path==='/bookmarks/api' || path==='/bookmarks/api/' || path.startsWith('/bookmarks/api/')) return api(req,env,url,ctx);
   if ((path==='/bookmarks/feed.xml'||path===recommendedFeedPath) && req.method==='GET') {
