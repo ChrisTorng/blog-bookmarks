@@ -65,14 +65,9 @@ export function bookmarkSource(url) {
   try {
     const u=new URL(url);
     if(u.protocol!=='https:' && u.protocol!=='http:')return '';
-    const first=u.pathname.split('/').filter(Boolean)[0]||'';
-    let decoded=first;
-    try{decoded=decodeURIComponent(first)}catch{}
-    const label=u.hostname+(decoded?'/'+decoded:'');
-    return '<span class="inline-flex max-w-full min-w-0 items-center gap-1.5" title="'+esc(label)+'">'+
-      '<img src="https://www.google.com/s2/favicons?domain='+encodeURIComponent(u.hostname)+
-      '&amp;sz=32" alt="" width="16" height="16" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="h-4 w-4 shrink-0 rounded-sm">'+
-      '&nbsp;<span class="min-w-0 truncate">'+esc(label).replace(/[./]/g,c=>c+'&#8203;')+'</span></span>';
+    if (u.username || u.password) return '';
+    return '<img class="bookmark-original-favicon" src="https://www.google.com/s2/favicons?domain='+encodeURIComponent(u.hostname)+
+      '&amp;sz=32" alt="" width="16" height="16" loading="lazy" decoding="async" referrerpolicy="no-referrer" style="display:inline-block;vertical-align:text-bottom;margin-right:0.35em">';
   }catch{return ''}
 }
 function alternateSource(item,mathMode) {
@@ -142,7 +137,7 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
   const hasReading=item.reading_summary?.summary;
   const remaining=Number.isFinite(item.reading_summary?.reduction_percent)?Math.max(0,100-item.reading_summary.reduction_percent):null;
   const readingLabel=remaining!==null&&remaining<=100?'原文縮減至 '+remaining+'% 精讀摘要':'精讀摘要';
-  const english='<p class="mt-1 text-sm leading-snug"><a class="text-primary-500 hover:text-primary-600" href="'+esc(target)+'"'+outsideAttrs(target)+'>'+renderMathTitle(item.title_original && item.title_original!==item.title ? item.title_original : '開啟原文',mathMode)+outsideMark(target,mathMode)+'</a></p>';
+  const english='<p class="mt-1 text-sm leading-snug"><a class="text-primary-500 hover:text-primary-600" href="'+esc(target)+'"'+outsideAttrs(target)+'>'+bookmarkSource(target)+renderMathTitle(item.title_original && item.title_original!==item.title ? item.title_original : '開啟原文',mathMode)+outsideMark(target,mathMode)+'</a></p>';
   let image=null;
   try {
     const uri=new URL(item.image_url||'');
@@ -186,9 +181,7 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
     '<div class="bookmark-layout bookmark-layout-'+(layout==='detail'?'detail':'list')+(image?' bookmark-layout-with-image':'')+'">'+
     '<'+headingTag+' class="'+headingClass+'bookmark-heading text-xl leading-snug font-bold">'+star+'<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="'+
     esc(destination)+'">'+renderMathTitle(item.title,mathMode)+'</a></'+headingTag+'>'+
-    '<div class="bookmark-origin min-w-0">'+english+
-    '<div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300">'+
-    bookmarkSource(item.url)+'</div>'+alternateSource(item,mathMode)+'</div>'+thumbnail+imageFallback+summary+'</div>'+reading+
+    '<div class="bookmark-origin min-w-0">'+english+alternateSource(item,mathMode)+'</div>'+thumbnail+imageFallback+summary+'</div>'+reading+
     bookmarkReferences(item,mathMode)+relatedNotes+'</article>';
   // RSS viewers may not implement viewport-based loading or async decoding.
   // Keep ordinary HTTPS img sources and privacy attributes; only remove those hints.
