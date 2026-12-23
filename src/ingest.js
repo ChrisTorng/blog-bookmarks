@@ -1,5 +1,5 @@
 import { validIngestToken } from './token.js';
-import { get,normalUrl,normalizeImageUrl,byUrl,patch } from './data.js';
+import { normalUrl,normalizeImageUrl,byUrl,patch } from './data.js';
 const json=(x,status=200)=>new Response(JSON.stringify(x),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 export async function bulkStatus(req,env){
  if(!await validIngestToken(req,env))return json({error:'Token 無效'},401);
@@ -17,17 +17,13 @@ export async function bulkStatus(req,env){
  }
  if(!normalized.length)return json([]);
  const marks=normalized.map(()=>'?').join(',');
- const rows=await env.DB.prepare('SELECT id,normalized_url,image_url,CASE WHEN stage=1 AND deferred=1 THEN 5 ELSE stage END AS status FROM bookmarks WHERE normalized_url IN ('+marks+')').bind(...normalized).all();
+ const rows=await env.DB.prepare('SELECT b.id,b.normalized_url,b.image_url,CASE WHEN b.stage=1 AND b.deferred=1 THEN 5 ELSE b.stage END AS status,COALESCE((SELECT json_group_array(t.name) FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id),\'[]\') AS tags FROM bookmarks b WHERE b.normalized_url IN ('+marks+')').bind(...normalized).all();
  const updates=rows.results.filter(item=>!item.image_url && images.has(item.normalized_url))
   .map(item=>env.DB.prepare('UPDATE bookmarks SET image_url=? WHERE id=? AND (image_url IS NULL OR image_url=\'\')')
    .bind(images.get(item.normalized_url),item.id));
  const publishedImageChanged=rows.results.some(item=>item.status>=3&&!item.image_url&&images.has(item.normalized_url));
  if(updates.length)await env.DB.batch(updates);
- const result=[];
- for(const item of rows.results){
-  const complete=await get(env.DB,item.id,true);
-  result.push({url:item.normalized_url,id:item.id,status:item.status,tags:complete.tags});
- }
+ const result=rows.results.map(item=>({url:item.normalized_url,id:item.id,status:item.status,tags:JSON.parse(item.tags||'[]')}));
  const response=json(result);
  if(publishedImageChanged)response.headers.set('X-Public-Content-Changed','1');
  return response;

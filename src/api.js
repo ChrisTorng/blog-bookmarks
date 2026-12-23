@@ -12,7 +12,7 @@ import {triageList,scoreTriage,inspectTriage,countText} from './triage.js';
 import {previewInsights} from './preview.js';
 import {readingRequest,readingStreamResponse,attachReading,cachedBrowserBody} from './reading.js';
 import {validIngestToken,rotateIngestToken} from './token.js';
-import {list,get,byUrl,create,patch,remove,tagsList,renameTag,reviewWindow,createAndAttachTag,normalizeImageUrl,publicTagsList} from './data.js';
+import {list,get,byUrl,create,patch,remove,tagsList,renameTag,reviewWindow,createAndAttachTag,normalizeImageUrl,publicTagsList,deferredClassifierPrefix,applyDeferredClassification} from './data.js';
 import {bookmarkArticleHtml,bookmarkPermalink} from './public-content.js';
 import {relatedNoteHtml} from './note-references.js';
 import {cacheRedirectTitle} from './redirect-title.js';
@@ -65,10 +65,59 @@ async function recordClassifierFeedback(db,item,inferred,manual,basis) {
 function sourceTags(url){
  try{const u=new URL(url);return u.hostname==='tam.gov.taipei'&&/^\/News_Content\.aspx$/i.test(u.pathname)?['Space']:[];}catch{return [];}
 }
+// The BetaCats star is a write acknowledgement, not a synchronous AI call.
+async function runDeferredClassification(env,id){
+ if(!env.AI)return;
+ const key=deferredClassifierPrefix+id,now=Date.now();
+ const row=await env.DB.prepare('SELECT value,updated_at FROM bookmark_settings WHERE key=?').bind(key).first();
+ if(!row)return;
+ let job;try{job=JSON.parse(row.value)}catch{return;}
+ if(!Array.isArray(job.initialTags)||job.attempts>=3){await env.DB.prepare('DELETE FROM bookmark_settings WHERE key=? AND value=?').bind(key,row.value).run();return;}
+ if(Number(job.leaseUntil)>now)return;
+ const lease=JSON.stringify({...job,attempts:(Number(job.attempts)||0)+1,leaseUntil:now+120000});
+ const claim=await env.DB.prepare('UPDATE bookmark_settings SET value=?,updated_at=? WHERE key=? AND value=?').bind(lease,new Date(now).toISOString(),key,row.value).run();
+ if(!claim.meta.changes)return;
+ const clear=()=>env.DB.prepare('DELETE FROM bookmark_settings WHERE key=? AND value=?').bind(key,lease).run();
+ try{
+  const item=await get(env.DB,id,true);
+  const same=(a,b)=>JSON.stringify(a.map(x=>String(x).toLowerCase()).sort())===JSON.stringify(b.map(x=>String(x).toLowerCase()).sort());
+  if(!item||![0,1].includes(item.status)||!same(item.tags,job.initialTags)){await clear();return;}
+  const inferred=await suggestBookmarkTags(env,item);
+  const changed=await applyDeferredClassification(env.DB,id,job.initialTags,inferred);
+  if(changed||inferred.length===0){
+   const final=await get(env.DB,id,true);
+   if(final&&[0,1].includes(final.status))await recordClassifierFeedback(env.DB,final,inferred,job.initialTags.filter(t=>String(t).toLowerCase()!=='default'),'summary');
+  }
+  await clear();
+ }catch(error){
+  console.warn('Deferred bookmark classification failed',String(error).slice(0,180));
+  if(job.attempts+1>=3)await clear();
+  // Keep the durable job claimed until the next limited scheduled retry.
+ }
+}
+export async function retryDeferredClassifications(env){
+ if(!env.AI)return;
+ const prefix=deferredClassifierPrefix,cutoff=new Date(Date.now()-120000).toISOString();
+ const rows=await env.DB.prepare('SELECT key FROM bookmark_settings WHERE key>=? AND key<? AND updated_at<=? ORDER BY updated_at LIMIT 3').bind(prefix,prefix+'~',cutoff).all();
+ for(const row of rows.results||[])await runDeferredClassification(env,row.key.slice(prefix.length));
+}
+function queueNewEnrichment(env,ctx,saved){
+ if(saved.alreadyExists)return;
+ refreshRedirectTitle(env,ctx,saved.item);
+ if(!saved.item.image_url&&ctx?.waitUntil)ctx.waitUntil(autoCompleteImage(env,saved.item).catch(e=>console.warn('New bookmark image enrichment failed',String(e))));
+ if(ctx?.waitUntil&&(env.AI||needsSummaryRepair(saved.item.summary)))ctx.waitUntil(autoReviewNewSummary(env,saved.item).catch(e=>console.warn('New bookmark summary review failed',String(e))));
+}
 async function createCategorized(env,raw,ctx) {
   // Check duplicates before spending inference or altering an existing manual decision.
   const exists=await byUrl(env.DB,raw.url);
   if(exists)return {item:exists,alreadyExists:true};
+  if(raw.defer_classification===true&&raw.source==='tampermonkey'&&ctx?.waitUntil){
+    const tags=mergeBookmarkTags(raw.tags,sourceTags(raw.url));
+    const saved=await create(env.DB,{...raw,tags:tags.length?tags:['default']},{deferredClassification:!!env.AI});
+    if(!saved.alreadyExists&&env.AI)ctx.waitUntil(runDeferredClassification(env,saved.item.id).catch(e=>console.warn('Deferred classification queue',String(e).slice(0,180))));
+    queueNewEnrichment(env,ctx,saved);
+    return saved;
+  }
   let inferred=[];
   try {
     inferred=await suggestBookmarkTags(env,raw);
@@ -79,13 +128,7 @@ async function createCategorized(env,raw,ctx) {
   const tags=mergeBookmarkTags(mergeBookmarkTags(raw.tags,sourceTags(raw.url)),inferred);
   const saved=await create(env.DB,{...raw,tags:tags.length?tags:['default']});
   if(!saved.alreadyExists)await recordClassifierFeedback(env.DB,saved.item,inferred,Array.isArray(raw.tags)?raw.tags:[],'summary');
-  if(!saved.alreadyExists)refreshRedirectTitle(env,ctx,saved.item);
-  if(!saved.alreadyExists&&!saved.item.image_url&&ctx?.waitUntil){
-    ctx.waitUntil(autoCompleteImage(env,saved.item).catch(e=>console.warn('New bookmark image enrichment failed',String(e))));
-  }
-  if(!saved.alreadyExists&&ctx?.waitUntil&&(env.AI||needsSummaryRepair(saved.item.summary))){
-    ctx.waitUntil(autoReviewNewSummary(env,saved.item).catch(e=>console.warn('New bookmark summary review failed',String(e))));
-  }
+  queueNewEnrichment(env,ctx,saved);
   return saved;
 }
 // Explicit browser capture only. A lookup does not create records or call AI.
@@ -351,8 +394,9 @@ export async function api(req,env,url,ctx){
    if(!await validIngestToken(req,env))return json({error:'Token 無效'},401);
    const body=await input(req),item=await byUrl(env.DB,body.url);
    if(!item)return json({deleted:false});
+   if(body.expected_id&&body.expected_id!==item.id)return json({error:'書籤已被其他操作變更，請重新整理'},409);
    const deleted=await remove(env.DB,item.id);
-   if(deleted)await invalidateAfterWrite(env,ctx);
+   if(deleted&&item.status>=3)await invalidateAfterWrite(env,ctx);
    return json({deleted});
   }
   if(p==='/bookmarks/api/ingest/update-tags'&&req.method==='POST'){

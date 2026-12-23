@@ -231,15 +231,50 @@ async function replaceTags(db,id,tags) {
   }
   await db.batch(statements);
 }
-export async function create(db,raw) {
+export const deferredClassifierPrefix='classifier-pending:';
+export async function create(db,raw,{deferredClassification=false}={}) {
   const x=validate(raw);
   const exists=await byUrl(db,x.url);
   if(exists) return {item:exists,alreadyExists:true};
   const now=new Date().toISOString(), id=crypto.randomUUID();
   const source=String(raw.source||'manual').slice(0,80);
-  await db.prepare('INSERT INTO bookmarks(id,url,normalized_url,redirect_url,title,title_original,title_zh,summary,image_url,source,reference_links,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?)').bind(id,x.url,x.normalized_url,x.redirect_url,x.title,x.title_original,x.title_zh,x.summary,x.image_url,source,JSON.stringify(x.references),now,now).run();
-  await replaceTags(db,id,x.tags);
+  // A retry after a lost response, or concurrent clicks, must create at most
+  // one record. Initial tags and the optional classification job commit together.
+  const statements=[db.prepare('INSERT INTO bookmarks(id,url,normalized_url,redirect_url,title,title_original,title_zh,summary,image_url,source,reference_links,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?) ON CONFLICT(normalized_url) DO NOTHING').bind(id,x.url,x.normalized_url,x.redirect_url,x.title,x.title_original,x.title_zh,x.summary,x.image_url,source,JSON.stringify(x.references),now,now)];
+  for(const name of x.tags){
+    const existing=await db.prepare('SELECT id FROM tags WHERE name=? COLLATE NOCASE OR id=? LIMIT 1').bind(name,name.toLowerCase()).first();
+    const key=existing?.id||name.toLowerCase();
+    if(!existing)statements.push(db.prepare('INSERT OR IGNORE INTO tags(id,name) SELECT ?,? WHERE EXISTS(SELECT 1 FROM bookmarks WHERE id=?)').bind(key,name,id));
+    statements.push(db.prepare('INSERT OR IGNORE INTO bookmark_tags(bookmark_id,tag_id) SELECT ?,? WHERE EXISTS(SELECT 1 FROM bookmarks WHERE id=?)').bind(id,key,id));
+  }
+  if(deferredClassification)statements.push(db.prepare('INSERT OR IGNORE INTO bookmark_settings(key,value,updated_at) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM bookmarks WHERE id=?)')
+    .bind(deferredClassifierPrefix+id,JSON.stringify({initialTags:x.tags,attempts:0,leaseUntil:0}),now,id));
+  const results=await db.batch(statements);
+  if(!results[0].meta.changes){
+    const item=await byUrl(db,x.url);
+    if(!item)throw new Error('書籤狀態暫時無法確認');
+    return {item,alreadyExists:true};
+  }
   return {item:await get(db,id,true),alreadyExists:false};
+}
+
+// Add suggestions to an unchanged private category set, never replace a
+// manually reviewed/published record. Guard and insertion are one statement.
+export async function applyDeferredClassification(db,id,initial,inferred){
+  if(!inferred.length)return false;
+  const tags=JSON.stringify(initial.map(t=>String(t).toLowerCase()));
+  const additions=JSON.stringify(inferred.map(t=>String(t).toLowerCase()));
+  const result=await db.prepare(`INSERT OR IGNORE INTO bookmark_tags(bookmark_id,tag_id)
+    SELECT b.id,t.id FROM bookmarks b JOIN tags t ON lower(t.name) IN(SELECT value FROM json_each(?))
+    WHERE b.id=? AND b.stage IN(0,1) AND b.deferred=0
+      AND (SELECT COUNT(*) FROM bookmark_tags bt WHERE bt.bookmark_id=b.id)=?
+      AND NOT EXISTS(SELECT 1 FROM bookmark_tags bt JOIN tags prior ON prior.id=bt.tag_id
+        WHERE bt.bookmark_id=b.id AND lower(prior.name) NOT IN(SELECT value FROM json_each(?)))`)
+    .bind(additions,id,initial.length,tags).run();
+  if(!result.meta.changes)return false;
+  // The default is a placeholder, not a user category. Never remove other tags.
+  await db.prepare("DELETE FROM bookmark_tags WHERE bookmark_id=? AND tag_id='default' AND EXISTS(SELECT 1 FROM bookmarks WHERE id=? AND stage IN(0,1) AND deferred=0) AND EXISTS(SELECT 1 FROM bookmark_tags WHERE bookmark_id=? AND tag_id<>'default')").bind(id,id,id).run();
+  return true;
 }
 export async function patch(db,id,raw,hasNoteReference,ai=null) {
   const current=await get(db,id,true);if(!current)return null;

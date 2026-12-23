@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../tampermonkey/BlogBookmarks.user.js', imp
 const bookmarkModule = source.split('// BEGIN BETACAT_READING')[0].trimEnd();
 const instrumented = bookmarkModule.replace(/\n\}\)\(\);\s*$/, `
     globalThis.__test = { controls, saved, checked, errors, positionControl,
-        toggleArticle, showError, clearError, layoutErrors, render, scoreAppearance, previewScores };
+        toggleArticle, showError, clearError, retryAll, render, scoreAppearance, previewScores };
 })();`);
 
 function element(tag = 'div') {
@@ -74,7 +74,7 @@ function harness({ deferFrames = false } = {}) {
       return { abort() {} };
     },
     MutationObserver: class { observe() {} },
-    setTimeout: () => 1,
+    setTimeout: (fn, delay) => {if(delay>=1000&&delay<5000)queueMicrotask(fn);return 1;},
     clearTimeout() {},
     requestAnimationFrame(callback) { if (deferFrames) frames.push(callback); else callback(); },
     console: { debug() {}, warn() {} }
@@ -236,61 +236,22 @@ test('changing viewport width recomputes absolute edge only without moving a cen
   assert.equal(row.button.styles.left, undefined);
 });
 
-test('bookmark errors stay on their article side of the center and reveal the next item after dismissal', () => {
-  const { api, document, window, addArticle } = harness();
-  window.visualViewport = { offsetTop: 40, offsetLeft: 12, width: 288, height: 439 };
-  const rows = [
-    ['upper-far', -120, 20],
-    ['upper-near', 130, 230],
-    ['current', 230, 310],
-    ['lower-near', 310, 390],
-    ['lower-far', 390, 470]
-  ].map(([label, top, bottom]) => {
-    const row = addArticle('https://example.org/' + label);
-    Object.assign(row.article.rect, { top, bottom, height: bottom - top });
-    row.link.textContent = label;
-    api.showError(row.link.href, row.link, '伺服器錯誤');
-    return row;
-  });
-  const [upperFar, upperNear, current, lowerNear] = rows;
-  api.showError(upperNear.link.href, upperNear.link, '連線逾時');
-  const slots = Object.fromEntries(document.body.children.map(child => [child.id, child]));
-  const top = slots['tm-bookmarks-errors-top'];
-  const center = slots['tm-bookmarks-errors-center'];
-  const bottom = slots['tm-bookmarks-errors-bottom'];
-  const label = slot => slot.children[0].children[0].textContent;
-  const count = slot => slot.children[1].textContent;
-  assert.equal(api.errors.size, 5);
-  assert.equal(document.body.children.length, 3);
-  assert.equal(label(top), '連線逾時 · upper-near');
-  assert.equal(label(center), '伺服器錯誤 · current');
-  assert.equal(label(bottom), '伺服器錯誤 · lower-near');
-  assert.equal(top.styles.top, '48px');
-  assert.equal(center.styles.top, '259.5px');
-  assert.equal(center.styles.width, '242px');
-  assert.equal(bottom.styles.top, '471px');
-  assert.equal(count(top), '2 則');
-  assert.equal(count(bottom), '2 則');
-
-  top.children[0].listeners.click();
-  assert.equal(upperNear.article.scrolledIntoView, true);
-  top.children[2].listeners.click();
-  assert.equal(api.errors.has(upperNear.link.href), false);
-  assert.equal(api.errors.has(upperFar.link.href), true);
-  assert.equal(label(top), '伺服器錯誤 · upper-far');
-  assert.equal(top.children[1].hidden, true);
-
-  // The current article leaves the center while its fixed star still has
-  // the old geometry. Group membership follows the article immediately.
-  Object.assign(current.article.rect, { top: 150, bottom: 230 });
-  Object.assign(lowerNear.article.rect, { top: 230, bottom: 310 });
-  api.layoutErrors();
-  assert.equal(document.body.children.length, 3);
-  assert.equal(label(top), '伺服器錯誤 · current');
-  assert.equal(label(center), '伺服器錯誤 · lower-near');
-  assert.equal(label(bottom), '伺服器錯誤 · lower-far');
-  rows.forEach(row => api.clearError(row.link.href));
-  assert.ok(document.body.children.every(slot => slot.hidden));
+test('failed operations share one fixed bulk retry button without scrolling', async () => {
+  const {api,document,replies,addArticle}=harness();
+  const a=addArticle('https://example.org/a'),b=addArticle('https://example.org/b');
+  replies.push({status:400,body:{error:'failed'}},{status:400,body:{error:'failed'}});
+  await Promise.all([api.toggleArticle(a.link),api.toggleArticle(b.link)]);
+  assert.equal(api.errors.size,2);
+  assert.equal(document.body.children.length,1);
+  const retry=document.body.children[0];
+  assert.equal(retry.id,'tm-bookmarks-retry-all');
+  assert.equal(retry.textContent,'↻ 重試 2 筆');
+  replies.push({status:201,body:{item:{id:'a',status:0}}},{status:201,body:{item:{id:'b',status:0}}},{status:200,body:{}},{status:200,body:{}});
+  await api.retryAll();
+  assert.equal(api.errors.size,0);
+  assert.equal(retry.hidden,true);
+  assert.equal(api.saved.size,2);
+  assert.ok(!a.article.scrolledIntoView&&!b.article.scrolledIntoView);
 });
 
 test('opening a title adds a private unread bookmark and never toggles it off', async () => {
@@ -315,10 +276,8 @@ test('opening a title adds a private unread bookmark and never toggles it off', 
 test('first removal failure restores server-known filled star and later success clears error', async () => {
   const { api, replies, addArticle } = harness();
   const row = addArticle('https://example.org/remove');
-  replies.push(
-    { status: 200, body: [{ url: row.link.href, id: 'already-saved', status: 1, tags: [] }] },
-    { status: 500, body: { error: 'Removal rejected' } }
-  );
+  api.saved.set(row.link.href,{id:'already-saved',status:1,tags:[]});api.checked.add(row.link.href);
+  replies.push({status:400,body:{error:'Removal rejected'}});
   await api.toggleArticle(row.link);
   assert.equal(api.saved.get(row.link.href)?.id, 'already-saved');
   assert.equal(row.button.textContent, '★');
@@ -336,7 +295,7 @@ test('failed addition keeps empty red star until retry successfully saves', asyn
   const { api, replies, addArticle } = harness();
   const row = addArticle('https://example.org/add');
   api.checked.add(row.link.href);
-  replies.push({ status: 500, body: { error: 'Insert rejected' } });
+  replies.push({ status: 400, body: { error: 'Insert rejected' } });
   await api.toggleArticle(row.link);
   assert.equal(api.saved.has(row.link.href), false);
   assert.equal(row.button.textContent, '☆');
@@ -492,4 +451,10 @@ test('compact bookmark hides prediction while preserving full-size star glyph', 
   await removal;
   assert.equal(row.button.textContent, '☆');
   assert.equal(row.button.attrs['aria-busy'], 'false');
+});
+
+test('timeout retries the identical add and does not remove an already committed bookmark',async()=>{
+ const {api,replies,requests,addArticle}=harness();const row=addArticle('https://example.org/retry');
+ replies.push({status:503,body:{error:'timeout'}},{status:200,body:{alreadyExists:true,item:{id:'existing',status:0}}},{status:200,body:{}});
+ await api.toggleArticle(row.link);assert.equal(api.saved.get(row.link.href).id,'existing');assert.equal(api.errors.size,0);assert.equal(requests.filter(url=>url.endsWith('/ingest')).length,2);assert.ok(!requests.some(url=>url.endsWith('/remove')));
 });

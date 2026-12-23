@@ -3,7 +3,7 @@ import { publicBookmarkPage } from './public-page.js';
 import { isAdmin } from './auth.js';
 import { bookmarkAdminHub, isBookmarkAdminHub } from './admin-hub.js';
 import { attachPublicReading } from './reading-format.js';
-import { api, opts } from './api.js';
+import { api, opts, retryDeferredClassifications } from './api.js';
 import { recommendedFeedPath, rss } from './feeds.js';
 import { relatedNoteHtml } from './note-references.js';
 import { backfillMissingImages } from './auto-image.js';
@@ -36,6 +36,7 @@ const isPublicPage = (path) =>
 
 const worker = {
  async scheduled(event,env,ctx){
+  ctx.waitUntil(retryDeferredClassifications(env).catch(error=>console.warn('Deferred classification retry failed',String(error).slice(0,180))));
   ctx.waitUntil(pruneReadingBodies(env.DB).catch(error=>console.warn('Article body pruning failed',String(error))));
   ctx.waitUntil(Promise.allSettled([backfillMissingImages(env,6),backfillRedirectTitles(env.DB)]).then(async ([images,titles]) => {
     for(const result of [images,titles])

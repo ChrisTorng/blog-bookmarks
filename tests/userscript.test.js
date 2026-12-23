@@ -19,8 +19,8 @@ test('single click toggles empty/full star without category modal', () => {
   assert.match(source, /const label = exists \? '★' : '☆'/);
   assert.match(source, /button\.addEventListener\('click', event => \{/);
   assert.match(source, /void toggleArticle\(link\)/);
-  assert.match(source, /request\('\/remove', 'POST', \{ url: key \}\)/);
-  assert.match(source, /request\('', 'POST', article\)/);
+  assert.match(source, /request\('\/remove','POST',\{url:job.url,expected_id:/);
+  assert.match(source, /defer_classification:true/);
   assert.match(source, /aria-busy="true"/);
   assert.doesNotMatch(source, /panel\.showPopover/);
   assert.doesNotMatch(source, /openMenu/);
@@ -74,8 +74,8 @@ test('redirect mappings and pending feedback preserve source URL', () => {
   assert.match(source, /readme-ov-file/);
   assert.match(source, /arxiv\.org\/html/);
   assert.match(source, /sourceAndTarget\(key\)/);
-  assert.match(source, /retain the last confirmed star state/);
-  assert.match(source, /revisions\.set\(key, revision\)/);
+  assert.match(source, /Do not re-evaluate the star/);
+  assert.match(source, /revisions\.set\(key,\(revisions\.get\(key\)\|\|0\)\+1\)/);
 });
 
 test('all automatic archive-host redirects are included without triggering manual floating menu',()=>{
@@ -93,7 +93,7 @@ test('BetaCat titles use the source listing and the bookmark API is the only cro
  assert.doesNotMatch(source,/originalSiteTitle|publisherTitle/);
  assert.doesNotMatch(source,/\/\/ @connect\s+\*/);
  assert.match(source,/\/\/ @connect\s+christorng\.idv\.tw/);
- assert.match(source,/const article = articleData\(link\)/);
+ assert.match(source,/const article\s*=\s*articleData\(link\)/);
  assert.match(source,/void loadOriginalTitles\(\)/);
 });
 
@@ -143,13 +143,13 @@ test('Archive Today uses generic submit URLs and contains no hardcoded snapshots
  assert.ok(source.includes('https://archive.is/submit/?url='));
 });
 
-test('failed removal restores known server state and success clears only its own error', () => {
-  assert.match(source, /let serverEntry = previous/);
-  assert.match(source, /serverEntry = matches\.find\(row => row\.url === key\) \|\| null/);
-  assert.match(source, /if \(serverEntry\) saved\.set\(key, serverEntry\)/);
-  assert.match(source, /showError\(key, link, error\.message\)/);
-  assert.match(source, /errors\.delete\(url\)/);
-  assert.match(source, /if \(!statusKnown\) checked\.delete\(key\)/);
+test('retry preserves operation intent and uses one fixed bulk control', () => {
+  assert.match(source, /expected_id:job.previous/);
+  assert.match(source, /defer_classification:true/);
+  assert.match(source, /job.tries<MAX_ATTEMPTS/);
+  assert.match(source, /errors.delete\(url\)/);
+  assert.match(source, /tm-bookmarks-retry-all/);
+  assert.doesNotMatch(source, /tm-bookmarks-errors-top/);
 });
 
 test('mobile screen anchor compensates Edge toolbar visibility in provided screenshots', () => {

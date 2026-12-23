@@ -123,11 +123,13 @@ export async function previewInsights(env,raw,ctx){
   if(items.length!==1||typeof raw.selected!=='boolean')throw Error('星號事件格式錯誤');
   await env.DB.prepare('INSERT INTO betacat_bookmark_actions(snapshot_id,url,selected,acted_at) VALUES(?,?,?,?)')
    .bind(snapshot,items[0].url,raw.selected?1:0,now).run();
+  return {version:PREVIEW_VERSION,recorded:0,viewed:0,predictions:[]};
  }else if(mode==='viewed'){
   await env.DB.batch(items.flatMap(x=>[
    env.DB.prepare('UPDATE betacat_observations SET summary_viewed_at=?,summary_view_count=summary_view_count+1 WHERE url=?').bind(now,x.url),
    env.DB.prepare('UPDATE betacat_snapshot_items SET viewed_summary=1 WHERE snapshot_id=? AND url=?').bind(snapshot,x.url)
   ]));
+  return {version:PREVIEW_VERSION,recorded:0,viewed:items.length,predictions:[]};
  }
  const rows=await env.DB.prepare('SELECT url,title_original,summary,prediction,prediction_version FROM betacat_observations WHERE url IN ('+items.map(()=>'?').join(',')+')').bind(...items.map(x=>x.url)).all();
  const found=new Map(rows.results.map(x=>[x.url,x]));

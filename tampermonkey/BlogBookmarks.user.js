@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.66
+// @version      0.5.67
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -12,6 +12,7 @@
 // @require      https://cdn.jsdelivr.net/npm/katex@0.16.45/dist/katex.min.js
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_deleteValue
 // @grant        GM_addValueChangeListener
 // @grant        GM_registerMenuCommand
 // @grant        GM_xmlhttpRequest
@@ -96,7 +97,7 @@ const tmWebdiagControl = (function register(record) {
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
     return { enabled, read, save, choice, identity, validId, protectedId, fresh };
-})({"name":"Blog Bookmarks","version":"0.5.66","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.67","namespace":"https://christorng.idv.tw/","bundledIn":null});
 if (!tmWebdiagControl.enabled) return;
 // END TM SCRIPT VERSION REGISTRY
 
@@ -707,13 +708,20 @@ function manualBookmarkPageText() {
     const STAR_WIDTH = 30;
     const STAR_HEIGHT = 56;
     const COLLAPSED_STAR_HEIGHT = 36;
-    const ERROR_CLASS = 'tm-bookmarks-error-notice';
+    const RETRY_CLASS = 'tm-bookmarks-retry-all';
     const controls = new Map();
     const saved = new Map();
     const checked = new Set();
     const pending = new Set();
     const revisions = new Map();
     const errors = new Map();
+    const intents = new Map();
+    const workQueue = [];
+    const MAX_WORKERS = 2, MAX_ATTEMPTS = 3;
+    let activeWorkers = 0, bulkRetrying = false, retryButton;
+    let positionIntersection, nearControls = new Set(), articleControls = new Map(), allPositionsDirty=true;
+    let preloadFailures=0;
+    const intentStorageKey=(()=>{try{const key='blog-bookmarks:betacat-intent-tab:v1';let id=sessionStorage.getItem(key);if(!id){id=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);sessionStorage.setItem(key,id);}return 'blog-bookmarks:betacat-intents:v1:'+id;}catch{return null;}})();
     const originalTitles = new Map();
     const previewScores = new Map();
     const observedUrls = new Set();
@@ -728,10 +736,8 @@ function manualBookmarkPageText() {
     let settingsHost;
     let scanScheduled = false;
     let positionScheduled = false;
-    let errorLayoutScheduled = false;
     let positionObserver;
     let collapseObserver;
-    let errorNotices;
     let lastScreenHeight = 0;
 
     function normalize(value) {
@@ -849,13 +855,15 @@ function manualBookmarkPageText() {
                 clearTimeout(timer);
                 fn(value);
             };
+            const timeout = path === '' || path === '/remove' ? 25000 : 15000;
+            const transient = message => Object.assign(new Error(message), { retryable:true });
             const timer = setTimeout(() => {
-                finish(reject, new Error('連線逾時'));
+                finish(reject, transient('連線逾時'));
                 transport?.abort?.();
-            }, 15000);
+            }, timeout);
             try {
                 transport = GM_xmlhttpRequest({
-                    method, url: ENDPOINT + path, timeout: 15000,
+                    method, url: ENDPOINT + path, timeout,
                     anonymous: true, redirect: 'error',
                     headers: {
                         Authorization: 'Bearer ' + secret,
@@ -867,15 +875,18 @@ function manualBookmarkPageText() {
                             if (response.finalUrl &&
                                 new URL(response.finalUrl).origin !== new URL(ENDPOINT).origin)
                                 throw new Error('非預期的 API 重導向');
-                            const result = JSON.parse(response.responseText);
-                            if (response.status < 200 || response.status >= 300)
-                                throw new Error(result.error || 'HTTP ' + response.status);
+                            const status=Number(response.status);
+                            let result;
+                            try{result=JSON.parse(response.responseText);}
+                            catch{throw Object.assign(new Error('API 回覆格式無效（HTTP '+status+'）'),{retryable:status>=500||status===0||status>=200&&status<300});}
+                            if(status<200||status>=300)
+                                throw Object.assign(new Error(result?.error||'HTTP '+status),{status,retryable:status===0||status===408||status===425||status===429||status>=500});
                             finish(resolve, result);
                         } catch (error) { finish(reject, error); }
                     },
-                    onerror: () => finish(reject, new Error('無法連線到書籤服務')),
-                    ontimeout: () => finish(reject, new Error('連線逾時')),
-                    onabort: () => finish(reject, new Error('連線已取消'))
+                    onerror: () => finish(reject, transient('無法連線到書籤服務')),
+                    ontimeout: () => finish(reject, transient('連線逾時')),
+                    onabort: () => finish(reject, transient('連線已取消'))
                 });
             } catch (error) { finish(reject, error); }
         });
@@ -1009,6 +1020,7 @@ function manualBookmarkPageText() {
         if(!token||pollCount>=5)return;
         pollCount++;
         setTimeout(async()=>{
+            if(pending.size){pollCount--;scheduleScorePoll();return;}
             const articles=[];
             for(const control of controls.values())try{articles.push(previewArticle(control));}catch{}
             for(let i=0;i<articles.length;i+=50)try{
@@ -1066,6 +1078,7 @@ function manualBookmarkPageText() {
                 // The fixed center star lives under body. Remove it if its
                 // source article is replaced, otherwise it becomes an orphan.
                 if (!link.isConnected) {control.button.remove();control.readingBadge?.remove();}
+                const article=link.closest('article.post-item');if(article){positionIntersection?.unobserve(article);articleControls.delete(article);}nearControls.delete(control);
                 controls.delete(link);
                 continue;
             }
@@ -1086,8 +1099,11 @@ function manualBookmarkPageText() {
                 const appearance = readingAppearance(insight?.reading);
                 if (control.readingBadge.textContent !== appearance.label)
                     control.readingBadge.textContent = appearance.label;
-                control.readingBadge.style.setProperty('--tm-reading-color', appearance.color);
-                control.readingBadge.style.setProperty('--tm-reading-foreground', appearance.foreground);
+                if(control.lastReadingColor!==appearance.color){
+                    control.readingBadge.style.setProperty('--tm-reading-color', appearance.color);
+                    control.readingBadge.style.setProperty('--tm-reading-foreground', appearance.foreground);
+                    control.lastReadingColor=appearance.color;
+                }
             }
             const chip=control.scoreBadge;
             const score = insight && Number.isFinite(Number(insight.publish))
@@ -1100,20 +1116,23 @@ function manualBookmarkPageText() {
                 button.style.setProperty('--tm-bookmarks-score-fg', appearance.foreground);
                 control.lastScore = score;
             }
-            button.disabled = pending.has(url);
-            button.setAttribute('aria-pressed', String(exists));
-            button.setAttribute('aria-busy', String(pending.has(url)));
-            if (errors.has(url)) {
-                button.setAttribute('data-bookmarks-error', 'true');
-                button.setAttribute('aria-invalid', 'true');
-            } else {
-                button.removeAttribute('data-bookmarks-error');
-                button.removeAttribute('aria-invalid');
+            const busy=pending.has(url),failed=errors.has(url);
+            const state=String(exists)+'|'+busy+'|'+failed;
+            if(control.lastState!==state){
+                button.disabled=busy;
+                button.setAttribute('aria-pressed',String(exists));
+                button.setAttribute('aria-busy',String(busy));
+                if(failed){button.setAttribute('data-bookmarks-error','true');button.setAttribute('aria-invalid','true');}
+                else{button.removeAttribute('data-bookmarks-error');button.removeAttribute('aria-invalid');}
+                control.lastState=state;
             }
-            const hint = exists ? '取消收藏' : '加入未讀收藏';
+            const hint = failed?'重試全部失敗的收藏操作':busy?'處理中':exists ? '取消收藏' : '加入未讀收藏';
             const details=insight?' · 偏好傾向 收藏'+insight.interest+' 公開'+insight.publish+' 推薦'+insight.recommend+'（'+(insight.basis==='decision-ai'?'AI':'規則')+' 初評，未校準為機率）· '+insight.reason:'';
-            button.title=hint+details;
-            button.setAttribute('aria-label',hint+(insight?' · 公開傾向'+insight.publish:''));
+            if(control.lastTitle!==hint+details){
+                button.title=hint+details;
+                button.setAttribute('aria-label',hint+(insight?' · 公開傾向'+insight.publish:''));
+                control.lastTitle=hint+details;
+            }
         }
     }
 
@@ -1216,230 +1235,180 @@ function manualBookmarkPageText() {
         }
     }
 
-    function schedulePositions() {
+    function schedulePositions(force=false) {
+        if(force===true)allPositionsDirty=true;
         if (positionScheduled) return;
         positionScheduled = true;
         requestAnimationFrame(() => {
             positionScheduled = false;
-            for (const control of controls.values()) positionControl(control);
-            if (errors.size) layoutErrors();
+            const list=allPositionsDirty||!positionIntersection?controls.values():new Set([...nearControls,...[...controls.values()].filter(c=>c.positionMode==='center')]);
+            allPositionsDirty=false;
+            for (const control of list) positionControl(control);
+            // Retry indicator is fixed; scrolling never measures failed articles.
         });
     }
 
-    function ensureErrorNotices() {
-        if (errorNotices) return;
-        errorNotices = Object.fromEntries(['top', 'center', 'bottom'].map(position => {
-            const notice = document.createElement('div');
-            notice.id = 'tm-bookmarks-errors-' + position;
-            notice.className = ERROR_CLASS;
-            notice.setAttribute('translate', 'no');
-            notice.hidden = true;
-            const jump = document.createElement('button');
-            jump.type = 'button';
-            const label = document.createElement('span');
-            label.setAttribute('aria-live', 'polite');
-            jump.appendChild(label);
-            const count = document.createElement('span');
-            const dismiss = document.createElement('button');
-            dismiss.type = 'button';
-            dismiss.textContent = '×';
-            dismiss.setAttribute('aria-label', '關閉這則書籤提示');
-            const slot = { notice, jump, label, count };
-            jump.addEventListener('click', () => {
-                slot.article?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            });
-            dismiss.addEventListener('click', () => {
-                clearError(slot.url);
-                render();
-            });
-            notice.append(jump, count, dismiss);
-            document.body.appendChild(notice);
-            return [position, slot];
-        }));
+    // One fixed retry control, independent of the article positions or scroll.
+    function renderRetry(){
+        const count=errors.size;
+        if(!count&&!bulkRetrying&&!retryButton)return;
+        if(!document.body)return;
+        if(!retryButton){
+            retryButton=document.createElement('button');
+            retryButton.type='button';retryButton.id='tm-bookmarks-retry-all';
+            retryButton.className=RETRY_CLASS+' notranslate';retryButton.setAttribute('translate','no');
+            retryButton.setAttribute('aria-live','polite');
+            retryButton.addEventListener('click',()=>void retryAll());
+            document.body.appendChild(retryButton);
+        }
+        retryButton.hidden=!count&&!bulkRetrying;
+        retryButton.disabled=bulkRetrying;
+        const label=bulkRetrying?'重試中…':'↻ 重試 '+count+' 筆';
+        if(retryButton.textContent!==label)retryButton.textContent=label;
+        retryButton.title=count?'重試全部失敗的書籤操作（'+count+' 筆）':'正在重試';
+        retryButton.setAttribute('aria-label',retryButton.title);
+        const topButton=document.querySelector?.('#scrollUp,button.scroll-top');
+        const rect=topButton?.getBoundingClientRect?.();
+        const viewport=window.visualViewport;
+        const width=viewport?.width||document.documentElement.clientWidth||window.innerWidth;
+        if(rect?.width>0&&rect.left>width/2){
+            retryButton.style.setProperty('right',Math.max(68,width-rect.left+8)+'px','important');
+        }
+    }
+    function clearError(url){if(errors.delete(url))renderRetry();}
+    function showError(intent,message){
+        errors.set(intent.url,{intent,title:intent.article?.title||intent.url,message:message||'操作失敗'});
+        renderRetry();
     }
 
-    function layoutErrors() {
-        if (!errors.size && !errorNotices) return;
-        ensureErrorNotices();
-        const visual = window.visualViewport;
-        const viewportWidth = visual?.width || document.documentElement.clientWidth || window.innerWidth;
-        const viewportHeight = visual?.height || window.innerHeight || document.documentElement.clientHeight;
-        const viewportLeft = visual?.offsetLeft || 0;
-        const viewportTop = visual?.offsetTop || 0;
-        const anchor = pinnedStarY();
-        const targets = new Map();
-        const consider = (url, link) => {
-            if (!link.isConnected) return;
-            const article = link.closest('article.post-item');
-            if (!article?.isConnected) return;
-            const { top, bottom } = article.getBoundingClientRect();
-            if (bottom <= top) return;
-            const middleDistance = Math.abs((top + bottom) / 2 - anchor);
-            const distance = Math.max(top - anchor, anchor - bottom, 0);
-            const previous = targets.get(url);
-            if (!previous || distance < previous.distance ||
-                (distance === previous.distance && middleDistance < previous.middleDistance)) {
-                targets.set(url, { article, top, bottom, distance, middleDistance });
+    function persistIntents(){
+        if(!intentStorageKey)return;
+        // Titles are only those explicitly selected on this tab; secrets are
+        // never stored in a job. GM storage is isolated from the host page.
+        try{if(!intents.size&&typeof GM_deleteValue==='function'){GM_deleteValue(intentStorageKey);return;}GM_setValue(intentStorageKey,[...intents.values()].map(j=>({
+            url:j.url,action:j.action,article:j.article,previous:j.previous||null,
+            known:j.known,epoch:j.epoch,tries:j.tries,failed:errors.has(j.url),
+            message:errors.get(j.url)?.message||'',retryAt: j.retryAt||0
+        })));}catch(error){console.warn('Bookmark queue storage:',error.message);}
+    }
+    function completeJob(job,success,message){
+        pending.delete(job.url);
+        if(success){intents.delete(job.url);clearError(job.url);}
+        else showError(job,message);
+        persistIntents();render(job.url);
+        job.resolve?.(success);job.resolve=null;job.promise=null;
+    }
+    function enqueue(job,resetAttempts=false){
+        if(job.promise)return job.promise;
+        if(resetAttempts){job.tries=0;job.retryAt=0;}
+        job.promise=new Promise(resolve=>{job.resolve=resolve;});
+        pending.add(job.url);checked.add(job.url);clearError(job.url);
+        intents.set(job.url,job);render(job.url);persistIntents();
+        if(job.retryAt>Date.now()){
+            setTimeout(()=>{job.retryAt=0;workQueue.push(job);drainQueue();},job.retryAt-Date.now());
+        }else{workQueue.push(job);drainQueue();}
+        return job.promise;
+    }
+    function drainQueue(){
+        while(activeWorkers<MAX_WORKERS&&workQueue.length){
+            const job=workQueue.shift();activeWorkers++;
+            void performJob(job).finally(()=>{activeWorkers--;drainQueue();});
+        }
+    }
+    async function performJob(job){
+        const secret=token;let changed=false;
+        try{
+            await new Promise(blogBookmarksAfterPaint);
+            if(!secret)throw new Error('尚未設定 Bookmarks Token');
+            job.tries++;job.retryAt=0;persistIntents();
+            // Do not re-evaluate the star or turn a retried add into a removal.
+            // The server add/remove endpoints are idempotent by URL/expected ID.
+            if(job.action==='remove'){
+                const result=await request('/remove','POST',{url:job.url,expected_id:job.previous?.id||undefined},secret);
+                if(secret!==token)throw new Error('Token 已變更，請重試');
+                saved.delete(job.url);
+                changed=!!(result.deleted||(job.tries>1&&job.previous));if(changed)blogBookmarksBatch.record(job.epoch,-1);
+            }else{
+                const result=await request('','POST',{...job.article,defer_classification:true},secret);
+                if(secret!==token)throw new Error('Token 已變更，請重試');
+                const item=result.item||result;
+                if(!item?.id)throw Object.assign(new Error('書籤狀態尚未確認'),{retryable:true});
+                saved.set(job.url,{id:item.id,status:item.status,tags:item.tags||[]});
+                changed=!result.alreadyExists||(job.tries>1&&job.known&&!job.previous);if(changed)blogBookmarksBatch.record(job.epoch,1);
             }
-        };
-        for (const [url, entry] of errors) consider(url, entry.link);
-        for (const control of controls.values()) {
-            if (errors.has(control.url)) consider(control.url, control.link);
-        }
-
-        // Group by the article bounds, which stay put when its star changes hosts.
-        const above = [], current = [], below = [];
-        for (const [url, entry] of errors) {
-            const target = targets.get(url);
-            const item = { url, entry, target };
-            if (!target || target.bottom <= anchor) above.push(item);
-            else if (target.top > anchor) below.push(item);
-            else current.push(item);
-        }
-        current.sort((a, b) => a.target.middleDistance - b.target.middleDistance);
-        for (const item of current.slice(1)) {
-            (item.target.top + item.target.bottom <= 2 * anchor
-                ? above : below).push(item);
-        }
-        above.sort((a, b) => (b.target?.bottom ?? -Infinity) - (a.target?.bottom ?? -Infinity));
-        below.sort((a, b) => a.target.top - b.target.top);
-
-        for (const [position, items, y] of [
-            ['top', above, viewportTop + 8],
-            ['center', current.slice(0, 1), anchor],
-            ['bottom', below, viewportTop + viewportHeight - 8]
-        ]) {
-            const slot = errorNotices[position];
-            const item = items[0];
-            slot.notice.hidden = !item;
-            if (!item) continue;
-            slot.url = item.url;
-            slot.article = item.target?.article;
-            const text = item.entry.message + ' · ' + item.entry.title;
-            if (slot.label.textContent !== text) slot.label.textContent = text;
-            slot.jump.disabled = !slot.article;
-            slot.jump.title = slot.article ? text + '（返回書籤星號）' : text;
-            const badge = items.length > 1 ? items.length + ' 則' : '';
-            if (slot.count.textContent !== badge) slot.count.textContent = badge;
-            slot.count.hidden = !badge;
-            const gap = position === 'center' ? STAR_WIDTH + 8 : 8;
-            const width = Math.max(0, Math.min(320, viewportWidth - gap - 8));
-            slot.notice.style.setProperty('width', width + 'px', 'important');
-            slot.notice.style.setProperty('left', (viewportLeft + viewportWidth - gap - width) + 'px', 'important');
-            slot.notice.style.setProperty('top', y + 'px', 'important');
+            completeJob(job,true);
+            // This telemetry is not part of the write transaction. Never wait
+            // for prediction/reading enrichment before acknowledging the star.
+            if(changed||job.tries>1)void request('/preview','POST',{mode:'selection',snapshot_id:snapshotId,items:[{url:job.url}],selected:job.action==='add'})
+                .catch(error=>console.warn('BetaCats star event:',error.message));
+        }catch(error){
+            if(error.retryable&&job.tries<MAX_ATTEMPTS&&secret===token){
+                const delay=(job.tries===1?1200:3500)+Math.floor(Math.random()*300);
+                job.retryAt=Date.now()+delay;persistIntents();
+                setTimeout(()=>{job.retryAt=0;workQueue.push(job);drainQueue();},delay);
+                return;
+            }
+            completeJob(job,false,error.message);
         }
     }
-
-    function scheduleErrorLayout() {
-        if (errorLayoutScheduled) return;
-        errorLayoutScheduled = true;
-        requestAnimationFrame(() => {
-            errorLayoutScheduled = false;
-            layoutErrors();
-        });
+    async function retryAll(){
+        if(bulkRetrying||!errors.size)return;
+        bulkRetrying=true;renderRetry();
+        try{await Promise.all([...errors.values()].map(e=>enqueue(e.intent,true)));}
+        finally{bulkRetrying=false;renderRetry();}
     }
-
-    function showError(url, link, message) {
-        const title = (link.textContent || url).replace(/\s+/g, ' ').trim();
-        errors.set(url, { link, title, message: message || '操作失敗' });
-        scheduleErrorLayout();
+    function restoreIntents(){
+        if(!intentStorageKey)return;
+        const list=GM_getValue(intentStorageKey,[]);
+        if(!Array.isArray(list))return;
+        for(const item of list){
+            try{
+                const url=normalize(item.url);
+                if(!['add','remove'].includes(item.action)||intents.has(url)||item.action==='add'&&normalize(item.article?.url)!==url)continue;
+                const job={...item,url,tries:Math.max(0,Number(item.tries)||0),previous:item.previous||null};
+                intents.set(url,job);revisions.set(url,(revisions.get(url)||0)+1);
+                if(job.previous)saved.set(url,job.previous);
+                if(item.failed||!token||job.tries>=MAX_ATTEMPTS){showError(job,item.message||'尚未確認');}
+                else enqueue(job);
+            }catch{}
+        }
+        persistIntents();render();
     }
-
-    function clearError(url) {
-        if (errors.delete(url)) scheduleErrorLayout();
-    }
-
     async function toggleArticle(link) {
         if (!token) return openSettings(link);
-        if (!controls.has(link)) return;
-        const key = controls.get(link).url;
-        if (pending.has(key)) return;
-        const batchEpoch = blogBookmarksBatch.begin();
-        const previous = saved.get(key);
-        const previouslyChecked = checked.has(key);
-        const revision = (revisions.get(key) || 0) + 1;
-        revisions.set(key, revision);
-        pending.add(key);
-        checked.add(key);
-        // Show a pending outline, but retain the last confirmed star state.
-        clearError(key);
-        render(key);
-        let serverEntry = previous;
-        let statusKnown = previouslyChecked;
-        try {
-            await new Promise(blogBookmarksAfterPaint);
-            if (!previouslyChecked) {
-                const matches = await request('/status', 'POST', { urls: [key] });
-                serverEntry = matches.find(row => row.url === key) || null;
-                statusKnown = true;
-            }
-            if (serverEntry) {
-                const result = await request('/remove', 'POST', { url: key });
-                saved.delete(key);
-                if (result.deleted) blogBookmarksBatch.record(batchEpoch, -1);
-            } else {
-                // Use the title snapshot, never refetch or wait on a click.
-                const article = articleData(link);
-                // No server-side publisher fetch: submit the cached BetaCat title as-is.
-                const result = await request('', 'POST', article);
-                const item = result.item || result;
-                saved.set(key, { id: item.id, status: item.status, tags: item.tags || [] });
-                if (!result.alreadyExists) blogBookmarksBatch.record(batchEpoch, 1);
-            }
-            clearError(key);
-            void request('/preview','POST',{mode:'selection',snapshot_id:snapshotId,items:[{url:key}],selected:!serverEntry})
-                .catch(error=>console.warn('BetaCats star event:',error.message));
-        } catch (error) {
-            // A first status check might reveal an existing server-side bookmark.
-            // Restore that authoritative state when the subsequent removal fails.
-            if (serverEntry) saved.set(key, serverEntry);
-            else saved.delete(key);
-            if (!statusKnown) checked.delete(key);
-            showError(key, link, error.message);
-        } finally {
-            pending.delete(key);
-            render(key);
-        }
+        const control=controls.get(link);if(!control)return;
+        const key=control.url;
+        if(pending.has(key))return;
+        if(errors.has(key))return retryAll();
+        const previous=saved.get(key)||null;
+        // An empty/unchecked star expresses Add. An existing bookmark will
+        // be returned by the idempotent POST, never deleted by a status race.
+        const action=previous?'remove':'add',known=checked.has(key);
+        revisions.set(key,(revisions.get(key)||0)+1);
+        return enqueue({url:key,action,article:action==='add'?articleData(link):null,previous,known,
+            epoch:blogBookmarksBatch.begin(),tries:0});
     }
-
     // Opening a title adds it without toggling or changing a saved decision.
-    async function saveOpenedArticle(link) {
-        if (!token) return;
-        const article = articleData(link);
-        const key = article.url;
-        if (saved.has(key) || pending.has(key)) return;
-        revisions.set(key, (revisions.get(key) || 0) + 1);
-        pending.add(key);
-        checked.add(key);
-        clearError(key);
-        render(key);
-        try {
-            await new Promise(blogBookmarksAfterPaint);
-            const result = await request('', 'POST', article);
-            const item = result.item || result;
-            saved.set(key, { id: item.id, status: item.status, tags: item.tags || [] });
-            clearError(key);
-            if (!result.alreadyExists)
-                void request('/preview','POST',{mode:'selection',snapshot_id:snapshotId,items:[{url:key}],selected:true})
-                    .catch(error=>console.warn('BetaCats title event:',error.message));
-        } catch (error) {
-            saved.delete(key);
-            checked.delete(key);
-            showError(key,link,error.message);
-        } finally {
-            pending.delete(key);
-            render(key);
+    async function saveOpenedArticle(link){
+        if(!token)return;
+        const article=articleData(link),key=article.url;
+        if(saved.has(key)||pending.has(key))return;
+        if(errors.has(key)){
+            const job=errors.get(key).intent;
+            return job.action==='add'?enqueue(job,true):undefined;
         }
+        revisions.set(key,(revisions.get(key)||0)+1);
+        return enqueue({url:key,action:'add',article,previous:null,known:checked.has(key),epoch:blogBookmarksBatch.begin(),tries:0});
     }
-    document.addEventListener('click', event => {
+    document.addEventListener('click',event=>{
         const link=event.target?.closest?.('article.post-item .post-title a.post-url');
-        if(link?.href && event.button===0) void saveOpenedArticle(link).catch(error=>console.warn('Bookmark title:',error.message));
+        if(link?.href&&event.button===0)void saveOpenedArticle(link).catch(error=>console.warn('Bookmark title:',error.message));
     },true);
 
     function schedulePreload() {
-        if (!token) return;
+        if (!token||preloadFailures>=3) return;
         clearTimeout(preloadTimer);
-        preloadTimer = setTimeout(() => void preload(), 200);
+        preloadTimer = setTimeout(() => void preload(), preloadFailures?1500*2**(preloadFailures-1):200);
     }
     async function preload() {
         if (!token || preloadTask) return;
@@ -1466,10 +1435,11 @@ function manualBookmarkPageText() {
                         saved.set(item.url, { id: item.id, status: item.status, tags: item.tags || [] });
                 render();
             }
-        })().catch(error => console.warn('Blog Bookmarks preload:', error))
+        preloadFailures=0;
+        })().catch(error => {preloadFailures++;console.warn('Blog Bookmarks preload:', error);})
             .finally(() => { preloadTask = null; });
         await preloadTask;
-        if (currentToken === token && [...controls.values()].some(x => !checked.has(x.url)))
+        if (currentToken === token && [...controls.values()].some(x => !checked.has(x.url)&&!pending.has(x.url)))
             schedulePreload();
     }
 
@@ -1574,7 +1544,7 @@ function manualBookmarkPageText() {
             const meta = article.querySelector('.post-meta');
             if (meta) meta.appendChild(readingBadge);
             const control = { link, button, glyph, scoreBadge, readingBadge, url: sourceAndTarget(link.href).url };
-            controls.set(link, control);
+            controls.set(link, control);articleControls.set(article,control);nearControls.add(control);positionIntersection?.observe(article);
             const previewSummary=article.querySelector('.post-summary');
             if(previewSummary)summaryObserver?.observe(previewSummary);
             positionControl(control);
@@ -1587,7 +1557,8 @@ function manualBookmarkPageText() {
         }
         render();
         if (added) {
-            schedulePositions();
+            preloadFailures=0;
+            schedulePositions(true);
             schedulePreload();
             scheduleSnapshot();
         }
@@ -1690,38 +1661,27 @@ function manualBookmarkPageText() {
                 color-scheme: only light !important; opacity: 1 !important;
                 white-space: nowrap !important; font-variant-numeric: tabular-nums !important;
             }
-            .${ERROR_CLASS} {
-                all: unset !important; position: fixed !important;
-                z-index: 2147483647 !important; box-sizing: border-box !important;
-                display: flex !important; align-items: center !important; gap: 4px !important;
-                border: 1px solid #c74c4c !important; border-radius: 6px !important;
-                background: #211616 !important; color: #ffb0a1 !important;
-                box-shadow: 0 2px 6px #0005 !important;
-                font: 13px/1.25 system-ui,sans-serif !important;
+            .${RETRY_CLASS} {
+                all:unset!important;position:fixed!important;right:68px!important;bottom:max(16px,env(safe-area-inset-bottom))!important;
+                z-index:2147483647!important;box-sizing:border-box!important;display:flex!important;align-items:center!important;
+                min-height:36px!important;max-width:calc(100vw - 145px)!important;padding:6px 10px!important;
+                font:600 13px/1.2 system-ui,sans-serif!important;color:#fff!important;background:#9e2934!important;
+                border:1px solid #ffb0a1!important;border-radius:6px!important;cursor:pointer!important;touch-action:manipulation!important;
+                box-shadow:0 2px 5px #0004!important;white-space:nowrap!important;
             }
-            .${ERROR_CLASS}[hidden], .${ERROR_CLASS} > span[hidden] { display: none !important; }
-            #tm-bookmarks-errors-center { transform: translateY(-50%) !important; }
-            #tm-bookmarks-errors-bottom { transform: translateY(-100%) !important; }
-            .${ERROR_CLASS} > button {
-                all: unset !important; display: block !important; box-sizing: border-box !important;
-                min-height: 32px !important; text-align: center !important;
-                cursor: pointer !important;
-            }
-            .${ERROR_CLASS} > button:focus-visible { outline: 2px solid currentColor !important; }
-            .${ERROR_CLASS} > button:first-child {
-                flex: 1 1 auto !important; min-width: 0 !important; padding-left: 7px !important;
-                text-align: left !important;
-            }
-            .${ERROR_CLASS} > button:first-child > span {
-                display: block !important; overflow: hidden !important;
-                white-space: nowrap !important; text-overflow: ellipsis !important;
-            }
-            .${ERROR_CLASS} > button:disabled { cursor: default !important; }
-            .${ERROR_CLASS} > button:last-child { width: 32px !important; flex: none !important; font-size: 18px !important; }
-            .${ERROR_CLASS} > span { flex: none !important; white-space: nowrap !important; }
+            .${RETRY_CLASS}[hidden]{display:none!important}
+            .${RETRY_CLASS}:disabled{opacity:.8!important}
+            .${RETRY_CLASS}:focus-visible{outline:2px solid white!important}
         `;
         document.head.appendChild(style);
         updateScreenHeightVariable();
+        positionIntersection=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+            for(const entry of entries){
+                const control=articleControls.get(entry.target);if(!control)continue;
+                if(entry.isIntersecting)nearControls.add(control);else nearControls.delete(control);
+            }
+            schedulePositions();
+        },{rootMargin:'100% 0px'}):null;
         positionObserver = typeof ResizeObserver === 'function'
             ? new ResizeObserver(schedulePositions) : null;
         collapseObserver = new MutationObserver(schedulePositions);
@@ -1731,7 +1691,7 @@ function manualBookmarkPageText() {
                     if(!entry.isIntersecting||entry.intersectionRatio<.35)continue;
                     const summary=entry.target,article=summary.closest('article.post-item');
                     if(!article||article.classList.contains('auto-open-new-articles-collapsed'))continue;
-                    const control=[...controls.values()].find(v=>v.link.closest('article.post-item')===article);
+                    const control=articleControls.get(article);
                     if(!control||viewedUrls.has(control.url))continue;
                     setTimeout(()=>{
                         if(!summary.isConnected||article.classList.contains('auto-open-new-articles-collapsed'))return;
@@ -1742,7 +1702,7 @@ function manualBookmarkPageText() {
             },{threshold:[.35]}):null;
         window.addEventListener('resize', () => {
             updateScreenHeightVariable();
-            schedulePositions();
+            schedulePositions(true);
         }, { passive: true });
         window.addEventListener('orientationchange', updateScreenHeightVariable, { passive: true });
         window.addEventListener('scroll', schedulePositions, { passive: true, capture: true });
@@ -1750,8 +1710,9 @@ function manualBookmarkPageText() {
         window.visualViewport?.addEventListener('scroll', schedulePositions, { passive: true });
         captureOriginalTitles();
         scan();
-        const observer = new MutationObserver(() => {
-            if (scanScheduled) return;
+        restoreIntents();
+        const observer = new MutationObserver(records => {
+            if (!touchesArticleLinks(records)||scanScheduled) return;
             scanScheduled = true;
             requestAnimationFrame(() => { scanScheduled = false; scan(); });
         });
@@ -1760,7 +1721,20 @@ function manualBookmarkPageText() {
 
     // Start before document-end/Edge Translate. Keep collecting new article
     // nodes if the listing updates, without making any further page requests.
-    const originalTitleObserver = new MutationObserver(captureOriginalTitles);
+    function touchesArticleLinks(records){
+        const selector='article.post-item,.post-title a.post-url';
+        for(const record of records){
+            if(record.target?.closest?.('.post-title a.post-url')||record.target?.parentElement?.closest?.('.post-title a.post-url'))return true;
+            for(const node of [...(record.addedNodes||[]),...(record.removedNodes||[])])
+                if(node.matches?.(selector)||node.querySelector?.(selector))return true;
+        }
+        return false;
+    }
+    let titleCaptureQueued=false;
+    const originalTitleObserver = new MutationObserver(records=>{
+        if(titleCaptureQueued||!touchesArticleLinks(records))return;
+        titleCaptureQueued=true;requestAnimationFrame(()=>{titleCaptureQueued=false;captureOriginalTitles();});
+    });
     originalTitleObserver.observe(document, { childList: true, subtree: true, characterData: true });
     captureOriginalTitles();
     void loadOriginalTitles();
