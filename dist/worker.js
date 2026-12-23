@@ -31727,17 +31727,45 @@ async function replaceTags(db, id, tags) {
   await db.batch(statements);
 }
 __name(replaceTags, "replaceTags");
-async function create(db, raw) {
+var deferredClassifierPrefix = "classifier-pending:";
+async function create(db, raw, { deferredClassification = false } = {}) {
   const x = validate(raw);
   const exists = await byUrl(db, x.url);
   if (exists) return { item: exists, alreadyExists: true };
   const now = (/* @__PURE__ */ new Date()).toISOString(), id = crypto.randomUUID();
   const source = String(raw.source || "manual").slice(0, 80);
-  await db.prepare("INSERT INTO bookmarks(id,url,normalized_url,redirect_url,title,title_original,title_zh,summary,image_url,source,reference_links,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?)").bind(id, x.url, x.normalized_url, x.redirect_url, x.title, x.title_original, x.title_zh, x.summary, x.image_url, source, JSON.stringify(x.references), now, now).run();
-  await replaceTags(db, id, x.tags);
+  const statements = [db.prepare("INSERT INTO bookmarks(id,url,normalized_url,redirect_url,title,title_original,title_zh,summary,image_url,source,reference_links,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?) ON CONFLICT(normalized_url) DO NOTHING").bind(id, x.url, x.normalized_url, x.redirect_url, x.title, x.title_original, x.title_zh, x.summary, x.image_url, source, JSON.stringify(x.references), now, now)];
+  for (const name of x.tags) {
+    const existing = await db.prepare("SELECT id FROM tags WHERE name=? COLLATE NOCASE OR id=? LIMIT 1").bind(name, name.toLowerCase()).first();
+    const key2 = existing?.id || name.toLowerCase();
+    if (!existing) statements.push(db.prepare("INSERT OR IGNORE INTO tags(id,name) SELECT ?,? WHERE EXISTS(SELECT 1 FROM bookmarks WHERE id=?)").bind(key2, name, id));
+    statements.push(db.prepare("INSERT OR IGNORE INTO bookmark_tags(bookmark_id,tag_id) SELECT ?,? WHERE EXISTS(SELECT 1 FROM bookmarks WHERE id=?)").bind(id, key2, id));
+  }
+  if (deferredClassification) statements.push(db.prepare("INSERT OR IGNORE INTO bookmark_settings(key,value,updated_at) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM bookmarks WHERE id=?)").bind(deferredClassifierPrefix + id, JSON.stringify({ initialTags: x.tags, attempts: 0, leaseUntil: 0 }), now, id));
+  const results = await db.batch(statements);
+  if (!results[0].meta.changes) {
+    const item = await byUrl(db, x.url);
+    if (!item) throw new Error("\u66F8\u7C64\u72C0\u614B\u66AB\u6642\u7121\u6CD5\u78BA\u8A8D");
+    return { item, alreadyExists: true };
+  }
   return { item: await get(db, id, true), alreadyExists: false };
 }
 __name(create, "create");
+async function applyDeferredClassification(db, id, initial, inferred) {
+  if (!inferred.length) return false;
+  const tags = JSON.stringify(initial.map((t) => String(t).toLowerCase()));
+  const additions = JSON.stringify(inferred.map((t) => String(t).toLowerCase()));
+  const result = await db.prepare(`INSERT OR IGNORE INTO bookmark_tags(bookmark_id,tag_id)
+    SELECT b.id,t.id FROM bookmarks b JOIN tags t ON lower(t.name) IN(SELECT value FROM json_each(?))
+    WHERE b.id=? AND b.stage IN(0,1) AND b.deferred=0
+      AND (SELECT COUNT(*) FROM bookmark_tags bt WHERE bt.bookmark_id=b.id)=?
+      AND NOT EXISTS(SELECT 1 FROM bookmark_tags bt JOIN tags prior ON prior.id=bt.tag_id
+        WHERE bt.bookmark_id=b.id AND lower(prior.name) NOT IN(SELECT value FROM json_each(?)))`).bind(additions, id, initial.length, tags).run();
+  if (!result.meta.changes) return false;
+  await db.prepare("DELETE FROM bookmark_tags WHERE bookmark_id=? AND tag_id='default' AND EXISTS(SELECT 1 FROM bookmarks WHERE id=? AND stage IN(0,1) AND deferred=0) AND EXISTS(SELECT 1 FROM bookmark_tags WHERE bookmark_id=? AND tag_id<>'default')").bind(id, id, id).run();
+  return true;
+}
+__name(applyDeferredClassification, "applyDeferredClassification");
 async function patch(db, id, raw, hasNoteReference, ai2 = null) {
   const current2 = await get(db, id, true);
   if (!current2) return null;
@@ -46902,15 +46930,11 @@ async function bulkStatus(req, env) {
   }
   if (!normalized.length) return json([]);
   const marks = normalized.map(() => "?").join(",");
-  const rows = await env.DB.prepare("SELECT id,normalized_url,image_url,CASE WHEN stage=1 AND deferred=1 THEN 5 ELSE stage END AS status FROM bookmarks WHERE normalized_url IN (" + marks + ")").bind(...normalized).all();
+  const rows = await env.DB.prepare("SELECT b.id,b.normalized_url,b.image_url,CASE WHEN b.stage=1 AND b.deferred=1 THEN 5 ELSE b.stage END AS status,COALESCE((SELECT json_group_array(t.name) FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id),'[]') AS tags FROM bookmarks b WHERE b.normalized_url IN (" + marks + ")").bind(...normalized).all();
   const updates = rows.results.filter((item) => !item.image_url && images.has(item.normalized_url)).map((item) => env.DB.prepare("UPDATE bookmarks SET image_url=? WHERE id=? AND (image_url IS NULL OR image_url='')").bind(images.get(item.normalized_url), item.id));
   const publishedImageChanged = rows.results.some((item) => item.status >= 3 && !item.image_url && images.has(item.normalized_url));
   if (updates.length) await env.DB.batch(updates);
-  const result = [];
-  for (const item of rows.results) {
-    const complete = await get(env.DB, item.id, true);
-    result.push({ url: item.normalized_url, id: item.id, status: item.status, tags: complete.tags });
-  }
+  const result = rows.results.map((item) => ({ url: item.normalized_url, id: item.id, status: item.status, tags: JSON.parse(item.tags || "[]") }));
   const response = json(result);
   if (publishedImageChanged) response.headers.set("X-Public-Content-Changed", "1");
   return response;
@@ -48336,11 +48360,13 @@ async function previewInsights(env, raw, ctx) {
   } else if (mode === "selection") {
     if (items.length !== 1 || typeof raw.selected !== "boolean") throw Error("\u661F\u865F\u4E8B\u4EF6\u683C\u5F0F\u932F\u8AA4");
     await env.DB.prepare("INSERT INTO betacat_bookmark_actions(snapshot_id,url,selected,acted_at) VALUES(?,?,?,?)").bind(snapshot, items[0].url, raw.selected ? 1 : 0, now).run();
+    return { version: PREVIEW_VERSION, recorded: 0, viewed: 0, predictions: [] };
   } else if (mode === "viewed") {
     await env.DB.batch(items.flatMap((x) => [
       env.DB.prepare("UPDATE betacat_observations SET summary_viewed_at=?,summary_view_count=summary_view_count+1 WHERE url=?").bind(now, x.url),
       env.DB.prepare("UPDATE betacat_snapshot_items SET viewed_summary=1 WHERE snapshot_id=? AND url=?").bind(snapshot, x.url)
     ]));
+    return { version: PREVIEW_VERSION, recorded: 0, viewed: items.length, predictions: [] };
   }
   const rows = await env.DB.prepare("SELECT url,title_original,summary,prediction,prediction_version FROM betacat_observations WHERE url IN (" + items.map(() => "?").join(",") + ")").bind(...items.map((x) => x.url)).all();
   const found = new Map(rows.results.map((x) => [x.url, x]));
@@ -48490,9 +48516,70 @@ function sourceTags(url) {
   }
 }
 __name(sourceTags, "sourceTags");
+async function runDeferredClassification(env, id) {
+  if (!env.AI) return;
+  const key2 = deferredClassifierPrefix + id, now = Date.now();
+  const row = await env.DB.prepare("SELECT value,updated_at FROM bookmark_settings WHERE key=?").bind(key2).first();
+  if (!row) return;
+  let job;
+  try {
+    job = JSON.parse(row.value);
+  } catch {
+    return;
+  }
+  if (!Array.isArray(job.initialTags) || job.attempts >= 3) {
+    await env.DB.prepare("DELETE FROM bookmark_settings WHERE key=? AND value=?").bind(key2, row.value).run();
+    return;
+  }
+  if (Number(job.leaseUntil) > now) return;
+  const lease = JSON.stringify({ ...job, attempts: (Number(job.attempts) || 0) + 1, leaseUntil: now + 12e4 });
+  const claim = await env.DB.prepare("UPDATE bookmark_settings SET value=?,updated_at=? WHERE key=? AND value=?").bind(lease, new Date(now).toISOString(), key2, row.value).run();
+  if (!claim.meta.changes) return;
+  const clear = /* @__PURE__ */ __name(() => env.DB.prepare("DELETE FROM bookmark_settings WHERE key=? AND value=?").bind(key2, lease).run(), "clear");
+  try {
+    const item = await get(env.DB, id, true);
+    const same = /* @__PURE__ */ __name((a, b) => JSON.stringify(a.map((x) => String(x).toLowerCase()).sort()) === JSON.stringify(b.map((x) => String(x).toLowerCase()).sort()), "same");
+    if (!item || ![0, 1].includes(item.status) || !same(item.tags, job.initialTags)) {
+      await clear();
+      return;
+    }
+    const inferred = await suggestBookmarkTags(env, item);
+    const changed = await applyDeferredClassification(env.DB, id, job.initialTags, inferred);
+    if (changed || inferred.length === 0) {
+      const final = await get(env.DB, id, true);
+      if (final && [0, 1].includes(final.status)) await recordClassifierFeedback(env.DB, final, inferred, job.initialTags.filter((t) => String(t).toLowerCase() !== "default"), "summary");
+    }
+    await clear();
+  } catch (error2) {
+    console.warn("Deferred bookmark classification failed", String(error2).slice(0, 180));
+    if (job.attempts + 1 >= 3) await clear();
+  }
+}
+__name(runDeferredClassification, "runDeferredClassification");
+async function retryDeferredClassifications(env) {
+  if (!env.AI) return;
+  const prefix = deferredClassifierPrefix, cutoff = new Date(Date.now() - 12e4).toISOString();
+  const rows = await env.DB.prepare("SELECT key FROM bookmark_settings WHERE key>=? AND key<? AND updated_at<=? ORDER BY updated_at LIMIT 3").bind(prefix, prefix + "~", cutoff).all();
+  for (const row of rows.results || []) await runDeferredClassification(env, row.key.slice(prefix.length));
+}
+__name(retryDeferredClassifications, "retryDeferredClassifications");
+function queueNewEnrichment(env, ctx, saved) {
+  if (saved.alreadyExists) return;
+  refreshRedirectTitle(env, ctx, saved.item);
+  if (!saved.item.image_url && ctx?.waitUntil) ctx.waitUntil(autoCompleteImage(env, saved.item).catch((e) => console.warn("New bookmark image enrichment failed", String(e))));
+  if (ctx?.waitUntil && (env.AI || needsSummaryRepair(saved.item.summary))) ctx.waitUntil(autoReviewNewSummary(env, saved.item).catch((e) => console.warn("New bookmark summary review failed", String(e))));
+}
+__name(queueNewEnrichment, "queueNewEnrichment");
 async function createCategorized(env, raw, ctx) {
   const exists = await byUrl(env.DB, raw.url);
   if (exists) return { item: exists, alreadyExists: true };
+  if (raw.defer_classification === true && raw.source === "tampermonkey" && ctx?.waitUntil) {
+    const tags2 = mergeBookmarkTags(raw.tags, sourceTags(raw.url));
+    const saved2 = await create(env.DB, { ...raw, tags: tags2.length ? tags2 : ["default"] }, { deferredClassification: !!env.AI });
+    if (!saved2.alreadyExists && env.AI) ctx.waitUntil(runDeferredClassification(env, saved2.item.id).catch((e) => console.warn("Deferred classification queue", String(e).slice(0, 180))));
+    queueNewEnrichment(env, ctx, saved2);
+    return saved2;
+  }
   let inferred = [];
   try {
     inferred = await suggestBookmarkTags(env, raw);
@@ -48502,13 +48589,7 @@ async function createCategorized(env, raw, ctx) {
   const tags = mergeBookmarkTags(mergeBookmarkTags(raw.tags, sourceTags(raw.url)), inferred);
   const saved = await create(env.DB, { ...raw, tags: tags.length ? tags : ["default"] });
   if (!saved.alreadyExists) await recordClassifierFeedback(env.DB, saved.item, inferred, Array.isArray(raw.tags) ? raw.tags : [], "summary");
-  if (!saved.alreadyExists) refreshRedirectTitle(env, ctx, saved.item);
-  if (!saved.alreadyExists && !saved.item.image_url && ctx?.waitUntil) {
-    ctx.waitUntil(autoCompleteImage(env, saved.item).catch((e) => console.warn("New bookmark image enrichment failed", String(e))));
-  }
-  if (!saved.alreadyExists && ctx?.waitUntil && (env.AI || needsSummaryRepair(saved.item.summary))) {
-    ctx.waitUntil(autoReviewNewSummary(env, saved.item).catch((e) => console.warn("New bookmark summary review failed", String(e))));
-  }
+  queueNewEnrichment(env, ctx, saved);
   return saved;
 }
 __name(createCategorized, "createCategorized");
@@ -48802,8 +48883,9 @@ async function api(req, env, url, ctx) {
       if (!await validIngestToken(req, env)) return json2({ error: "Token \u7121\u6548" }, 401);
       const body = await input(req), item = await byUrl(env.DB, body.url);
       if (!item) return json2({ deleted: false });
+      if (body.expected_id && body.expected_id !== item.id) return json2({ error: "\u66F8\u7C64\u5DF2\u88AB\u5176\u4ED6\u64CD\u4F5C\u8B8A\u66F4\uFF0C\u8ACB\u91CD\u65B0\u6574\u7406" }, 409);
       const deleted = await remove(env.DB, item.id);
-      if (deleted) await invalidateAfterWrite(env, ctx);
+      if (deleted && item.status >= 3) await invalidateAfterWrite(env, ctx);
       return json2({ deleted });
     }
     if (p === "/bookmarks/api/ingest/update-tags" && req.method === "POST") {
@@ -48983,6 +49065,7 @@ var previewRedirect = /* @__PURE__ */ __name((url, id) => new Response(null, { s
 var isPublicPage = /* @__PURE__ */ __name((path2) => path2 === "/bookmarks/" || path2 === "/bookmarks" || path2 === "/bookmarks/feed.xml" || path2 === recommendedFeedPath || path2 === "/bookmarks/sitemap.xml" || /^\/bookmarks\/[a-z0-9-]{1,100}\/?$/.test(path2) && !["view", "admin", "api"].includes(path2.split("/")[2]), "isPublicPage");
 var worker = {
   async scheduled(event, env, ctx) {
+    ctx.waitUntil(retryDeferredClassifications(env).catch((error2) => console.warn("Deferred classification retry failed", String(error2).slice(0, 180))));
     ctx.waitUntil(pruneReadingBodies(env.DB).catch((error2) => console.warn("Article body pruning failed", String(error2))));
     ctx.waitUntil(Promise.allSettled([backfillMissingImages(env, 6), backfillRedirectTitles(env.DB)]).then(async ([images, titles]) => {
       for (const result of [images, titles])
