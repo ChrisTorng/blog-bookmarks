@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.67
+// @version      0.5.68
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -97,7 +97,7 @@ const tmWebdiagControl = (function register(record) {
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
     return { enabled, read, save, choice, identity, validId, protectedId, fresh };
-})({"name":"Blog Bookmarks","version":"0.5.67","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.68","namespace":"https://christorng.idv.tw/","bundledIn":null});
 if (!tmWebdiagControl.enabled) return;
 // END TM SCRIPT VERSION REGISTRY
 
@@ -2834,7 +2834,7 @@ function manualBookmarkPageText() {
  }catch{return '';}};
  const archive=host=>/^archive\.(?:is|today|ph|vn|md)$/.test(host);
  const jobs=()=>{const x=GM_getValue(jobsKey,{});return Object.fromEntries(Object.entries(x&&typeof x==='object'?x:{}).filter(([,v])=>v?.source&&Date.now()-v.at<ttl&&Date.now()>=v.at));};
- function request(mode,url,content,onChunk){
+ function request(mode,url,content,onChunk,onStage){
   return new Promise((resolve,reject)=>{
    let offset=0,result=null,error='';
    function consume(value){
@@ -2847,12 +2847,13 @@ function manualBookmarkPageText() {
      if(!raw.startsWith('data:'))continue;
      try{const event=JSON.parse(raw.slice(5));
       if(event.type==='chunk'&&typeof event.text==='string')onChunk?.(event.text);
+      if(event.type==='stage'&&typeof event.text==='string')onStage?.(event.text);
       if(event.type==='result')result=event.result;
       if(event.type==='error')error=event.error;
      }catch{}
     }
    }
-   GM_xmlhttpRequest({method:'POST',url:endpoint,anonymous:true,redirect:'error',timeout:115000,
+   GM_xmlhttpRequest({method:'POST',url:endpoint,anonymous:true,redirect:'error',timeout:240000,
     headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},
     data:JSON.stringify({mode,url,...(content?{content,complete:true}:{}),...(onChunk?{stream:true}:{})}),
     responseType:'text',
@@ -2947,7 +2948,7 @@ function manualBookmarkPageText() {
   try{const ref=new URL(document.referrer);if(ref.hostname==='hackernews.betacat.io'||(ref.hostname==='christorng.idv.tw'&&/^\/bookmarks\/admin(?:\/|$)/.test(ref.pathname)))return currentUrl();}catch{}
   return '';
  }
- function extract(manual=false){
+ function extract(manual=false,maxBody=160000){
   if(!document.body||(!manual&&document.body.querySelector('input[type="password"]')))return '';
   if(/^(?:just a moment|attention required|verify you are human|access denied|checking your browser|security verification|安全驗證)/i.test(document.title))return '';
   const pageText=(document.body.textContent||'').slice(0,4000);
@@ -2974,13 +2975,13 @@ function manualBookmarkPageText() {
    const text=(copy.textContent||'').replace(/[ \t]+/g,' ').replace(/\n\s*\n\s*\n/g,'\n\n').trim();
    const paragraphs=copy.querySelectorAll('p,li,blockquote,pre').length;
    return {text,paragraphs,semantic:el.matches('[itemprop="articleBody"],[data-testid="article-body"],.article-body,.article-content,.entry-content,.post-content,.publication-content,article')};
-  }).filter(x=>x.text.length>=120&&x.text.length<=160000&&x.paragraphs>=1);
+  }).filter(x=>x.text.length>=120&&x.text.length<=maxBody&&x.paragraphs>=1);
   const semantic=ranked.filter(x=>x.semantic);
   const result=(semantic.length?semantic:ranked).sort((a,b)=>b.text.length-a.text.length)[0];
   return result?.text||structuredBookmarkText()||(manual?manualBookmarkPageText():'');
  }
  let pageItem=null,pageChecked=false,pageBusy=false,pageError='',pageActions,pageState,pageImage,fullManage,pageReady=false,retryPageAction=null,pagePhase='';
- let source='',host,root,icon,panel,body,meta,retry,manage,expanded=false,hidden=false,touched=false,data=null,busy=false,lastError='',partialSummary='',starting=false,started=false,attempt=0,pollTimer;
+ let source='',host,root,icon,panel,body,meta,retry,manage,expanded=false,hidden=false,touched=false,data=null,busy=false,lastError='',partialSummary='',readingPhase='',readingNotice,showReadingResult=false,starting=false,started=false,attempt=0,pollTimer;
  // A viewport scale change during page load, responsive layout, or browser
  // toolbar motion is not a pinch. Only an actual multi-touch gesture may
  // switch the control from viewport positioning to document positioning.
@@ -3041,7 +3042,7 @@ function manualBookmarkPageText() {
    }
    expanded=true;
   }catch(e){pageError=e.message||'書籤處理失敗';pageChecked=false;expanded=true;}
-  finally{pageBusy=false;pagePhase='';render();place();}
+  finally{pageBusy=false;pagePhase='';render();place();if(expanded&&pageItem&&!pageError)void lookupReading();}
  }
  async function pageOperation(mode,status){
   if(pageBusy)return;
@@ -3159,6 +3160,7 @@ function manualBookmarkPageText() {
   const collapse=document.createElement('button');collapse.type='button';collapse.textContent='−';collapse.title='收合書籤管理';collapse.setAttribute('aria-label',collapse.title);
   const close=document.createElement('button');close.type='button';close.textContent='×';close.title='隱藏本頁圖示';close.setAttribute('aria-label',close.title);
   head.append(title,collapse,close);meta=document.createElement('div');meta.id='meta';body=document.createElement('div');body.id='body';body.setAttribute('aria-live','polite');
+  readingNotice=document.createElement('div');readingNotice.id='reading-notice';readingNotice.setAttribute('role','status');readingNotice.style.cssText='font-size:13px;white-space:pre-wrap;margin:6px 0;color:CanvasText';
   retry=document.createElement('button');retry.id='retry';retry.type='button';retry.textContent='產生精讀摘要';retry.hidden=true;
   const manageLinks=document.createElement('nav');manageLinks.setAttribute('aria-label','開啟書籤後台');
   manageLinks.style.cssText='display:flex;flex-wrap:wrap;gap:6px 12px;margin:4px 0 8px';
@@ -3172,11 +3174,11 @@ function manualBookmarkPageText() {
   pageState=document.createElement('div');pageState.setAttribute('aria-live','polite');pageState.style.cssText='font-size:13px;margin:4px 0';
   pageActions=document.createElement('div');pageActions.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px';
   pageImage=document.createElement('img');pageImage.alt='書籤圖片';pageImage.hidden=true;pageImage.referrerPolicy='no-referrer';pageImage.style.cssText='display:block;float:right;max-width:35%;max-height:110px;object-fit:contain;margin:0 0 6px 8px;border-radius:4px';pageImage.addEventListener('error',()=>{pageImage.hidden=true;});
-  panel.append(head,pageState,manageLinks,pageActions,meta,pageImage,body,retry);root.append(style,icon,panel);document.documentElement.append(host);
-  icon.addEventListener('click',()=>{touched=true;if(pageBusy)return;if(pageError){restorePanel();return;}if(!isPublished()||!pageChecked){void publishPage();return;}expanded=!expanded;render();place();});
+  panel.append(head,pageState,manageLinks,pageActions,meta,pageImage,body,readingNotice,retry);root.append(style,icon,panel);document.documentElement.append(host);
+  icon.addEventListener('click',()=>{touched=true;if(pageBusy)return;if(pageError||lastError||busy||data?.generating){restorePanel();return;}if(!isPublished()||!pageChecked){void publishPage();return;}expanded=!expanded;render();place();if(expanded)void lookupReading();});
   collapse.addEventListener('click',()=>{touched=true;expanded=false;render();});
   close.addEventListener('click',()=>{touched=true;hidden=true;expanded=false;render();});
-  retry.addEventListener('click',()=>{touched=true;expanded=true;void generate(true);});
+  retry.addEventListener('click',()=>{touched=true;expanded=false;showReadingResult=true;void generate(true);});
   let placementQueued=false;
   const queuePlacement=()=>{
    if(!window.requestAnimationFrame){place();return;}
@@ -3273,9 +3275,9 @@ function manualBookmarkPageText() {
  function render(){
   if(!host)return;
   host.setAttribute('data-tm-panel-open',String(expanded));
-  host.setAttribute('data-tm-page-busy',String(pageBusy));
+  host.setAttribute('data-tm-page-busy',String(pageBusy||busy||!!data?.generating));
   // Other installed versions of the shared scroll controller may use the old selector.
-  if(pageBusy){host.style.setProperty('translate','none','important');host.style.setProperty('visibility','visible','important');}
+  if(pageBusy||busy||data?.generating){host.style.setProperty('translate','none','important');host.style.setProperty('visibility','visible','important');}
   else{host.style.removeProperty('translate');host.style.removeProperty('visibility');}
   if(!expanded)releaseRaisedPanel();
   syncVisibility();panel.hidden=!expanded;icon.hidden=expanded;icon.setAttribute('aria-expanded',String(expanded));icon.dataset.busy=String(pageBusy||busy||!!data?.generating);
@@ -3283,18 +3285,21 @@ function manualBookmarkPageText() {
   updateManagementLinks();
   icon.textContent=isPublished()?'●':pageItem?'○':pageError?'!':'?';
   icon.style.color=pageError?'#c43d32':isPublished()||pageItem?'#22a06b':'';
-  icon.title=pageBusy?pagePhase:pageError?'處理失敗：'+pageError+'（按一下查看處理方式）':isPublished()?'已公開 · 檢視書籤':'按一下公開書籤';
+  icon.title=busy||data?.generating?(readingPhase||'正在產生精讀摘要'):lastError?'精讀摘要失敗：'+lastError:pageBusy?pagePhase:pageError?'處理失敗：'+pageError+'（按一下查看處理方式）':isPublished()?'已公開 · 檢視書籤':'按一下公開書籤';
   icon.setAttribute('aria-label',icon.title);
-  if(pageError)icon.textContent='!';
+  if(pageError||lastError&&!busy&&!data?.generating)icon.textContent='!';
   if(pageBusy&&!pageItem)icon.textContent='?';
   const image=pageItem?.image_url;
   if(image&&/^https:\/\//i.test(image)){if(pageImage.getAttribute('src')!==image){pageImage.hidden=false;pageImage.src=image;}}
   else{pageImage.hidden=true;pageImage.removeAttribute('src');}
   if(!expanded)return;
+  // Always show the generation error independently of the short summary.
+  readingNotice.textContent=busy||data?.generating?(readingPhase||'正在產生精讀摘要…'):lastError||data?.error||'';
+  readingNotice.style.color=lastError&&!busy?'#c43d32':'CanvasText';
   if(!data?.tracked){
    meta.textContent=pageItem?.title_zh||pageItem?.title||'';
    if(pageItem?.summary)renderReadingMarkdown(body,pageItem.summary);else body.textContent='加入後可直接公開、推薦、寫隨筆或留待處理。';
-   retry.hidden=!pageItem;return;
+   retry.hidden=!pageItem||busy||!!data?.generating;return;
   }
   const reading=data?.reading_summary;
   if(reading){
@@ -3317,27 +3322,51 @@ function manualBookmarkPageText() {
  }
  function accept(value){
   data=value;
-  lastError=value.error||'';render();
+  lastError=value?.error||'';render();
+ }
+ async function lookupReading(){
+  if(busy||!pageItem)return;
+  try{
+   const value=await request('lookup',source);accept(value);
+   if(value.generating){attempt=0;poll();}
+  }catch(e){lastError=e.message;render();}
+ }
+ function finishReading(){
+  if(showReadingResult){expanded=true;showReadingResult=false;place();}
+  render();
  }
  function poll(){
-  clearTimeout(pollTimer);if(attempt++>=45)return;
-  pollTimer=setTimeout(async()=>{try{const v=await request('lookup',source);accept(v);if(v.generating)poll();}catch(e){lastError=e.message;render();}},2200);
+  clearTimeout(pollTimer);if(attempt++>=75){lastError='尚未確認摘要完成，請重新開啟管理面板查詢。';finishReading();return;}
+  pollTimer=setTimeout(async()=>{
+   try{
+    const v=await request('lookup',source);accept(v);
+    if(v.generating)poll();else{if(!v.summary&&!lastError)lastError='摘要尚未完成，可再次重試。';finishReading();}
+   }catch(e){lastError=e.message;finishReading();}
+  },4000);
  }
  async function generate(manual){
-  if(busy||data?.summary)return;
-  busy=true;lastError='';partialSummary='';render();
+  if(busy||data?.generating||data?.summary)return;
+  busy=true;lastError='';partialSummary='';readingPhase='正在擷取完整正文';expanded=false;render();place();
   try{
-   if(!data?.tracked)accept(await request('lookup',source));
+   await new Promise(blogBookmarksAfterPaint);
+   const value=await request('lookup',source);accept(value);
    if(data?.summary)return;
-   let text='';
-   if(!data?.has_body||data.source!=='browser'){
-    text=extract();
-    if(!text){lastError='尚未取得完整正文。請完成驗證或等待原文載入後重試。';return;}
-   }
-   const value=await request('manual',source,text,delta=>{partialSummary+=delta;render();});
-   accept(value);if(value.generating)poll();
-  }catch(e){lastError=e.message;}
-  finally{busy=false;render();}
+   if(data?.generating){attempt=0;poll();return;}
+   if(!data?.tracked)throw Error('尚未找到這筆書籤，請先加入書籤。');
+   let content='';
+   if(!data?.has_body||data.source!=='browser')content=extract(true,500000);
+   // If DOM extraction is incomplete, explicitly ask the same protected API
+   // to fetch a semantic article root. Do not silently leave only the lookup.
+   readingPhase='正在產生精讀摘要';render();
+   const result=await request('manual',source,content,delta=>{partialSummary+=delta;if(expanded)render();},stage=>{readingPhase=stage;render();});
+   accept(result);
+   if(result.generating){attempt=0;poll();}
+   else if(!result.summary&&!lastError)lastError='未取得精讀摘要，可重試。';
+  }catch(e){
+   lastError=e.message;
+   // A lost transport response is not proof that the server failed.
+   try{const value=await request('lookup',source);if(value.summary||value.generating){accept(value);if(value.generating){attempt=0;poll();}}}catch{}
+  }finally{busy=false;readingPhase='';if(!data?.generating)finishReading();else render();}
  }
  async function begin(manual=false){
   if(started||starting)return;

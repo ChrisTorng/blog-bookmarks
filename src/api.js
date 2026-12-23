@@ -219,6 +219,19 @@ export async function api(req,env,url,ctx){
    if(req.method==='GET'){const result=await list(env.DB,opts(url,true));return json({...result,items:await attachReading(env.DB,result.items)});}
    if(req.method==='POST')return json(await createCategorized(env,await input(req),ctx),201);
   }
+  // Owner-only reading controls reuse the same processing and budget as TM.
+  if(p==='/bookmarks/api/admin/reading'&&req.method==='POST'){
+   if(!req.headers.get('Content-Type')?.startsWith('application/json'))throw Error('需要 JSON 格式');
+   if(Number(req.headers.get('Content-Length')||0)>2000000)throw Error('資料過大');
+   const text=await req.text();if(text.length>1600000)throw Error('資料過大');
+   const raw=JSON.parse(text);
+   if(!/^[a-f0-9-]{36}$/i.test(String(raw.id||''))||!['lookup','manual'].includes(raw.mode))throw Error('精讀摘要操作無效');
+   const item=await env.DB.prepare('SELECT url,title FROM bookmarks WHERE id=?').bind(raw.id).first();
+   if(!item)return json({error:'找不到書籤'},404);
+   const input={mode:raw.mode,url:item.url,...(typeof raw.content==='string'?{content:raw.content,complete:raw.complete===true}:{})};
+   if(raw.mode==='manual'&&raw.stream===true)return readingStreamResponse(env,input,ctx);
+   return json({...await readingRequest(env,input,ctx),title:item.title});
+  }
   if(p==='/bookmarks/api/admin/triage'&&req.method==='GET')
     return json(await triageList(env.DB,url.searchParams.get('deferred')==='1'));
   if(p==='/bookmarks/api/admin/triage/score'&&req.method==='POST'){
@@ -364,8 +377,8 @@ export async function api(req,env,url,ctx){
   if(p==='/bookmarks/api/ingest/reading'&&req.method==='POST'){
     if(!await validIngestToken(req,env))return json({error:'Token 無效'},401);
     if(!req.headers.get('Content-Type')?.startsWith('application/json'))throw Error('需要 JSON 格式');
-    if(Number(req.headers.get('Content-Length')||0)>1100000)throw Error('資料過大');
-    const text=await req.text();if(text.length>1000000)throw Error('資料過大');
+    if(Number(req.headers.get('Content-Length')||0)>2000000)throw Error('資料過大');
+    const text=await req.text();if(text.length>1600000)throw Error('資料過大');
     const raw=JSON.parse(text);
     if(raw.stream===true&&['manual','prepare','capture'].includes(raw.mode))return readingStreamResponse(env,raw,ctx);
     const result=await readingRequest(env,raw,ctx);

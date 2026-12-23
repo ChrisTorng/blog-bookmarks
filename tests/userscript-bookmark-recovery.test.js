@@ -29,15 +29,15 @@ class Element {
  querySelector(){return null;}
 }
 
-function install({answer=()=>({status:403,value:{error:'測試失敗'}}),header=false}={}){
- const commands=new Map(),requests=[];
+function install({answer=()=>({status:403,value:{error:'測試失敗'}}),readingAnswer=()=>({value:{tracked:true,summary:null}}),manualText='',header=false}={}){
+ const commands=new Map(),requests=[],readingRequests=[];
  const html=new Element('html'),body=new Element('body'),siteHeader=new Element('header');
  html.append(body);body.append(siteHeader);
  siteHeader.getBoundingClientRect=()=>({top:0,bottom:80,height:80});
  const window={addEventListener(){},requestAnimationFrame(fn){fn();},getComputedStyle(e){return e===siteHeader?{position:'fixed'}:{visibility:'visible'};}};
  window.top=window;
  const doc={documentElement:html,body,title:'Test article',readyState:'complete',referrer:'',
-  createElement:tag=>new Element(tag),addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[],
+  createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment'),createTextNode:text=>Object.assign(new Element('text'),{textContent:text}),addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[],
   elementFromPoint(){return header?siteHeader:html.children[1];}};
  runInNewContext(script,{
   window,document:doc,location:new URL('https://example.test/news'),innerWidth:390,innerHeight:750,URL,
@@ -45,18 +45,20 @@ function install({answer=()=>({status:403,value:{error:'測試失敗'}}),header=
   GM_registerMenuCommand(label,fn){commands.set(label,fn);},
   GM_xmlhttpRequest(options){
    const payload=JSON.parse(options.data);
-   requests.push(payload.mode);
-   const {status=200,value}=answer(payload);
+   const reading=options.url.endsWith("/reading");
+   if(reading)readingRequests.push(payload);else requests.push(payload.mode);
+   const reply=reading?readingAnswer(payload,options):answer(payload);if(!reply)return;
+   const {status=200,value}=reply;
    options.onload({status,responseText:JSON.stringify(value)});
   },
   verifiedBookmarkMoves:()=>null, astronomyArticleRoot:()=>null,lessWrongArticleRoot:()=>null,
-  isLessWrongPost:()=>false,msnBookmarkArticleText:()=>null, structuredBookmarkText:()=>'',manualBookmarkPageText:()=>'',
-  setInterval:()=>0,clearInterval(){},setTimeout
+  isLessWrongPost:()=>false,msnBookmarkArticleText:()=>null, structuredBookmarkText:()=>'',manualBookmarkPageText:()=>manualText,blogBookmarksAfterPaint:fn=>setTimeout(fn,0),
+  setInterval:()=>0,clearInterval(){},setTimeout,clearTimeout
  });
  const host=html.children[1], [,toggle,panel]=host.root.children;
- const [head,status,links,actions]=panel.children;
+ const [head,status,links,actions,,,,notice,retry]=panel.children;
  const [,collapse,close]=head.children;
- return {commands,host,toggle,panel,status,links,actions,collapse,close,requests};
+ return {commands,host,toggle,panel,status,links,actions,collapse,close,requests,readingRequests,notice,retry};
 }
 const tick=()=>new Promise(resolve=>setTimeout(resolve,20));
 const hrefs=controls=>controls.links.children.map(l=>l.href);
@@ -121,4 +123,17 @@ test('the explicit retry repeats a failed recommendation, not the initial public
  c.actions.children[0].click();await tick();
  assert.deepEqual(given,[{mode:'lookup',status:undefined},{mode:'status',status:4},{mode:'status',status:4}]);
  assert.equal(c.status.textContent,'已推薦 · ai');
+});
+
+test('manual deep summary collapses, blinks, then reveals the real error even when a short summary exists',async()=>{
+ let finish;
+ const c=install({manualText:'正文內容'.repeat(50000),
+  answer:()=>({value:{item:{id,url:'https://example.test/news',status:3,tags:['AI'],summary:'原有短摘要'},ready:true}}),
+  readingAnswer:(payload,options)=>{if(payload.mode==='manual'){finish=options;return null;}return {value:{tracked:true,summary:null,has_body:false}};}
+ });
+ c.toggle.click();await tick();
+ c.retry.click();assert.equal(c.panel.hidden,true);assert.equal(c.toggle.dataset.busy,'true');
+ await tick();assert.equal(c.readingRequests.at(-1).mode,'manual');assert.ok(c.readingRequests.at(-1).content.length>160000);
+ finish.onload({status:200,responseText:JSON.stringify({tracked:true,summary:null,error:'今日額度不足'})});
+ await tick();assert.equal(c.panel.hidden,false);assert.equal(c.toggle.dataset.busy,'false');assert.equal(c.notice.textContent,'今日額度不足');assert.equal(c.retry.hidden,false);
 });

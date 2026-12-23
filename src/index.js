@@ -1,6 +1,7 @@
 import { list, tagsList, get, getBySlug, getByOldSlug, esc, publicFeedItems, publicSitemapEntries, adjacentBookmarks, publicTagsList, publicCanonicalSlug } from './data.js';
 import { publicBookmarkPage } from './public-page.js';
 import { isAdmin } from './auth.js';
+import { isReadingAdmin, readingAdminPage } from './admin-reading.js';
 import { bookmarkAdminHub, isBookmarkAdminHub } from './admin-hub.js';
 import { attachPublicReading } from './reading-format.js';
 import { api, opts, retryDeferredClassifications } from './api.js';
@@ -53,6 +54,7 @@ const worker = {
    return new Response(null,{status:response.status,headers:response.headers});
   }
   const url=new URL(req.url), path=url.pathname;
+  if (isReadingAdmin(path)) return readingAdminPage(req,env,{authenticate:isAdmin,cached:inner});
   if (isBookmarkAdminHub(path)) return bookmarkAdminHub(req,env,{authenticate:isAdmin,cached:inner});
   // Canonicalize before selecting the public-cache entrypoint.
   if(req.method==='GET'&&path===recommendedFeedPath&&url.search)

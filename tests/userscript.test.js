@@ -384,7 +384,7 @@ test('one-click publication stays collapsed while pending and opens on success o
   const handler=new Function('responses','calls','renders',`
    let pageItem=null,pageChecked=false,pageBusy=false,pageError='',pagePhase='',pageReady=false,retryPageAction=null,expanded=false,source='';
    const render=()=>renders.push({expanded,pageBusy,pagePhase,status:pageItem?.status,pageError});
-   const place=()=>{};
+   const place=()=>{};const lookupReading=async()=>{};
    const trackedSource=async()=>null,currentUrl=()=>'https://example.com/article';
    const capturePayload=()=>({content:'article',repair:true});
    const pageRequest=async(mode,payload)=>{calls.push({mode,payload});const response=responses.shift();if(response instanceof Error)throw response;return response;};

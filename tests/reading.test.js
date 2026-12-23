@@ -37,3 +37,19 @@ test('incomplete or length-limited streams are not considered valid summaries',a
   await assert.rejects(()=>collectReadingStream(new Response(event).body));
  }
 });
+
+test('long semantic div article includes final sections without truncation',async()=>{
+ const body='<div class="content post-content"><h2>Beginning</h2><p>'+('First part. '.repeat(15000))+'</p><div><h2>Final section</h2><p>'+('Last part. '.repeat(10000))+'Final sentinel.</p></div></div><footer>unrelated footer</footer>';
+ const extracted=await fetchReadingText('https://example.com/report',async()=>new Response(body,{headers:{'content-type':'text/html'}}));
+ assert.ok(extracted.length>160000);
+ assert.ok(extracted.includes('## Final section')&&extracted.endsWith('Final sentinel.'));
+ assert.ok(!extracted.includes('unrelated footer'));
+ const {readingChunks}=await import('../src/reading.js');
+ const chunks=readingChunks(extracted);
+ assert.ok(chunks.length>1);
+ assert.equal(chunks.join(''),extracted);
+ assert.ok(chunks.every(c=>new TextEncoder().encode(c).length<=80000));
+ const cjk='繁體中文🙂'.repeat(10000);
+ assert.equal(readingChunks(cjk).join(''),cjk);
+ assert.ok(readingChunks(cjk).every(c=>new TextEncoder().encode(c).length<=80000));
+});
