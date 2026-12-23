@@ -29,16 +29,16 @@ class Element {
  querySelector(){return null;}
 }
 
-function install({answer=()=>({status:403,value:{error:'測試失敗'}}),readingAnswer=()=>({value:{tracked:true,summary:null}}),manualText='',header=false}={}){
- const commands=new Map(),requests=[],readingRequests=[];
+function install({answer=()=>({status:403,value:{error:'測試失敗'}}),readingAnswer=()=>({value:{tracked:true,summary:null}}),manualText='',header=false,cover=false}={}){
+ const commands=new Map(),requests=[],readingRequests=[],intervals=[];
  const html=new Element('html'),body=new Element('body'),siteHeader=new Element('header');
  html.append(body);body.append(siteHeader);
- siteHeader.getBoundingClientRect=()=>({top:0,bottom:80,height:80});
+ siteHeader.getBoundingClientRect=()=>({top:0,bottom:cover?750:80,height:cover?750:80});
  const window={addEventListener(){},requestAnimationFrame(fn){fn();},getComputedStyle(e){return e===siteHeader?{position:'fixed'}:{visibility:'visible'};}};
  window.top=window;
  const doc={documentElement:html,body,title:'Test article',readyState:'complete',referrer:'',
   createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment'),createTextNode:text=>Object.assign(new Element('text'),{textContent:text}),addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[],
-  elementFromPoint(){return header?siteHeader:html.children[1];}};
+  elementFromPoint(){const host=html.children[1];return (header||cover&&!host?.popped)?siteHeader:host;}};
  runInNewContext(script,{
   window,document:doc,location:new URL('https://example.test/news'),innerWidth:390,innerHeight:750,URL,
   GM_getValue:(_key,fallback)=>typeof fallback==='string'?'synthetic-secret':fallback,
@@ -53,12 +53,13 @@ function install({answer=()=>({status:403,value:{error:'測試失敗'}}),reading
   },
   verifiedBookmarkMoves:()=>null, astronomyArticleRoot:()=>null,lessWrongArticleRoot:()=>null,
   isLessWrongPost:()=>false,msnBookmarkArticleText:()=>null, structuredBookmarkText:()=>'',manualBookmarkPageText:()=>manualText,blogBookmarksAfterPaint:fn=>setTimeout(fn,0),
-  setInterval:()=>0,clearInterval(){},setTimeout,clearTimeout
+  setInterval:(fn,ms)=>{intervals.push({fn,ms});return 0;},clearInterval(){},setTimeout,clearTimeout
  });
  const host=html.children[1], [,toggle,panel]=host.root.children;
+ host.getBoundingClientRect=()=>({left:parseFloat(host.style.values.get('left')),top:parseFloat(host.style.values.get('top')),width:32,height:32});
  const [head,status,links,actions,,,,notice,retry]=panel.children;
  const [,collapse,close]=head.children;
- return {commands,host,toggle,panel,status,links,actions,collapse,close,requests,readingRequests,notice,retry};
+ return {commands,host,toggle,panel,status,links,actions,collapse,close,requests,readingRequests,notice,retry,intervals};
 }
 const tick=()=>new Promise(resolve=>setTimeout(resolve,20));
 const hrefs=controls=>controls.links.children.map(l=>l.href);
@@ -136,4 +137,18 @@ test('manual deep summary collapses, blinks, then reveals the real error even wh
  await tick();assert.equal(c.readingRequests.at(-1).mode,'manual');assert.ok(c.readingRequests.at(-1).content.length>160000);
  finish.onload({status:200,responseText:JSON.stringify({tracked:true,summary:null,error:'今日額度不足'})});
  await tick();assert.equal(c.panel.hidden,false);assert.equal(c.toggle.dataset.busy,'false');assert.equal(c.notice.textContent,'今日額度不足');assert.equal(c.retry.hidden,false);
+});
+
+test('a covered bookmark control recovers on the sparse tick and dragging never publishes',()=>{
+ const c=install({cover:true});
+ assert.equal(c.host.popped,undefined);
+ const maintenance=c.intervals.find(x=>x.ms===4000);assert(maintenance);
+ maintenance.fn();assert.equal(c.host.popped,true);
+ const pointer=(type,x,y)=>c.toggle.listeners.get(type)({isPrimary:true,button:0,pointerId:1,clientX:x,clientY:y});
+ pointer('pointerdown',10,10);pointer('pointermove',80,105);pointer('pointerup',80,105);
+ assert.equal(c.host.style.values.get('left'),'78px');
+ assert.equal(c.host.style.values.get('top'),'103px');
+ c.toggle.click();assert.deepEqual(c.requests,[]);
+ maintenance.fn();assert.equal(c.host.style.values.get('left'),'78px');
+ const nextPage=install();assert.equal(nextPage.host.style.values.get('left'),'8px');
 });
