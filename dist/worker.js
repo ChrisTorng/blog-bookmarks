@@ -46855,7 +46855,7 @@ button,textarea{font:inherit;color:inherit;box-sizing:border-box}button{min-heig
 #status{white-space:pre-wrap;overflow-wrap:anywhere;margin:.6em 0}#status.error{color:#d23f31}#result{white-space:pre-wrap;overflow-wrap:anywhere}
 textarea{width:100%;min-height:160px;background:Field;border:1px solid GrayText;border-radius:6px;padding:7px}details{margin:12px 0}section[hidden]{display:none!important}
 </style></head><body><h1>\u66F8\u7C64\u7CBE\u8B80\u6458\u8981</h1><nav><a id="full" href="/bookmarks/admin/">\u5B8C\u6574\u7BA1\u7406</a><a id="quick" href="/bookmarks/admin/quick/">\u5FEB\u901F\u8655\u7406</a><a id="original" target="_blank" rel="noopener noreferrer" hidden>\u958B\u555F\u539F\u6587 \u2197</a></nav>
-<p id="title"></p><button type="button" id="generate" disabled>\u7522\u751F\u7CBE\u8B80\u6458\u8981</button> <button type="button" id="refresh">\u67E5\u8A62\u72C0\u614B</button>
+<p id="title"></p><button type="button" id="generate" disabled>\u7522\u751F\u7CBE\u8B80\u6458\u8981</button> <button type="button" id="refresh">\u67E5\u8A62\u72C0\u614B</button> <button type="button" id="delete" hidden style="color:#c43d32">\u522A\u9664\u7CBE\u8B80\u6458\u8981</button>
 <p id="status" role="status" aria-live="polite"></p><section id="resultBox" hidden><div id="result"></div></section>
 <details id="paste"><summary>\u7DB2\u7AD9\u7121\u6CD5\u64F7\u53D6\u6642\uFF0C\u8CBC\u5165\u5B8C\u6574\u6B63\u6587</summary><p>\u8ACB\u8CBC\u5165\u5B8C\u6574\u6B63\u6587\uFF0C\u4E0D\u542B\u5C0E\u89BD\u53CA\u7559\u8A00\uFF1B\u6700\u591A 50 \u842C\u5B57\u5143\u30011.2 MB\u3002</p><textarea id="content" aria-label="\u5B8C\u6574\u6B63\u6587" maxlength="500000"></textarea></details>
 <script type="module">
@@ -46866,10 +46866,10 @@ const local=['localhost','127.0.0.1'].includes(location.hostname);
 let busy=false,timer=0,polls=0,current=null;
 if(valid){$('full').href='/bookmarks/admin/?edit='+encodeURIComponent(id);$('quick').href='/bookmarks/admin/quick/?id='+encodeURIComponent(id);}
 function status(message,error=false){$('status').textContent=message;$('status').classList.toggle('error',error);}
-function controls(){const pending=busy||!!current?.generating;$('generate').disabled=!valid||pending||!!current?.summary;$('generate').dataset.busy=String(pending);$('generate').textContent=pending?'\u7522\u751F\u4E2D\u2026':current?.summary?'\u5DF2\u7522\u751F\u7CBE\u8B80\u6458\u8981':'\u7522\u751F\u7CBE\u8B80\u6458\u8981';$('refresh').disabled=busy;}
+function controls(){const pending=busy||!!current?.generating;$('generate').disabled=!valid||pending||!!current?.summary;$('generate').dataset.busy=String(pending);$('generate').textContent=pending?'\u7522\u751F\u4E2D\u2026':current?.summary?'\u5DF2\u7522\u751F\u7CBE\u8B80\u6458\u8981':'\u7522\u751F\u7CBE\u8B80\u6458\u8981';$('refresh').disabled=busy;$('delete').hidden=!current?.summary;$('delete').disabled=pending;}
 function show(value){current=value;if(value.url){$('original').href=value.url;$('original').hidden=false;}if(value.title)$('title').textContent=value.title;
  $('resultBox').hidden=!value.summary;$('result').textContent=value.summary||'';
- const metadata=value.chars!=null?'\u539F\u6587 '+value.chars+' \u5B57\u5143\u3002':'';
+ const metadata=value.chars!=null?'\u539F\u6587 '+(value.chars>=10000?Math.floor(value.chars/10000)+' \u842C\u5B57':value.chars+' \u5B57')+'\u3002':'';
  status(value.error|| (value.generating?'\u6B63\u5728\u7522\u751F\u7CBE\u8B80\u6458\u8981\u2026':value.summary?metadata+' \u7CBE\u8B80\u6458\u8981\u5DF2\u5132\u5B58\u3002':metadata+' \u5C1A\u672A\u7522\u751F\u7CBE\u8B80\u6458\u8981\u3002'),!!value.error);
  controls();if(value.generating){clearTimeout(timer);if(polls++<75)timer=setTimeout(lookup,4000);else status('\u4ECD\u672A\u78BA\u8A8D\u6458\u8981\u5B8C\u6210\uFF1B\u53EF\u518D\u67E5\u8A62\u72C0\u614B\u3002',true);}
 }
@@ -46887,6 +46887,7 @@ async function api(mode,content){
 async function lookup(){if(!valid||busy)return;try{show(await api('lookup'));}catch(e){status(e.message,true);controls();}}
 $('refresh').onclick=()=>{polls=0;void lookup();};
 $('generate').onclick=async()=>{if(busy||current?.generating||current?.summary)return;busy=true;controls();status('\u6B63\u5728\u64F7\u53D6\u6B63\u6587\u4E26\u7522\u751F\u7CBE\u8B80\u6458\u8981\u2026');try{show(await api('manual',$('content').value.trim()));if(current?.summary){$('content').value='';$('paste').open=false;}}catch(e){status(e.message,true);}finally{busy=false;controls();if(current?.generating){clearTimeout(timer);polls=0;timer=setTimeout(lookup,4000);}}};
+$('delete').onclick=async()=>{if(busy||current?.generating||!current?.summary||!confirm('\u522A\u9664\u9019\u7B46\u7CBE\u8B80\u6458\u8981\uFF1F\u666E\u901A\u6458\u8981\u3001\u5206\u985E\u8207\u66F8\u7C64\u5C07\u4FDD\u7559\u3002'))return;busy=true;clearTimeout(timer);controls();status('\u6B63\u5728\u522A\u9664\u7CBE\u8B80\u6458\u8981\u2026');try{show(await api('delete'));status('\u5DF2\u522A\u9664\u7CBE\u8B80\u6458\u8981\uFF1B\u9700\u8981\u6642\u53EF\u91CD\u65B0\u7522\u751F\u3002');}catch(e){status(e.message,true);}finally{busy=false;controls();}};
 if(valid)void lookup();else{status('\u8ACB\u7531\u5B8C\u6574\u6216\u5FEB\u901F\u66F8\u7C64\u7BA1\u7406\u9078\u64C7\u8981\u8655\u7406\u7684\u66F8\u7C64\u3002',true);$('refresh').disabled=true;}
 <\/script></body></html>`;
 async function readingAdminPage(req, env, { authenticate, cached: cached2 = false } = {}) {
@@ -47016,6 +47017,9 @@ async function updateTags(req, env) {
 __name(updateTags, "updateTags");
 
 // src/summary-repair.js
+var MAX_SUMMARY_BODY = 5e5;
+var MAX_SUMMARY_BYTES = 12e5;
+var validSummaryBodySize = /* @__PURE__ */ __name((text3) => text3.length <= MAX_SUMMARY_BODY && new TextEncoder().encode(text3).length <= MAX_SUMMARY_BYTES, "validSummaryBodySize");
 var lastRepairKey = "last_summary_repair";
 async function repairCandidates(db) {
   const [result, last] = await Promise.all([
@@ -47102,7 +47106,7 @@ function splitByLength(value, max = 11e3) {
 __name(splitByLength, "splitByLength");
 async function summarizeSubmittedArticle(env, item, text3, timeoutMs = 85e3) {
   const source = String(text3 || "").replace(/\r\n?/g, "\n").trim();
-  if (source.length > 15e4) throw Error("\u539F\u6587\u8D85\u904E 15 \u842C\u5B57\u5143\uFF0C\u8ACB\u5206\u6BB5\u7CBE\u7C21\u5F8C\u518D\u8CBC\u5165");
+  if (!validSummaryBodySize(source)) throw Error("\u539F\u6587\u8D85\u904E 50 \u842C\u5B57\u5143\u6216 1.2 MB\uFF0C\u8ACB\u5206\u6BB5\u8655\u7406");
   if (source.length >= 60 && needsSummaryRepair(source) && source.length < 300) throw Error("\u8CBC\u5165\u7684\u5167\u5BB9\u7591\u4F3C\u4ECD\u70BA\u5C01\u9396\u6216\u9A57\u8B49\u756B\u9762");
   const quick = wsjSummaryBlock(source, item.url);
   if (quick?.summary) return quick.summary;
@@ -47128,7 +47132,7 @@ function stripSummaryPreamble(text3) {
 __name(stripSummaryPreamble, "stripSummaryPreamble");
 async function summarizeArticleBody(env, item, article) {
   const title = item.title_original || item.title;
-  const parts = splitByLength(article);
+  const parts = splitByLength(article, Math.min(24e3, Math.max(11e3, Math.ceil(article.length / 14))));
   let material = article;
   if (parts.length > 1) {
     const extracted = new Array(parts.length);
@@ -47178,9 +47182,9 @@ __name(commitArticleSummary, "commitArticleSummary");
 async function readSubmittedContent(req, { allowDescription = false } = {}) {
   if (!req.headers.get("Content-Type")?.startsWith("application/json")) throw Error("\u9700\u8981 JSON \u683C\u5F0F");
   const declared = Number(req.headers.get("Content-Length") || 0);
-  if (declared > 5e5) throw Error("\u6587\u7AE0\u8CC7\u6599\u904E\u5927");
+  if (declared > 2e6) throw Error("\u6587\u7AE0\u8CC7\u6599\u904E\u5927");
   const text3 = await req.text();
-  if (text3.length > 3e5) throw Error("\u6587\u7AE0\u8CC7\u6599\u904E\u5927");
+  if (text3.length > 16e5) throw Error("\u6587\u7AE0\u8CC7\u6599\u904E\u5927");
   const json3 = JSON.parse(text3);
   if (!/^[0-9a-f-]{36}$/i.test(String(json3?.id || ""))) throw Error("\u66F8\u7C64 ID \u7121\u6548");
   if (allowDescription && typeof json3.description === "string")
@@ -47622,6 +47626,7 @@ __name(inspectTriage, "inspectTriage");
 
 // src/reading.js
 var READING_VERSION = "reading-insights-v1";
+var DELETED_READING_VERSION = "deleted-by-owner";
 var MAX_BODY = 5e5;
 var MAX_BODY_BYTES = 12e5;
 var CHUNK_BYTES = 8e4;
@@ -47701,7 +47706,7 @@ function publicReading(row, score = null) {
     summary: current2 ? row.summary : null,
     reading_summary: current2 ? readingDisplay(row) : null,
     auto_expand: current2 && !!row.automatic,
-    auto_eligible: automaticReading(legacyMinutes(row), score),
+    auto_eligible: row.summary_version !== DELETED_READING_VERSION && automaticReading(legacyMinutes(row), score),
     generating: !current2 && !!row.lease_until && row.lease_until > iso(),
     error: row.error || null
   };
@@ -47729,7 +47734,7 @@ async function attachReading(db, items) {
 __name(attachReading, "attachReading");
 async function cachedBrowserBody(db, url) {
   const row = await db.prepare("SELECT body FROM article_reading WHERE url=? AND source='browser' AND body IS NOT NULL").bind(url).first();
-  return row?.body && row.body.length <= 15e4 && safeText(row.body) ? row.body : null;
+  return row?.body && row.body.length <= MAX_BODY && bytes(row.body) <= MAX_BODY_BYTES && safeText(row.body) ? row.body : null;
 }
 __name(cachedBrowserBody, "cachedBrowserBody");
 async function storeBody(db, url, text3, source, allowLarge = false) {
@@ -48004,7 +48009,7 @@ async function summarize(env, row, automatic, score, onProgress, ctx, onStage) {
   if (!row?.body || !row.body_hash) return { ...publicReading(row, score), error: "\u672A\u53D6\u5F97\u5B8C\u6574\u6B63\u6587\uFF0C\u6216\u6587\u7AE0\u8D85\u904E\u55AE\u6B21\u8655\u7406\u4E0A\u9650\u3002" };
   if (!env.AI) return { ...publicReading(row, score), error: "Workers AI \u5C1A\u672A\u8A2D\u5B9A" };
   const lease = new Date(Date.now() + 3e5).toISOString();
-  const claim = await env.DB.prepare("UPDATE article_reading SET lease_until=?,error=NULL WHERE url=? AND body_hash=? AND (lease_until IS NULL OR lease_until<?) AND NOT (summary IS NOT NULL AND summary_hash IS body_hash AND summary_version IS ?)").bind(lease, row.url, row.body_hash, iso(), READING_VERSION).run();
+  const claim = await env.DB.prepare("UPDATE article_reading SET lease_until=?,error=NULL WHERE url=? AND body_hash=? AND (lease_until IS NULL OR lease_until<?) AND NOT (summary IS NOT NULL AND summary_hash IS body_hash AND summary_version IS ?) AND (?=0 OR summary_version IS NOT ?)").bind(lease, row.url, row.body_hash, iso(), READING_VERSION, automatic ? 1 : 0, DELETED_READING_VERSION).run();
   if (!claim.meta?.changes) return publicReading(await rowFor(env.DB, row.url), score);
   const input2 = readingInput(row.body);
   try {
@@ -48039,18 +48044,32 @@ async function summarize(env, row, automatic, score, onProgress, ctx, onStage) {
 __name(summarize, "summarize");
 async function readingRequest(env, raw, ctx, onProgress, onStage) {
   const mode = raw?.mode || "lookup";
-  if (!["lookup", "prepare", "capture", "store", "manual"].includes(mode)) throw Error("\u6587\u7AE0\u6458\u8981\u64CD\u4F5C\u7121\u6548");
+  if (!["lookup", "prepare", "capture", "store", "manual", "delete"].includes(mode)) throw Error("\u6587\u7AE0\u6458\u8981\u64CD\u4F5C\u7121\u6548");
   const url = await knownReadingUrl(env.DB, raw?.url);
   if (!url) return { tracked: false };
   const score = await readingScore(env.DB, url);
   let row = await rowFor(env.DB, url);
   const previousHash = row?.body_hash;
   if (mode === "lookup") return { ...publicReading(row, score), url };
+  if (mode === "delete") {
+    if (row) {
+      await env.DB.prepare("UPDATE article_reading SET summary=NULL,summary_hash=NULL,summary_version=?,automatic=0,lease_until=NULL,error=NULL WHERE url=?").bind(DELETED_READING_VERSION, url).run();
+      if (env.AUTH_MODE !== "local" && await env.DB.prepare("SELECT id FROM bookmarks WHERE normalized_url=? AND stage>=3 LIMIT 1").bind(url).first()) {
+        try {
+          await ctx?.exports?.PublicCache?.purgePublic?.();
+          await env.NOTE_REFERENCES?.invalidatePublic?.();
+        } catch (error2) {
+          console.warn("Reading summary deleted; public cache purge failed", String(error2));
+        }
+      }
+    }
+    return { ...publicReading(await rowFor(env.DB, url), score), url };
+  }
   if (mode === "capture" || mode === "store" || mode === "manual") {
     if (typeof raw.content === "string" && raw.content.trim()) {
       if (raw.content.length > MAX_BODY || bytes(raw.content) > MAX_BODY_BYTES) throw Error("\u6587\u7AE0\u6B63\u6587\u8D85\u904E\u5B8C\u6574\u64F7\u53D6\u4E0A\u9650\uFF0850 \u842C\u5B57\u5143\u6216 1.2 MB\uFF09");
       if (raw.complete !== true) throw Error("\u5C1A\u672A\u78BA\u8A8D\u5B8C\u6574\u6587\u7AE0\u6B63\u6587");
-      row = await storeBody(env.DB, url, raw.content, "browser", mode === "manual");
+      row = await storeBody(env.DB, url, raw.content, "browser", mode === "manual" || mode === "store");
     } else if (mode === "capture" || mode === "store") throw Error("\u672A\u63D0\u4F9B\u6587\u7AE0\u6B63\u6587");
   }
   if (mode === "store") return { ...publicReading(row, score), url, body_changed: previousHash !== row?.body_hash };
@@ -48063,7 +48082,7 @@ async function readingRequest(env, raw, ctx, onProgress, onStage) {
     if (text3) row = await storeBody(env.DB, url, text3, "web-html", true);
     else return { ...publicReading(row, score), url, error: "\u5C1A\u672A\u53D6\u5F97\u5B8C\u6574\u6B63\u6587\uFF1B\u8ACB\u958B\u555F\u539F\u6587\u4EE5 Tampermonkey \u64F7\u53D6\uFF0C\u6216\u7531\u7BA1\u7406\u9801\u8CBC\u4E0A\u5B8C\u6574\u6B63\u6587\u3002" };
   }
-  if (mode === "manual" || automaticReading(legacyMinutes(row), score)) return { ...await summarize(env, row, mode !== "manual", score, onProgress, ctx, onStage), url };
+  if (mode === "manual" || row?.summary_version !== DELETED_READING_VERSION && automaticReading(legacyMinutes(row), score)) return { ...await summarize(env, row, mode !== "manual", score, onProgress, ctx, onStage), url };
   return { ...publicReading(row, score), url };
 }
 __name(readingRequest, "readingRequest");
@@ -48750,19 +48769,23 @@ __name(createCategorized, "createCategorized");
 async function pageIngest(env, raw, ctx) {
   const mode = raw.mode, url = String(raw.url || "");
   if (!safeArticleUrl(url) && !safeArticleUrl(url.replace(/^http:/, "https:"))) throw Error("\u6587\u7AE0\u7DB2\u5740\u7121\u6548");
-  const existing = await byUrl(env.DB, url);
-  const ready = /* @__PURE__ */ __name((item) => !!item && !needsSummaryRepair(item.summary) && (item.tags || []).some((t) => String(t).toLowerCase() !== "default"), "ready");
+  let existing = await byUrl(env.DB, url);
+  const ready = /* @__PURE__ */ __name((item2) => !!item2 && !needsSummaryRepair(item2.summary) && (item2.tags || []).some((t) => String(t).toLowerCase() !== "default"), "ready");
   if (mode === "lookup") return { item: existing || null, ready: ready(existing) };
-  if (mode === "save") {
-    if (existing) return { item: existing, alreadyExists: true, ready: ready(existing) };
+  if (mode === "save" || mode === "capture" && !existing) {
+    if (existing) {
+      if (existing.status === 0 && !ready(existing)) existing = await patch(env.DB, existing.id, { status: 1 }, () => env.NOTE_REFERENCES?.hasReference(existing.id));
+      return { item: existing, alreadyExists: true, ready: ready(existing) };
+    }
     const original2 = String(raw.title_original || raw.title || "").trim().slice(0, 500) || new URL(url).hostname;
     let image_url2 = null;
     try {
       image_url2 = normalizeImageUrl(raw.image_url);
     } catch {
     }
-    const saved2 = await create(env.DB, { url, title: original2, title_original: original2, summary: null, source: "browser-page", image_url: image_url2, tags: ["default"] }, { pending: true });
-    return { ...saved2, ready: ready(saved2.item) };
+    const saved = await create(env.DB, { url, title: original2, title_original: original2, summary: null, source: "browser-page", image_url: image_url2, tags: [] }, { pending: true });
+    if (mode === "save") return { ...saved, ready: ready(saved.item) };
+    existing = saved.item;
   }
   if (mode === "status") {
     if (!existing) throw Error("\u66F8\u7C64 ID \u4E0D\u5B58\u5728");
@@ -48770,14 +48793,16 @@ async function pageIngest(env, raw, ctx) {
     if (![0, 1, 3, 4].includes(status)) throw Error("\u72C0\u614B\u7121\u6548");
     if (existing.status >= 3 && status < existing.status || existing.status === 2 && status < 3)
       return { item: existing };
-    const item = await patch(env.DB, existing.id, { status }, () => env.NOTE_REFERENCES?.hasReference(existing.id), env.AI);
-    if (item.status >= 3) await invalidateAfterWrite(env, ctx);
-    return { item };
+    const item2 = await patch(env.DB, existing.id, { status }, () => env.NOTE_REFERENCES?.hasReference(existing.id), env.AI);
+    if (item2.status >= 3) await invalidateAfterWrite(env, ctx);
+    return { item: item2 };
   }
   if (mode !== "capture") throw Error("\u66F8\u7C64\u64CD\u4F5C\u683C\u5F0F\u7121\u6548");
+  if (existing.status === 0 && !ready(existing) && raw.repair) existing = await patch(env.DB, existing.id, { status: 1 }, () => env.NOTE_REFERENCES?.hasReference(existing.id));
   if (existing && (!raw.repair || [3, 4].includes(existing.status) || ready(existing))) return { item: existing, alreadyExists: true, ready: ready(existing) };
   const content = typeof raw.content === "string" ? raw.content.trim() : "";
-  if (raw.complete !== true || content.length < 120 || content.length > 15e4 || needsSummaryRepair(content.slice(0, 300)))
+  if (!validSummaryBodySize(content)) throw Error("\u6B63\u6587\u8D85\u904E 50 \u842C\u5B57\u5143\u6216 1.2 MB\uFF0C\u66F8\u7C64\u4ECD\u4FDD\u7559\u4F9B\u624B\u52D5\u8655\u7406");
+  if (raw.complete !== true || content.length < 120 || needsSummaryRepair(content.slice(0, 300)))
     throw Error("\u672A\u53D6\u5F97\u53EF\u4FE1\u7684\u5B8C\u6574\u6587\u7AE0\u6B63\u6587\uFF0C\u8ACB\u5B8C\u6210\u9A57\u8B49\u5F8C\u91CD\u8A66");
   const original = String(raw.title_original || raw.title || "").trim().slice(0, 500);
   if (!original) throw Error("\u7F3A\u5C11\u6587\u7AE0\u6A19\u984C");
@@ -48787,6 +48812,7 @@ async function pageIngest(env, raw, ctx) {
   } catch {
   }
   const candidate = { url, title: original, title_original: original, source: "browser-page", image_url };
+  await readingRequest(env, { mode: "store", url: existing.url, content, complete: true }, ctx);
   const translate = /* @__PURE__ */ __name(async () => {
     if (/[\u3400-\u9fff]/.test(original)) return original;
     const response = await env.AI.run(CLASSIFIER_MODEL, {
@@ -48807,48 +48833,30 @@ async function pageIngest(env, raw, ctx) {
   const manual = (existing?.tags || []).filter((t) => String(t).toLowerCase() !== "default");
   const inferred = manual.length ? [] : await suggestBookmarkTags(env, { ...candidate, title_zh, summary });
   const tags = mergeBookmarkTags(sourceTags(url), manual.length ? manual : inferred);
-  if (existing) {
-    const latest = await get(env.DB, existing.id, true);
-    if (!latest) throw Error("\u66F8\u7C64\u5DF2\u4E0D\u5B58\u5728");
-    if ([3, 4].includes(latest.status) || ready(latest)) return { item: latest, ready: ready(latest) };
-    const changes = {};
-    if (needsSummaryRepair(latest.summary)) changes.summary = summary;
-    if (!latest.title_zh) {
-      changes.title_zh = title_zh;
-      changes.title = title_zh;
-    }
-    if (!(latest.tags || []).some((t) => String(t).toLowerCase() !== "default")) changes.tags = tags.length ? tags : ["default"];
-    if (!latest.image_url && image_url) {
-      await env.DB.prepare("UPDATE bookmarks SET image_url=? WHERE id=? AND (image_url IS NULL OR image_url='') AND image_suppressed=0").bind(image_url, latest.id).run();
-    }
-    const item = await patch(env.DB, latest.id, changes, () => env.NOTE_REFERENCES?.hasReference(latest.id), env.AI);
-    if (!item.image_url) {
-      try {
-        const result = await autoCompleteImage(env, item);
-        if (result.saved) item.image_url = result.image_url;
-      } catch (e) {
-        console.warn("Browser bookmark image:", String(e));
-      }
-    }
-    await readingRequest(env, { mode: "store", url: item.url, content, complete: true }, ctx);
-    return { item, ready: ready(item) };
+  const latest = await get(env.DB, existing.id, true);
+  if (!latest) throw Error("\u66F8\u7C64\u5DF2\u4E0D\u5B58\u5728");
+  if ([3, 4].includes(latest.status) || ready(latest)) return { item: latest, ready: ready(latest) };
+  const changes = {};
+  if (needsSummaryRepair(latest.summary)) changes.summary = summary;
+  if (!latest.title_zh) {
+    changes.title_zh = title_zh;
+    changes.title = title_zh;
   }
-  const saved = await create(env.DB, { ...candidate, title: title_zh, title_zh, summary, tags: tags.length ? tags : ["default"] });
-  if (!saved.alreadyExists) {
-    saved.item = await patch(env.DB, saved.item.id, { status: 1 }, () => env.NOTE_REFERENCES?.hasReference(saved.item.id), env.AI);
-    await recordClassifierFeedback(env.DB, saved.item, inferred, sourceTags(url), "summary-from-fulltext");
-    await readingRequest(env, { mode: "store", url: saved.item.url, content, complete: true }, ctx);
-    refreshRedirectTitle(env, ctx, saved.item);
-    if (!saved.item.image_url && raw.repair) {
-      try {
-        const result = await autoCompleteImage(env, saved.item);
-        if (result.saved) saved.item.image_url = result.image_url;
-      } catch (e) {
-        console.warn("Browser bookmark image:", String(e));
-      }
-    } else if (!saved.item.image_url && ctx?.waitUntil) ctx.waitUntil(autoCompleteImage(env, saved.item).catch((e) => console.warn("Browser bookmark image:", String(e))));
+  if (!(latest.tags || []).some((t) => String(t).toLowerCase() !== "default")) changes.tags = tags.length ? tags : ["default"];
+  if (!latest.image_url && image_url) {
+    await env.DB.prepare("UPDATE bookmarks SET image_url=? WHERE id=? AND (image_url IS NULL OR image_url='') AND image_suppressed=0").bind(image_url, latest.id).run();
   }
-  return { ...saved, ready: ready(saved.item) };
+  const item = await patch(env.DB, latest.id, changes, () => env.NOTE_REFERENCES?.hasReference(latest.id), env.AI);
+  if (changes.tags && inferred.length) await recordClassifierFeedback(env.DB, item, inferred, sourceTags(url), "summary-from-fulltext");
+  if (!item.image_url) {
+    try {
+      const result = await autoCompleteImage(env, item);
+      if (result.saved) item.image_url = result.image_url;
+    } catch (e) {
+      console.warn("Browser bookmark image:", String(e));
+    }
+  }
+  return { item, ready: ready(item) };
 }
 __name(pageIngest, "pageIngest");
 async function api(req, env, url, ctx) {
@@ -48870,7 +48878,7 @@ async function api(req, env, url, ctx) {
       const text3 = await req.text();
       if (text3.length > 16e5) throw Error("\u8CC7\u6599\u904E\u5927");
       const raw = JSON.parse(text3);
-      if (!/^[a-f0-9-]{36}$/i.test(String(raw.id || "")) || !["lookup", "manual"].includes(raw.mode)) throw Error("\u7CBE\u8B80\u6458\u8981\u64CD\u4F5C\u7121\u6548");
+      if (!/^[a-f0-9-]{36}$/i.test(String(raw.id || "")) || !["lookup", "manual", "delete"].includes(raw.mode)) throw Error("\u7CBE\u8B80\u6458\u8981\u64CD\u4F5C\u7121\u6548");
       const item = await env.DB.prepare("SELECT url,title FROM bookmarks WHERE id=?").bind(raw.id).first();
       if (!item) return json2({ error: "\u627E\u4E0D\u5230\u66F8\u7C64" }, 404);
       const input2 = { mode: raw.mode, url: item.url, ...typeof raw.content === "string" ? { content: raw.content, complete: raw.complete === true } : {} };
@@ -49024,9 +49032,9 @@ async function api(req, env, url, ctx) {
     if (p === "/bookmarks/api/ingest/page" && req.method === "POST") {
       if (!await validIngestToken(req, env)) return json2({ error: "Token \u7121\u6548" }, 401);
       if (!req.headers.get("Content-Type")?.startsWith("application/json")) throw Error("\u9700\u8981 JSON \u683C\u5F0F");
-      if (Number(req.headers.get("Content-Length") || 0) > 1e6) throw Error("\u8CC7\u6599\u904E\u5927");
+      if (Number(req.headers.get("Content-Length") || 0) > 2e6) throw Error("\u8CC7\u6599\u904E\u5927");
       const text3 = await req.text();
-      if (text3.length > 1e6) throw Error("\u8CC7\u6599\u904E\u5927");
+      if (text3.length > 16e5) throw Error("\u8CC7\u6599\u904E\u5927");
       return json2(await pageIngest(env, JSON.parse(text3), ctx));
     }
     if (p === "/bookmarks/api/ingest/reading" && req.method === "POST") {
