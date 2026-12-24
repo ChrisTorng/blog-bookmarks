@@ -306,7 +306,7 @@ test('reading controls only freeze document coordinates for actual pinch gesture
  assert.match(source,/pageRequest\('status',\{status:3\}\)/);
  assert.match(source,/pageOperation\('status',4\)/);
  assert.match(source,/notes\/editor\/\?bookmark=/);
- assert.match(source,/complete:true,title_original:original/);
+ assert.match(source,/complete:true,\.\.\.pageMetadata\(\)/);
  });
 
 test('compact BetaCat title and translation-preserving collapsed layout', () => {
@@ -343,7 +343,7 @@ test('manual bookmark image uses article social metadata and publisher CMS image
  const root={querySelectorAll(){return [image('/logo.png'),image(relative)];}};
  assert.equal(evaluate('https://tam.gov.taipei/News_Content.aspx?n=EF86D8AF23B9A85B',{'og:image':'https://tam.gov.taipei/logo.png'},root),'https://tam.gov.taipei'+relative);
  assert.equal(evaluate('https://example.org/story',{'og:image':'https://example.org/logo.png'},null),null);
- assert.match(source,/image_url:browserBookmarkImage\(\)/);
+ assert.match(source,/image_url=browserBookmarkImage\(\)/);
  assert.match(source,/\/bookmarks\/admin\/quick\/'\+\(known\?'\?id='/);
  assert.match(source,/\/bookmarks\/api\/admin\/preview\/\?id=/);
 });
@@ -412,7 +412,7 @@ test('one-click publication stays collapsed while pending and opens on success o
  await failure.publishPage();
  assert.deepEqual(failure.calls.map(x=>x.mode),['lookup','capture']);
  assert.equal(failure.renders.at(-1).expanded,true);
- assert.equal(failure.renders.at(-1).pageError,'capture failed');
+ assert.match(failure.renders.at(-1).pageError,/capture failed.*書籤已保留/);
 });
 
 test('direct raster source sends only matching original OCR text on an explicit click',()=>{

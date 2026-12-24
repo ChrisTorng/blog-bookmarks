@@ -232,7 +232,7 @@ async function replaceTags(db,id,tags) {
   await db.batch(statements);
 }
 export const deferredClassifierPrefix='classifier-pending:';
-export async function create(db,raw,{deferredClassification=false}={}) {
+export async function create(db,raw,{deferredClassification=false,pending=false}={}) {
   const x=validate(raw);
   const exists=await byUrl(db,x.url);
   if(exists) return {item:exists,alreadyExists:true};
@@ -240,7 +240,7 @@ export async function create(db,raw,{deferredClassification=false}={}) {
   const source=String(raw.source||'manual').slice(0,80);
   // A retry after a lost response, or concurrent clicks, must create at most
   // one record. Initial tags and the optional classification job commit together.
-  const statements=[db.prepare('INSERT INTO bookmarks(id,url,normalized_url,redirect_url,title,title_original,title_zh,summary,image_url,source,reference_links,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?) ON CONFLICT(normalized_url) DO NOTHING').bind(id,x.url,x.normalized_url,x.redirect_url,x.title,x.title_original,x.title_zh,x.summary,x.image_url,source,JSON.stringify(x.references),now,now)];
+  const statements=[db.prepare('INSERT INTO bookmarks(id,url,normalized_url,redirect_url,title,title_original,title_zh,summary,image_url,source,reference_links,status,stage,read_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(normalized_url) DO NOTHING').bind(id,x.url,x.normalized_url,x.redirect_url,x.title,x.title_original,x.title_zh,x.summary,x.image_url,source,JSON.stringify(x.references),pending?1:0,pending?1:0,pending?now:null,now,now)];
   for(const name of x.tags){
     const existing=await db.prepare('SELECT id FROM tags WHERE name=? COLLATE NOCASE OR id=? LIMIT 1').bind(name,name.toLowerCase()).first();
     const key=existing?.id||name.toLowerCase();

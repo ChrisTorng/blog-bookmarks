@@ -37,3 +37,11 @@ test('compact statistics use only original, summary and reduction',()=>{
  const r=readingDisplay({chars:923,minutes:2,cjk:383,english:106,body_hash:'x',summary_hash:'x',summary:'中'.repeat(533)});
  assert.deepEqual(r.stats_lines,['原文 923 字','摘要 533 字','縮減 42%']);
 });
+
+test('nonempty deep summary never displays zero percent remaining',()=>{
+ const r=readingDisplay({chars:225702,body_hash:'x',summary_hash:'x',summary:'中'.repeat(936)});
+ assert.equal(r.summary_metrics.chars,936);
+ assert.equal(r.reduction_percent,99);
+ assert.equal(100-r.reduction_percent,1);
+ assert.equal(readingDisplay({chars:100,body_hash:'x',summary_hash:'x',summary:'中'.repeat(20)}).reduction_percent,80);
+});

@@ -64,3 +64,22 @@ test('deferred classifier cannot overwrite review or changed selections',async()
   assert.equal(await applyDeferredClassification(db,item.id,['Music'],['AI']),false);
  }finally{sql.close();}
 });
+
+test('metadata-only page recovery creates a private unsummarized record without AI or duplicate writes',async t=>{
+ const {db,sql}=database();t.after(()=>sql.close());
+ let aiCalls=0;
+ const env={DB:db,INGEST_TOKEN:'test-secret',AI:{run(){aiCalls++;throw Error('unexpected AI');}}};
+ const post=async payload=>{
+  const req=new Request('https://test.example/bookmarks/api/ingest/page',{method:'POST',headers:{Authorization:'Bearer test-secret','Content-Type':'application/json'},body:JSON.stringify(payload)});
+  const response=await api(req,env,new URL(req.url),{waitUntil(){throw Error('unexpected background task');}});
+  assert.equal(response.status,200);return response.json();
+ };
+ const url='https://example.org/very-long-article';
+ const lookup=await post({mode:'lookup',url});assert.equal(lookup.item,null);
+ const saved=await post({mode:'save',url,title_original:'Long article'});
+ assert.equal(saved.item.summary,null);assert.equal(saved.item.status,1);assert.equal(saved.ready,false);
+ const again=await post({mode:'save',url,title_original:'Different title'});
+ assert.equal(again.alreadyExists,true);assert.equal(again.item.id,saved.item.id);assert.equal(again.item.title,'Long article');
+ assert.equal(aiCalls,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM bookmarks').get().n,1);
+});

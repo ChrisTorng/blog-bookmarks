@@ -52,7 +52,10 @@ export function readingDisplay(row){
  if(!row?.summary||!row.body_hash||row.summary_hash!==row.body_hash)return null;
  const original={chars:row.chars,words:row.words,cjk:row.cjk,english:row.english,minutes:displayedMinutes(row)};
  const summary=textMetrics(markdownText(row.summary));
- const reduction_percent=original.chars>0?Math.round((1-summary.chars/original.chars)*100):null;
+ // A nonempty summary must never round down to 0% remaining in cards,
+ // detail pages, RSS or the userscript. Preserve other rounded ratios.
+ const rounded=original.chars>0?Math.round((1-summary.chars/original.chars)*100):null;
+ const reduction_percent=rounded!==null&&summary.chars>0?Math.min(99,rounded):rounded;
  const stats_lines=[
   '原文 '+(original.chars??'未知')+' 字',
   '摘要 '+summary.chars+' 字',

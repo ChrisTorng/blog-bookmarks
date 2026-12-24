@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.69
+// @version      0.5.70
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -97,7 +97,7 @@ const tmWebdiagControl = (function register(record) {
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
     return { enabled, read, save, choice, identity, validId, protectedId, fresh };
-})({"name":"Blog Bookmarks","version":"0.5.69","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.70","namespace":"https://christorng.idv.tw/","bundledIn":null});
 if (!tmWebdiagControl.enabled) return;
 // END TM SCRIPT VERSION REGISTRY
 
@@ -3010,12 +3010,16 @@ function manualBookmarkPageText() {
   }));
  }
  function openTab(url){if(typeof GM_openInTab==='function')GM_openInTab(url,{active:true,insert:true});else window.open(url,'_blank','noopener');}
+ function pageMetadata(){
+    const original=(astronomyArticleRoot()&&document.querySelector('#CCMS_Content .simple-text.title h3')?.textContent||document.querySelector('meta[property="og:title"]')?.content||document.title||'').trim();
+    let image_url=null;try{image_url=browserBookmarkImage();}catch{}
+    return {title_original:original.slice(0,500),image_url};
+ }
  function capturePayload(){
     const content=extract(true);
     if(!content)throw Error('目前頁面尚無可辨識的正文，請確認文章已顯示後再試。');
     if(content.length>150000)throw Error('正文超過 15 萬字元，請使用書籤管理處理。');
-    const original=(astronomyArticleRoot()&&document.querySelector('#CCMS_Content .simple-text.title h3')?.textContent||document.querySelector('meta[property="og:title"]')?.content||document.title||'').trim();
-    return {content,complete:true,title_original:original,image_url:browserBookmarkImage(),repair:true};
+    return {content,complete:true,...pageMetadata(),repair:true};
  }
  function acceptPage(value){
   pageItem=value.item||null;pageChecked=true;
@@ -3033,7 +3037,17 @@ function manualBookmarkPageText() {
      pagePhase='擷取正文、摘要與分類';render();
      // Give the browser a paint opportunity before synchronous DOM extraction.
      await new Promise(resolve=>setTimeout(resolve,0));
-     acceptPage(await pageRequest('capture',capturePayload()));
+     try{acceptPage(await pageRequest('capture',capturePayload()));}
+     catch(error){
+      // A failed capture/AI request must not lose a new bookmark. Send only
+      // metadata; the server deduplicates even if capture actually committed.
+      if(!pageItem){
+       pagePhase='儲存待處理書籤';render();
+       try{acceptPage(await pageRequest('save',pageMetadata()));}
+       catch(saveError){throw Error((error.message||'摘要失敗')+'；書籤尚未確認儲存：'+(saveError.message||'請重試'));}
+      }
+      if(!pageReady)throw Error((error.message||'摘要失敗')+'；書籤已保留，請至該項管理頁補齊。');
+     }
     }
     if(!isPublished()){
      if(!pageReady)throw Error('摘要或分類未完成，請至管理頁補齊。');

@@ -52,7 +52,7 @@ function install({answer=()=>({status:403,value:{error:'測試失敗'}}),reading
    options.onload({status,responseText:JSON.stringify(value)});
   },
   verifiedBookmarkMoves:()=>null, astronomyArticleRoot:()=>null,lessWrongArticleRoot:()=>null,
-  isLessWrongPost:()=>false,msnBookmarkArticleText:()=>null, structuredBookmarkText:()=>'',manualBookmarkPageText:()=>manualText,blogBookmarksAfterPaint:fn=>setTimeout(fn,0),
+  isLessWrongPost:()=>false,msnBookmarkArticleText:()=>null, structuredBookmarkText:()=>'',manualBookmarkPageText:()=>manualText,browserBookmarkImage:()=>null,blogBookmarksAfterPaint:fn=>setTimeout(fn,0),
   setInterval:(fn,ms)=>{intervals.push({fn,ms});return 0;},clearInterval(){},setTimeout,clearTimeout
  });
  const host=html.children[1], [,toggle,panel]=host.root.children;
@@ -151,4 +151,34 @@ test('a covered bookmark control recovers on the sparse tick and dragging never 
  c.toggle.click();assert.deepEqual(c.requests,[]);
  maintenance.fn();assert.equal(c.host.style.values.get('left'),'78px');
  const nextPage=install();assert.equal(nextPage.host.style.values.get('left'),'8px');
+});
+
+test('oversized new page saves metadata and links directly to the private bookmark',async()=>{
+ const payloads=[];
+ const c=install({manualText:'正文內容'.repeat(50000),answer:payload=>{
+  payloads.push(payload);
+  if(payload.mode==='lookup')return {value:{item:null,ready:false}};
+  assert.equal(payload.mode,'save');
+  return {value:{item:{id,url:'https://example.test/news',status:1,tags:['default'],summary:null},ready:false}};
+ }});
+ c.toggle.click();await tick();
+ assert.deepEqual(c.requests,['lookup','save']);
+ assert.equal(payloads[1].title_original,'Test article');
+ assert.equal('content' in payloads[1],false);
+ assert.match(c.status.textContent,/正文超過 15 萬字元.*書籤已保留/);
+ assert.equal(c.panel.hidden,false);
+ assert.deepEqual(hrefs(c),[origin+'?edit='+id,origin+'quick/?id='+id]);
+});
+
+test('AI failure on new page still saves metadata, never publishes',async()=>{
+ const c=install({manualText:'文章正文。'.repeat(100),answer:({mode})=>{
+  if(mode==='lookup')return {value:{item:null,ready:false}};
+  if(mode==='capture')return {status:500,value:{error:'摘要服務失敗'}};
+  assert.equal(mode,'save');
+  return {value:{item:{id,url:'https://example.test/news',status:1,tags:['default']},ready:false}};
+ }});
+ c.toggle.click();await tick();
+ assert.deepEqual(c.requests,['lookup','capture','save']);
+ assert.match(c.status.textContent,/摘要服務失敗.*書籤已保留/);
+ assert.deepEqual(hrefs(c),[origin+'?edit='+id,origin+'quick/?id='+id]);
 });

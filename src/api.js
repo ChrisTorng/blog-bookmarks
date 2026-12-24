@@ -138,6 +138,16 @@ async function pageIngest(env,raw,ctx) {
  const existing=await byUrl(env.DB,url);
  const ready=item=>!!item&&!needsSummaryRepair(item.summary)&&(item.tags||[]).some(t=>String(t).toLowerCase()!=='default');
  if(mode==='lookup')return {item:existing||null,ready:ready(existing)};
+ // Metadata-only recovery is deliberately independent of AI, body length,
+ // and background enrichment. Never overwrite or publish an existing item.
+ if(mode==='save'){
+  if(existing)return {item:existing,alreadyExists:true,ready:ready(existing)};
+  const original=String(raw.title_original||raw.title||'').trim().slice(0,500)||new URL(url).hostname;
+  let image_url=null;
+  try{image_url=normalizeImageUrl(raw.image_url);}catch{}
+  const saved=await create(env.DB,{url,title:original,title_original:original,summary:null,source:'browser-page',image_url,tags:['default']},{pending:true});
+  return {...saved,ready:ready(saved.item)};
+ }
  if(mode==='status'){
   if(!existing)throw Error('書籤 ID 不存在');
   const status=raw.status;
