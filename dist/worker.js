@@ -31455,6 +31455,7 @@ function textMetrics(text3) {
   return { chars, cjk, english, words: cjk + english, minutes: estimateMinutes(cjk, english, chars) };
 }
 __name(textMetrics, "textMetrics");
+var formatReadingCount = /* @__PURE__ */ __name((n) => Number.isFinite(n) && n >= 0 ? n >= 1e4 ? Math.floor(n / 1e4) + " \u842C\u5B57" : String(n) + " \u5B57" : "\u672A\u77E5 \u5B57", "formatReadingCount");
 function readingDisplay(row) {
   if (!row?.summary || !row.body_hash || row.summary_hash !== row.body_hash) return null;
   const original = { chars: row.chars, words: row.words, cjk: row.cjk, english: row.english, minutes: displayedMinutes(row) };
@@ -31462,8 +31463,8 @@ function readingDisplay(row) {
   const rounded = original.chars > 0 ? Math.round((1 - summary.chars / original.chars) * 100) : null;
   const reduction_percent = rounded !== null && summary.chars > 0 ? Math.min(99, rounded) : rounded;
   const stats_lines = [
-    "\u539F\u6587 " + (original.chars ?? "\u672A\u77E5") + " \u5B57",
-    "\u6458\u8981 " + summary.chars + " \u5B57",
+    "\u539F\u6587 " + formatReadingCount(original.chars),
+    "\u6458\u8981 " + formatReadingCount(summary.chars),
     reduction_percent === null ? "\u7E2E\u6E1B\u672A\u77E5" : (reduction_percent >= 0 ? "\u7E2E\u6E1B " : "\u589E\u52A0 ") + Math.abs(reduction_percent) + "%"
   ];
   return { summary: row.summary, original, summary_metrics: summary, reduction_percent, stats_lines };
@@ -46629,7 +46630,7 @@ function renderSummary(markdown, baseUrl, mathMode = "web") {
 }
 __name(renderSummary, "renderSummary");
 function readingStatsHtml(reading) {
-  const fmt = /* @__PURE__ */ __name((n) => Number.isFinite(n) && n >= 0 ? String(n) : "\u672A\u77E5", "fmt");
+  const fmt = formatReadingCount;
   const original = reading.original?.chars, summary = reading.summary_metrics?.chars;
   const reduction = Number.isFinite(reading.reduction_percent) ? reading.reduction_percent : null;
   const remaining = reduction === null ? null : Math.max(0, 100 - reduction);
@@ -46637,7 +46638,7 @@ function readingStatsHtml(reading) {
   const gray = 100 - green;
   const label = remaining === null ? "\u5269\u9918\u672A\u77E5" : "\u5269\u9918 " + remaining + "%";
   const cell = /* @__PURE__ */ __name((width, color) => width > 0 ? '<td width="' + width + '%" bgcolor="' + color + '" style="width:' + width + "%;height:8px;line-height:8px;font-size:1px;padding:0;border:0;background-color:" + color + '">&nbsp;</td>' : "", "cell");
-  return '<div class="mb-2 text-xs text-gray-600 dark:text-gray-300" style="margin:4px 0 8px;font-size:.8em;line-height:1.5">' + (reduction === null ? "" : '<table role="presentation" aria-hidden="true" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border:0;border-spacing:0;border-collapse:collapse;border-radius:4px;overflow:hidden;margin:0 0 4px"><tr>' + cell(gray, "#64748b") + cell(green, "#22a06b") + "</tr></table>") + '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border:0;border-spacing:0;border-collapse:collapse;margin:0"><tr><td align="left" style="border:0;padding:0;text-align:left;white-space:nowrap">\u539F\u6587 ' + fmt(original) + ' \u5B57</td><td align="center" style="border:0;padding:0;text-align:center;white-space:nowrap">' + label + '</td><td align="right" style="border:0;padding:0;text-align:right;white-space:nowrap">\u6458\u8981 ' + fmt(summary) + " \u5B57</td></tr></table></div>";
+  return '<div class="mb-2 text-xs text-gray-600 dark:text-gray-300" style="margin:4px 0 8px;font-size:.8em;line-height:1.5">' + (reduction === null ? "" : '<table role="presentation" aria-hidden="true" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border:0;border-spacing:0;border-collapse:collapse;border-radius:4px;overflow:hidden;margin:0 0 4px"><tr>' + cell(gray, "#64748b") + cell(green, "#22a06b") + "</tr></table>") + '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border:0;border-spacing:0;border-collapse:collapse;margin:0"><tr><td align="left" style="border:0;padding:0;text-align:left;white-space:nowrap">\u539F\u6587 ' + fmt(original) + '</td><td align="center" style="border:0;padding:0;text-align:center;white-space:nowrap">' + label + '</td><td align="right" style="border:0;padding:0;text-align:right;white-space:nowrap">\u6458\u8981 ' + fmt(summary) + "</td></tr></table></div>";
 }
 __name(readingStatsHtml, "readingStatsHtml");
 function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", permalink = "", showAdminLink = false, { showReading = true, showRecommendation = true, mathMode = "web", entryMeta = false, layout = showReading && mathMode === "web" ? "detail" : "list" } = {}) {
@@ -46657,10 +46658,10 @@ function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", perma
   const thumbnail = image2 ? '<a href="' + esc(target) + '"' + outsideAttrs(target) + ' class="bookmark-image mt-2 block w-full max-w-56 md:max-w-none" aria-label="\u958B\u555F\u539F\u59CB\u6587\u7AE0"><img src="' + esc(image2) + '" alt="" width="176" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="max-h-40 w-full rounded-md object-contain" style="max-width:100%;height:auto;max-height:160px;object-fit:contain"></a>' : "";
   const imageFallback = mathMode === "rss" && image2 && /\.webp$/i.test(new URL(image2).pathname) ? '<p class="bookmark-rss-image-fallback" style="margin:3px 0 8px;font-size:small"><a href="' + esc(destination) + '">\u5728\u7DB2\u7AD9\u770B\u5716\u7247</a></p>' : "";
   const shortSummary = item.summary ? renderSummary(item.summary, item.url, mathMode) : "";
-  const readingLink = layout === "list" && hasReading ? '<a class="bookmark-reading-link text-primary-500" href="' + esc(destination + "#reading-summary") + '">' + readingLabel + "</a>" : "";
+  const readingLink = !showReading && hasReading ? '<a class="bookmark-reading-link text-primary-500" href="' + esc(destination + "#reading-summary") + '">' + readingLabel + "</a>" : "";
   const shortWithLink = shortSummary + (readingLink ? '<p class="bookmark-reading-line">' + readingLink + "</p>" : "");
   const summary = shortWithLink ? '<div class="bookmark-summary text-gray-700 dark:text-gray-200"><div class="prose max-w-none text-sm dark:prose-invert">' + shortWithLink + "</div></div>" : "";
-  const reading = layout === "detail" && showReading && hasReading ? '<section id="reading-summary" class="my-3 min-w-0" aria-label="\u7CBE\u8B80\u6458\u8981"><p class="font-bold">\u7CBE\u8B80\u6458\u8981</p>' + readingStatsHtml(item.reading_summary) + '<div class="prose max-w-none text-sm dark:prose-invert">' + renderSummary(item.reading_summary.summary, item.url, mathMode) + "</div></section>" : "";
+  const reading = showReading && hasReading ? '<section id="reading-summary" class="my-3 min-w-0" aria-label="\u7CBE\u8B80\u6458\u8981"><p class="font-bold">\u7CBE\u8B80\u6458\u8981</p>' + readingStatsHtml(item.reading_summary) + '<div class="prose max-w-none text-sm dark:prose-invert">' + renderSummary(item.reading_summary.summary, item.url, mathMode) + "</div></section>" : "";
   const tags = bookmarkTags(item, categories).map((t) => '<a class="text-primary-500" href="/bookmarks/tags/' + encodeURIComponent(t.id) + '/">#' + esc(t.name) + "</a>").join(" ");
   const tagLine = tags ? ' <span class="entry-tags">' + tags + "</span>" : "";
   const displayDate = /^\d{4}-\d\d-\d\d$/.test(date) ? date.split("-").map((part, i2) => i2 ? Number(part) : part).join("/") : date;
