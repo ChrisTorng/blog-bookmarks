@@ -48,6 +48,8 @@ export function textMetrics(text){
  const english=(s.match(/[a-zA-Z0-9]+(?:['-][a-zA-Z0-9]+)*/g)||[]).length;
  return {chars,cjk,english,words:cjk+english,minutes:estimateMinutes(cjk,english,chars)};
 }
+// Display only: keep precise counts for calculating the ratio and API consumers.
+export const formatReadingCount=n=>Number.isFinite(n)&&n>=0?(n>=10000?Math.floor(n/10000)+' 萬字':String(n)+' 字'):'未知 字';
 export function readingDisplay(row){
  if(!row?.summary||!row.body_hash||row.summary_hash!==row.body_hash)return null;
  const original={chars:row.chars,words:row.words,cjk:row.cjk,english:row.english,minutes:displayedMinutes(row)};
@@ -57,8 +59,8 @@ export function readingDisplay(row){
  const rounded=original.chars>0?Math.round((1-summary.chars/original.chars)*100):null;
  const reduction_percent=rounded!==null&&summary.chars>0?Math.min(99,rounded):rounded;
  const stats_lines=[
-  '原文 '+(original.chars??'未知')+' 字',
-  '摘要 '+summary.chars+' 字',
+  '原文 '+formatReadingCount(original.chars),
+  '摘要 '+formatReadingCount(summary.chars),
   reduction_percent===null?'縮減未知':(reduction_percent>=0?'縮減 ':'增加 ')+Math.abs(reduction_percent)+'%'
  ];
  return {summary:row.summary,original,summary_metrics:summary,reduction_percent,stats_lines};

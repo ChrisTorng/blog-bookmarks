@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.70
+// @version      0.5.71
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -97,7 +97,7 @@ const tmWebdiagControl = (function register(record) {
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
     return { enabled, read, save, choice, identity, validId, protectedId, fresh };
-})({"name":"Blog Bookmarks","version":"0.5.70","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.71","namespace":"https://christorng.idv.tw/","bundledIn":null});
 if (!tmWebdiagControl.enabled) return;
 // END TM SCRIPT VERSION REGISTRY
 
@@ -3370,17 +3370,18 @@ function manualBookmarkPageText() {
   if(reading){
    const reduction=Number.isFinite(reading.reduction_percent)?reading.reduction_percent:null;
    const labels=document.createElement('div');labels.className='reading-labels';
-   const fmt=n=>Number.isFinite(n)&&n>=0?String(n):'未知';
-   for(const text of ['原文 '+fmt(reading.original?.chars)+' 字','摘要 '+fmt(reading.summary_metrics?.chars)+' 字',reduction===null?'縮減未知':(reduction>=0?'縮減 ':'增加 ')+Math.abs(reduction)+'%']){
+   const fmt=n=>Number.isFinite(n)&&n>=0?(n>=10000?Math.floor(n/10000)+' 萬字':String(n)+' 字'):'未知 字';
+   const remaining=reduction===null?null:Math.max(0,100-reduction);
+   for(const text of ['原文 '+fmt(reading.original?.chars),remaining===null?'剩餘未知':'剩餘 '+remaining+'%','摘要 '+fmt(reading.summary_metrics?.chars)]){
     const el=document.createElement('span');el.textContent=text;labels.append(el);
    }
    meta.replaceChildren();
    if(reduction!==null){
     const bar=document.createElement('div');bar.className='reading-bar';bar.setAttribute('aria-hidden','true');
-    const green=document.createElement('span');green.style.width=Math.max(0,Math.min(100,reduction))+'%';bar.append(green);meta.append(bar);
+    const green=document.createElement('span');green.style.width=Math.min(100,remaining)+'%';bar.append(green);meta.append(bar);
    }
    meta.append(labels);
-  }else meta.textContent=Number.isFinite(data?.chars)?'原文 '+data.chars+' 字':'文章長度未知';
+  }else meta.textContent=Number.isFinite(data?.chars)?'原文 '+(data.chars>=10000?Math.floor(data.chars/10000)+' 萬字':data.chars+' 字'):'文章長度未知';
   const markdown=data?.summary||(busy&&partialSummary?partialSummary:'')||pageItem?.summary||'';
   if(markdown)renderReadingMarkdown(body,markdown);else body.textContent=busy||data?.generating?'正在產生精讀摘要…':lastError||data?.error||'按下按鈕產生精讀摘要。';
   retry.hidden=!!data?.summary||busy||!!data?.generating;

@@ -71,7 +71,7 @@ test('public page admin action opens the exact bookmark; RSS and embedded defaul
   assert.ok(!rss([item],'https://christorng.idv.tw','','',categories).includes('/bookmarks/admin/'));
 });
 
-test('list and RSS link to reading summary without duplicating it; detail owns the anchor',()=>{
+test('list links to reading summary; RSS single entries and detail include the complete content',()=>{
   const entry={...item,reading_summary:{summary:'完整精讀內容',reduction_percent:92}};
   const list=bookmarkArticleHtml(entry,categories,'','',false,{showReading:false});
   assert.doesNotMatch(list,/完整精讀內容|書籤永久連結/);
@@ -80,10 +80,10 @@ test('list and RSS link to reading summary without duplicating it; detail owns t
   assert.match(bookmarkArticleHtml(entry,categories),/完整精讀內容/);
   assert.match(bookmarkArticleHtml(entry,categories),/id="reading-summary"/);
   const feed=rss([entry],'https://christorng.idv.tw','','',categories);
-  assert.doesNotMatch(feed,/完整精讀內容/);
-  assert.match(feed,/#reading-summary">原文縮減至 8% 精讀摘要<\/a>/);
+  assert.match(feed,/完整精讀內容/);
+  assert.match(feed,/id="reading-summary"/);
   assert.match(list,/<\/p>\s*<p class="bookmark-reading-line"><a[^>]+#reading-summary">原文縮減至 8% 精讀摘要<\/a><\/p>/);
-  assert.match(feed,/<\/p>\s*<p class="bookmark-reading-line"><a[^>]+#reading-summary">原文縮減至 8% 精讀摘要<\/a><\/p>/);
+  assert.doesNotMatch(feed,/class="bookmark-reading-line"/);
 });
 
 
@@ -249,4 +249,11 @@ test('reference favicons coexist with one new-tab cue for every external text li
      assert.doesNotMatch(a,/target="_blank"|data-external-link-icon/);
    }
  }
+});
+
+test('reading stats use truncated ten-thousands without changing ratio',()=>{
+ const entry={...item,reading_summary:{summary:'完整精讀內容',original:{chars:225702},summary_metrics:{chars:936},reduction_percent:99}};
+ const html=bookmarkArticleHtml(entry,categories);
+ assert.match(html,/原文 22 萬字/);assert.match(html,/剩餘 1%/);assert.match(html,/摘要 936 字/);
+ assert.doesNotMatch(html,/225702/);
 });

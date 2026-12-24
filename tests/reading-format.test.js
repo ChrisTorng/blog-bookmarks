@@ -45,3 +45,9 @@ test('nonempty deep summary never displays zero percent remaining',()=>{
  assert.equal(100-r.reduction_percent,1);
  assert.equal(readingDisplay({chars:100,body_hash:'x',summary_hash:'x',summary:'中'.repeat(20)}).reduction_percent,80);
 });
+
+test('large reading count uses ten-thousands while preserving exact metrics',()=>{
+ const r=readingDisplay({chars:225702,body_hash:'x',summary_hash:'x',summary:'中'.repeat(936)});
+ assert.equal(r.original.chars,225702);assert.equal(r.reduction_percent,99);
+ assert.equal(r.stats_lines[0],'原文 22 萬字');
+});

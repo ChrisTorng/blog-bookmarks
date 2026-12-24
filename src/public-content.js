@@ -1,3 +1,4 @@
+import { formatReadingCount } from './reading-format.js';
 import MarkdownIt from 'markdown-it';
 import { mathMarkdown, renderMathTitle } from './math-content.js';
 import { esc } from './data.js';
@@ -115,7 +116,7 @@ export function renderSummary(markdown,baseUrl,mathMode='web') {
 }
 // Use inline styles and table cells so the same compact bar works in RSS/email clients.
 export function readingStatsHtml(reading) {
-  const fmt=n=>Number.isFinite(n)&&n>=0?String(n):'未知';
+  const fmt=formatReadingCount;
   const original=reading.original?.chars, summary=reading.summary_metrics?.chars;
   const reduction=Number.isFinite(reading.reduction_percent)?reading.reduction_percent:null;
   const remaining=reduction===null?null:Math.max(0,100-reduction);
@@ -126,11 +127,11 @@ export function readingStatsHtml(reading) {
   return '<div class="mb-2 text-xs text-gray-600 dark:text-gray-300" style="margin:4px 0 8px;font-size:.8em;line-height:1.5">'+
     (reduction===null?'':'<table role="presentation" aria-hidden="true" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border:0;border-spacing:0;border-collapse:collapse;border-radius:4px;overflow:hidden;margin:0 0 4px"><tr>'+cell(gray,'#64748b')+cell(green,'#22a06b')+'</tr></table>')+
     '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border:0;border-spacing:0;border-collapse:collapse;margin:0"><tr>'+
-    '<td align="left" style="border:0;padding:0;text-align:left;white-space:nowrap">原文 '+fmt(original)+' 字</td>'+
+    '<td align="left" style="border:0;padding:0;text-align:left;white-space:nowrap">原文 '+fmt(original)+'</td>'+
     '<td align="center" style="border:0;padding:0;text-align:center;white-space:nowrap">'+label+'</td>'+
-    '<td align="right" style="border:0;padding:0;text-align:right;white-space:nowrap">摘要 '+fmt(summary)+' 字</td></tr></table></div>';
+    '<td align="right" style="border:0;padding:0;text-align:right;white-space:nowrap">摘要 '+fmt(summary)+'</td></tr></table></div>';
 }
-// Keep a shared card renderer while only the permalink/preview exposes the long summary.
+// Lists use a reading link; all single-entry renderings (including RSS) can show the full summary.
 export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',permalink='',showAdminLink=false,{showReading=true,showRecommendation=true,mathMode='web',entryMeta=false,layout=showReading&&mathMode==='web'?'detail':'list'}={}) {
   const target=item.url,date=bookmarkDate(item);
   const destination=permalink||bookmarkPermalink(item);
@@ -154,11 +155,11 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
     ? '<p class="bookmark-rss-image-fallback" style="margin:3px 0 8px;font-size:small"><a href="'+esc(destination)+'">在網站看圖片</a></p>'
     : '';
   const shortSummary=item.summary?renderSummary(item.summary,item.url,mathMode):'';
-  const readingLink=layout==='list'&&hasReading
+  const readingLink=!showReading&&hasReading
     ? '<a class="bookmark-reading-link text-primary-500" href="'+esc(destination+'#reading-summary')+'">'+readingLabel+'</a>' : '';
   const shortWithLink=shortSummary+(readingLink?'<p class="bookmark-reading-line">'+readingLink+'</p>':'');
   const summary=shortWithLink?'<div class="bookmark-summary text-gray-700 dark:text-gray-200"><div class="prose max-w-none text-sm dark:prose-invert">'+shortWithLink+'</div></div>':'';
-  const reading=layout==='detail' && showReading && hasReading
+  const reading=showReading && hasReading
     ? '<section id="reading-summary" class="my-3 min-w-0" aria-label="精讀摘要"><p class="font-bold">精讀摘要</p>'+readingStatsHtml(item.reading_summary)+'<div class="prose max-w-none text-sm dark:prose-invert">'+renderSummary(item.reading_summary.summary,item.url,mathMode)+'</div></section>' : '';
   const tags=bookmarkTags(item,categories).map(t=>
     '<a class="text-primary-500" href="/bookmarks/tags/'+encodeURIComponent(t.id)+'/">#'+esc(t.name)+'</a>').join(' ');
