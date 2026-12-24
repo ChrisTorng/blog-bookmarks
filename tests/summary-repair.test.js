@@ -137,3 +137,12 @@ test('rejects the CSS-only AI failure message without rejecting a technical arti
  ]) assert.equal(needsSummaryRepair(value),true,value);
  assert.equal(needsSummaryRepair('這篇文章討論 CSS 樣式代碼的最佳化方法，並介紹如何縮減網頁載入時間。'),false);
 });
+
+test('long ordinary summary includes the entire article including its ending',async()=>{
+ const article='開頭正文字句。'.repeat(30000)+' 最後章節 FINAL SENTINEL';
+ const seen=[];
+ const env={AI:{run:async(_,args)=>{seen.push(args.messages[1].content);return {response:quickSummary};}}};
+ assert.ok(article.length>150000);
+ assert.equal(await summarizeSubmittedArticle(env,{title:'Long article',url:'https://example.org/article'},article),quickSummary);
+ assert.ok(seen.slice(0,-1).join('').includes('FINAL SENTINEL'));
+});

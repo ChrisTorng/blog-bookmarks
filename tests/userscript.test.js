@@ -386,18 +386,18 @@ test('one-click publication stays collapsed while pending and opens on success o
    const render=()=>renders.push({expanded,pageBusy,pagePhase,status:pageItem?.status,pageError});
    const place=()=>{};const lookupReading=async()=>{};
    const trackedSource=async()=>null,currentUrl=()=>'https://example.com/article';
-   const capturePayload=()=>({content:'article',repair:true});
+   const capturePayload=()=>({content:'article',repair:true});const pageMetadata=()=>({title_original:'Article'});
    const pageRequest=async(mode,payload)=>{calls.push({mode,payload});const response=responses.shift();if(response instanceof Error)throw response;return response;};
    ${code}
    return {publishPage};`)(responses,calls,renders);
   return {calls,renders,...handler};
  };
- const pending={url:'https://example.com/article',status:1,summary:'summary',tags:['AI']};
+ const pending={id:'saved-id',url:'https://example.com/article',status:1,summary:'summary',tags:['AI']};
  const published={...pending,status:3};
- const flow=run([{item:null,ready:false},{item:pending,ready:true},{item:published}]);
+ const flow=run([{item:null,ready:false},{item:{...pending,summary:null,tags:[]},ready:false},{item:pending,ready:true},{item:published}]);
  await Promise.all([flow.publishPage(),flow.publishPage()]);
- assert.deepEqual(flow.calls.map(x=>x.mode),['lookup','capture','status']);
- assert.equal(flow.calls[2].payload.status,3);
+ assert.deepEqual(flow.calls.map(x=>x.mode),['lookup','save','capture','status']);
+ assert.equal(flow.calls[3].payload.status,3);
  assert.ok(flow.renders.slice(0,-1).every(x=>!x.expanded));
  assert.equal(flow.renders.at(-1).expanded,true);
  assert.equal(flow.renders.at(-1).status,3);

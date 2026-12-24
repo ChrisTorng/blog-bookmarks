@@ -7,6 +7,7 @@ import {displayedMinutes,legacyMinutes} from './reading-time.js';
 import {plainReadingBody,readingInput,linkReadingSections,readingDisplay} from './reading-format.js';
 
 export const READING_VERSION='reading-insights-v1';
+const DELETED_READING_VERSION='deleted-by-owner';
 export const MAX_BODY=500000;
 export const MAX_BODY_BYTES=1200000;
 const CHUNK_BYTES=80000;
@@ -58,7 +59,7 @@ function publicReading(row,score=null){
  return {tracked:true,url:row.url,chars:row.chars,words:row.words,minutes:displayedMinutes(row),cjk:row.cjk,english:row.english,
   source:row.source,has_body:!!row.body,summary:current?row.summary:null,reading_summary:current?readingDisplay(row):null,
   auto_expand:current && !!row.automatic,
-  auto_eligible:automaticReading(legacyMinutes(row),score),
+  auto_eligible:row.summary_version!==DELETED_READING_VERSION&&automaticReading(legacyMinutes(row),score),
   generating:!current&&!!row.lease_until&&row.lease_until>iso(),
   error:row.error||null};
 }
@@ -82,7 +83,7 @@ export async function attachReading(db,items){
 }
 export async function cachedBrowserBody(db,url){
  const row=await db.prepare("SELECT body FROM article_reading WHERE url=? AND source='browser' AND body IS NOT NULL").bind(url).first();
- return row?.body&&row.body.length<=150000&&safeText(row.body)?row.body:null;
+ return row?.body&&row.body.length<=MAX_BODY&&bytes(row.body)<=MAX_BODY_BYTES&&safeText(row.body)?row.body:null;
 }
 async function storeBody(db,url,text,source,allowLarge=false){
  const clean=String(text||'').trim();
@@ -270,8 +271,8 @@ async function summarize(env,row,automatic,score,onProgress,ctx,onStage){
  if(!row?.body||!row.body_hash)return {...publicReading(row,score),error:'未取得完整正文，或文章超過單次處理上限。'};
  if(!env.AI)return {...publicReading(row,score),error:'Workers AI 尚未設定'};
  const lease=new Date(Date.now()+300000).toISOString();
- const claim=await env.DB.prepare('UPDATE article_reading SET lease_until=?,error=NULL WHERE url=? AND body_hash=? AND (lease_until IS NULL OR lease_until<?) AND NOT (summary IS NOT NULL AND summary_hash IS body_hash AND summary_version IS ?)')
- .bind(lease,row.url,row.body_hash,iso(),READING_VERSION).run();
+ const claim=await env.DB.prepare('UPDATE article_reading SET lease_until=?,error=NULL WHERE url=? AND body_hash=? AND (lease_until IS NULL OR lease_until<?) AND NOT (summary IS NOT NULL AND summary_hash IS body_hash AND summary_version IS ?) AND (?=0 OR summary_version IS NOT ?)')
+ .bind(lease,row.url,row.body_hash,iso(),READING_VERSION,automatic?1:0,DELETED_READING_VERSION).run();
  if(!claim.meta?.changes)return publicReading(await rowFor(env.DB,row.url),score);
  const input=readingInput(row.body);
  try{
@@ -302,18 +303,29 @@ async function summarize(env,row,automatic,score,onProgress,ctx,onStage){
 }
 export async function readingRequest(env,raw,ctx,onProgress,onStage){
  const mode=raw?.mode||'lookup';
- if(!['lookup','prepare','capture','store','manual'].includes(mode))throw Error('文章摘要操作無效');
+ if(!['lookup','prepare','capture','store','manual','delete'].includes(mode))throw Error('文章摘要操作無效');
  const url=await knownReadingUrl(env.DB,raw?.url);
  if(!url)return {tracked:false};
  const score=await readingScore(env.DB,url);
  let row=await rowFor(env.DB,url);
  const previousHash=row?.body_hash;
  if(mode==='lookup')return {...publicReading(row,score),url};
+ if(mode==='delete'){
+  // Cancel an active lease too; a late model response cannot restore the deleted
+  // summary. The tombstone blocks automatic generation until a manual request.
+  if(row){
+   await env.DB.prepare('UPDATE article_reading SET summary=NULL,summary_hash=NULL,summary_version=?,automatic=0,lease_until=NULL,error=NULL WHERE url=?').bind(DELETED_READING_VERSION,url).run();
+   if(env.AUTH_MODE!=='local'&&await env.DB.prepare('SELECT id FROM bookmarks WHERE normalized_url=? AND stage>=3 LIMIT 1').bind(url).first()){
+    try{await ctx?.exports?.PublicCache?.purgePublic?.();await env.NOTE_REFERENCES?.invalidatePublic?.();}catch(error){console.warn('Reading summary deleted; public cache purge failed',String(error));}
+   }
+  }
+  return {...publicReading(await rowFor(env.DB,url),score),url};
+ }
  if(mode==='capture'||mode==='store'||mode==='manual'){
   if(typeof raw.content==='string'&&raw.content.trim()){
    if(raw.content.length>MAX_BODY||bytes(raw.content)>MAX_BODY_BYTES)throw Error('文章正文超過完整擷取上限（50 萬字元或 1.2 MB）');
    if(raw.complete!==true)throw Error('尚未確認完整文章正文');
-   row=await storeBody(env.DB,url,raw.content,'browser',mode==='manual');
+   row=await storeBody(env.DB,url,raw.content,'browser',mode==='manual'||mode==='store');
   }else if(mode==='capture'||mode==='store')throw Error('未提供文章正文');
  }
  // Browser collection for the bookmark workflow must not spend deep-reading AI budget.
@@ -329,7 +341,7 @@ export async function readingRequest(env,raw,ctx,onProgress,onStage){
   if(text)row=await storeBody(env.DB,url,text,'web-html',true);
   else return {...publicReading(row,score),url,error:'尚未取得完整正文；請開啟原文以 Tampermonkey 擷取，或由管理頁貼上完整正文。'};
  }
- if(mode==='manual'||automaticReading(legacyMinutes(row),score))return {...await summarize(env,row,mode!=='manual',score,onProgress,ctx,onStage),url};
+ if(mode==='manual'||(row?.summary_version!==DELETED_READING_VERSION&&automaticReading(legacyMinutes(row),score)))return {...await summarize(env,row,mode!=='manual',score,onProgress,ctx,onStage),url};
  return {...publicReading(row,score),url};
 }
 export async function pruneReadingBodies(db){

@@ -3,6 +3,10 @@ import { isSummaryCommentary, needsSummaryRepair } from './metadata.js';
 export { needsSummaryRepair } from './metadata.js';
 import { get } from './data.js';
 
+export const MAX_SUMMARY_BODY=500000;
+export const MAX_SUMMARY_BYTES=1200000;
+export const validSummaryBodySize=text=>text.length<=MAX_SUMMARY_BODY&&new TextEncoder().encode(text).length<=MAX_SUMMARY_BYTES;
+
 const lastRepairKey = 'last_summary_repair';
 
 export async function repairCandidates(db) {
@@ -93,7 +97,7 @@ function splitByLength(value,max=11000) {
 
 export async function summarizeSubmittedArticle(env,item,text,timeoutMs=85000) {
   const source=String(text||'').replace(/\r\n?/g,'\n').trim();
-  if(source.length>150000)throw Error('原文超過 15 萬字元，請分段精簡後再貼入');
+  if(!validSummaryBodySize(source))throw Error('原文超過 50 萬字元或 1.2 MB，請分段處理');
   if(source.length>=60 && needsSummaryRepair(source) && source.length<300)throw Error('貼入的內容疑似仍為封鎖或驗證畫面');
   const quick=wsjSummaryBlock(source,item.url);
   if(quick?.summary)return quick.summary;
@@ -117,7 +121,9 @@ function stripSummaryPreamble(text) {
 
 async function summarizeArticleBody(env,item,article) {
   const title=item.title_original||item.title;
-  const parts=splitByLength(article);
+  // Larger documents use larger chunks rather than cutting off the end.
+  // Keep each request within the same context range as deep-reading inference.
+  const parts=splitByLength(article,Math.min(24000,Math.max(11000,Math.ceil(article.length/14))));
   let material=article;
   if(parts.length>1){
     const extracted=new Array(parts.length);
@@ -165,9 +171,9 @@ export async function commitArticleSummary(env,id,{content,description}) {
 export async function readSubmittedContent(req,{allowDescription=false}={}) {
   if(!req.headers.get('Content-Type')?.startsWith('application/json'))throw Error('需要 JSON 格式');
   const declared=Number(req.headers.get('Content-Length')||0);
-  if(declared>500000)throw Error('文章資料過大');
+  if(declared>2000000)throw Error('文章資料過大');
   const text=await req.text();
-  if(text.length>300000)throw Error('文章資料過大');
+  if(text.length>1600000)throw Error('文章資料過大');
   const json=JSON.parse(text);
   if(!/^[0-9a-f-]{36}$/i.test(String(json?.id||'')))throw Error('書籤 ID 無效');
   if(allowDescription && typeof json.description==='string')

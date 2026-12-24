@@ -9,6 +9,7 @@ function harness(initial){
  const invoke=new Function('f',`
  const {byUrl,get,patch,create,readingRequest,summarizeSubmittedArticle,suggestBookmarkTags}=f;
  const needsSummaryRepair=s=>!s;
+ const validSummaryBodySize=s=>s.length<=500000;
  const safeArticleUrl=s=>s.startsWith('https://');
  const normalizeImageUrl=s=>s||null;
  const sourceTags=()=>[],mergeBookmarkTags=(a,b)=>[...new Set([...a,...b])];
@@ -19,7 +20,7 @@ function harness(initial){
  return pageIngest;`)({
   byUrl:async()=>item,get:async()=>item,
   patch:async(db,id,raw)=>{patches.push(raw);item={...item,...raw};return item;},
-  create:async(db,raw)=>{item={...raw,id:'new',status:0};return {item,alreadyExists:false};},
+  create:async(db,raw,options)=>{item={...raw,id:'new',status:options?.pending?1:0};return {item,alreadyExists:false};},
   readingRequest:async()=>{stores++;},
   summarizeSubmittedArticle:async()=>{summaryCalls++;return '摘要';},
   suggestBookmarkTags:async()=>{classificationCalls++;return ['AI'];}
@@ -39,7 +40,7 @@ test('repair incomplete existing bookmark before explicit publish, retaining man
  const h=harness({id:'id',url:'https://example.com/article',status:0,summary:null,tags:['Personal'],title_zh:'現有標題',image_url:'https://example.com/image.png'});
  const saved=await h.request('capture',raw);
  assert.equal(saved.ready,true);
- assert.equal(saved.item.status,0);
+ assert.equal(saved.item.status,1);
  assert.deepEqual(saved.item.tags,['Personal']);
  assert.equal(saved.item.image_url,'https://example.com/image.png');
  assert.equal(h.metrics().summaryCalls,1);
@@ -55,4 +56,22 @@ test('repair missing category without replacing an existing valid summary',async
  assert.equal(saved.item.summary,'既有摘要');
  assert.equal(h.metrics().summaryCalls,0);
  assert.equal(h.metrics().classificationCalls,1);
+});
+
+test('new long article is created pending before full text inference and can then publish',async()=>{
+ const h=harness(null);
+ const saved=await h.request('capture',{...raw,content:'完整長文'.repeat(60000)});
+ assert.equal(saved.item.status,1);
+ assert.equal(saved.ready,true);
+ assert.equal(h.metrics().stores,1);
+ assert.equal(h.metrics().summaryCalls,1);
+ assert.equal((await h.request('status',{status:3})).item.status,3);
+});
+test('oversized direct capture creates a pending bookmark before rejecting the content',async()=>{
+ const h=harness(null);
+ await assert.rejects(()=>h.request('capture',{...raw,content:'超長'.repeat(260000)}),/50 萬/);
+ const draft=await h.request('lookup');
+ assert.equal(draft.item.status,1);
+ assert.equal(draft.item.summary,null);
+ assert.equal(h.metrics().summaryCalls,0);
 });

@@ -77,9 +77,29 @@ test('metadata-only page recovery creates a private unsummarized record without 
  const url='https://example.org/very-long-article';
  const lookup=await post({mode:'lookup',url});assert.equal(lookup.item,null);
  const saved=await post({mode:'save',url,title_original:'Long article'});
- assert.equal(saved.item.summary,null);assert.equal(saved.item.status,1);assert.equal(saved.ready,false);
+ assert.equal(saved.item.summary,null);assert.deepEqual(saved.item.tags,[]);assert.equal(saved.item.status,1);assert.equal(saved.ready,false);
  const again=await post({mode:'save',url,title_original:'Different title'});
  assert.equal(again.alreadyExists,true);assert.equal(again.item.id,saved.item.id);assert.equal(again.item.title,'Long article');
  assert.equal(aiCalls,0);
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM bookmarks').get().n,1);
+});
+
+test('long browser capture leaves full cached source and unclassified pending bookmark after AI failure',async t=>{
+ const {db,sql}=database();t.after(()=>sql.close());
+ const env={DB:db,INGEST_TOKEN:'test-secret',AI:{run:async()=>{throw Error('AI unavailable');}}};
+ const url='https://example.org/long-capture-failed';
+ const content='Verified article text. '.repeat(10500)+' END OF SOURCE';
+ const post=async payload=>{
+  const req=new Request('https://test.example/bookmarks/api/ingest/page',{method:'POST',headers:{Authorization:'Bearer test-secret','Content-Type':'application/json'},body:JSON.stringify({url,...payload})});
+  return api(req,env,new URL(req.url),{waitUntil(){}});
+ };
+ assert.ok(content.length>150000);
+ const response=await post({mode:'capture',title_original:'Long report',complete:true,repair:true,content});
+ assert.ok(response.status>=400);
+ const saved=await (await post({mode:'lookup'})).json();
+ assert.equal(saved.item.status,1);assert.equal(saved.item.summary,null);assert.deepEqual(saved.item.tags,[]);assert.equal(saved.ready,false);
+ const row=sql.prepare('SELECT body,summary FROM article_reading WHERE url=?').get(url);
+ assert.equal(row.body,content);assert.equal(row.summary,null);
+ const repeated=await (await post({mode:'save',title_original:'Another name'})).json();
+ assert.equal(repeated.item.id,saved.item.id);
 });

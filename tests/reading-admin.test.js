@@ -4,6 +4,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {api} from '../src/api.js';
 import {create} from '../src/data.js';
+import {attachPublicReading} from '../src/reading-format.js';
 import {readingAdminPage} from '../src/admin-reading.js';
 
 // Real SQLite schema + D1's transactional batch contract, without network,
@@ -51,6 +52,19 @@ test('protected admin lookup and long-document synthesis share one saved result 
  assert.equal(unchanged.summary,'Original short summary');assert.equal(unchanged.stage,0);assert.equal(unchanged.updated_at,item.updated_at);
  assert.equal((await (await post({mode:'manual'})).json()).summary,result.summary);
  assert.equal(sql.prepare('SELECT total FROM article_reading_budget').get().total,seen.length*10);
+ const before=sql.prepare('SELECT body,body_hash,chars FROM article_reading WHERE url=?').get(url);
+ const beforeCalls=seen.length;
+ assert.equal((await post({mode:'delete'},false)).status,401);
+ const deleted=await (await post({mode:'delete'})).json();
+ assert.equal(deleted.summary,null);assert.equal(deleted.auto_eligible,false);
+ assert.equal((await attachPublicReading(db,[{url}]))[0].reading_summary,null);
+ assert.deepEqual(sql.prepare('SELECT body,body_hash,chars FROM article_reading WHERE url=?').get(url),before);
+ assert.deepEqual(sql.prepare('SELECT summary,stage,created_at,updated_at FROM bookmarks WHERE id=?').get(item.id),unchanged);
+ const ingest=async raw=>{const req=new Request('http://localhost/bookmarks/api/ingest/reading',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer test-secret'},body:JSON.stringify({url,...raw})});return api(req,{...env,INGEST_TOKEN:'test-secret'},new URL(req.url),{waitUntil(){}});};
+ assert.equal((await (await ingest({mode:'prepare'})).json()).summary,null);
+ assert.equal(seen.length,beforeCalls);
+ assert.equal((await (await post({mode:'manual'})).json()).summary,'完整摘要');
+ assert.ok(seen.length>beforeCalls);
 });
 test('reading administration page is access protected',async()=>{
  const req=new Request('https://example.org/bookmarks/admin/reading/?id=00000000-0000-0000-0000-000000000001');
@@ -58,6 +72,6 @@ test('reading administration page is access protected',async()=>{
  assert.equal(denied.status,401);
  const good=await readingAdminPage(req,{}, {authenticate:async()=>true});
  assert.equal(good.status,200);assert.match(good.headers.get('Cache-Control'),/no-store/);
- const html=await good.text();assert.match(html,/產生精讀摘要/);assert.match(html,/\/bookmarks\/api\/admin\/reading/);
+ const html=await good.text();assert.match(html,/產生精讀摘要/);assert.match(html,/刪除精讀摘要/);assert.match(html,/\/bookmarks\/api\/admin\/reading/);
  const script=html.match(/<script type="module">([\s\S]+)<\/script>/)[1];assert.doesNotThrow(()=>new Function(script));
 });

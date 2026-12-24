@@ -34,7 +34,7 @@ function install({answer=()=>({status:403,value:{error:'測試失敗'}}),reading
  const html=new Element('html'),body=new Element('body'),siteHeader=new Element('header');
  html.append(body);body.append(siteHeader);
  siteHeader.getBoundingClientRect=()=>({top:0,bottom:cover?750:80,height:cover?750:80});
- const window={addEventListener(){},requestAnimationFrame(fn){fn();},getComputedStyle(e){return e===siteHeader?{position:'fixed'}:{visibility:'visible'};}};
+ const window={confirm:()=>true,addEventListener(){},requestAnimationFrame(fn){fn();},getComputedStyle(e){return e===siteHeader?{position:'fixed'}:{visibility:'visible'};}};
  window.top=window;
  const doc={documentElement:html,body,title:'Test article',readyState:'complete',referrer:'',
   createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment'),createTextNode:text=>Object.assign(new Element('text'),{textContent:text}),addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[],
@@ -57,9 +57,9 @@ function install({answer=()=>({status:403,value:{error:'測試失敗'}}),reading
  });
  const host=html.children[1], [,toggle,panel]=host.root.children;
  host.getBoundingClientRect=()=>({left:parseFloat(host.style.values.get('left')),top:parseFloat(host.style.values.get('top')),width:32,height:32});
- const [head,status,links,actions,,,,notice,retry]=panel.children;
+ const [head,status,links,actions,,,,notice,retry,deleteReading]=panel.children;
  const [,collapse,close]=head.children;
- return {commands,host,toggle,panel,status,links,actions,collapse,close,requests,readingRequests,notice,retry,intervals};
+ return {commands,host,toggle,panel,status,links,actions,collapse,close,requests,readingRequests,notice,retry,deleteReading,intervals};
 }
 const tick=()=>new Promise(resolve=>setTimeout(resolve,20));
 const hrefs=controls=>controls.links.children.map(l=>l.href);
@@ -88,13 +88,13 @@ test('failed lookup opens errors and both management links; ! and menu do not re
 });
 
 test('failed extraction links straight to the known bookmark without publishing',async()=>{
- const controls=install({answer:()=>({value:{item:{id,status:0,tags:[]},ready:false}})});
+ const controls=install({answer:({mode})=>({value:{item:{id,status:mode==='save'?1:0,url:'https://example.test/news',tags:[]},ready:false}})});
  controls.toggle.click();
  await tick();
  assert.equal(controls.panel.hidden,false);
  assert.match(controls.status.textContent,/尚無可辨識的正文/);
  assert.deepEqual(hrefs(controls),[origin+'?edit='+id,origin+'quick/?id='+id]);
- assert.deepEqual(controls.requests,['lookup']);
+ assert.deepEqual(controls.requests,['lookup','save']);
 });
 
 test('moving below an overlapping header preserves the one-click publish path',async()=>{
@@ -155,7 +155,7 @@ test('a covered bookmark control recovers on the sparse tick and dragging never 
 
 test('oversized new page saves metadata and links directly to the private bookmark',async()=>{
  const payloads=[];
- const c=install({manualText:'正文內容'.repeat(50000),answer:payload=>{
+ const c=install({manualText:'正文內容'.repeat(130000),answer:payload=>{
   payloads.push(payload);
   if(payload.mode==='lookup')return {value:{item:null,ready:false}};
   assert.equal(payload.mode,'save');
@@ -165,7 +165,7 @@ test('oversized new page saves metadata and links directly to the private bookma
  assert.deepEqual(c.requests,['lookup','save']);
  assert.equal(payloads[1].title_original,'Test article');
  assert.equal('content' in payloads[1],false);
- assert.match(c.status.textContent,/正文超過 15 萬字元.*書籤已保留/);
+ assert.match(c.status.textContent,/正文超過 50 萬字元.*書籤已保留/);
  assert.equal(c.panel.hidden,false);
  assert.deepEqual(hrefs(c),[origin+'?edit='+id,origin+'quick/?id='+id]);
 });
@@ -178,7 +178,30 @@ test('AI failure on new page still saves metadata, never publishes',async()=>{
   return {value:{item:{id,url:'https://example.test/news',status:1,tags:['default']},ready:false}};
  }});
  c.toggle.click();await tick();
- assert.deepEqual(c.requests,['lookup','capture','save']);
+ assert.deepEqual(c.requests,['lookup','save','capture']);
  assert.match(c.status.textContent,/摘要服務失敗.*書籤已保留/);
  assert.deepEqual(hrefs(c),[origin+'?edit='+id,origin+'quick/?id='+id]);
+});
+
+test('a 225k character page saves first, submits full text, then publishes',async()=>{
+ const text='開頭 '+ '長文正文。'.repeat(45000)+' END';
+ const c=install({manualText:text,answer:({mode,content})=>{
+  if(mode==='lookup')return {value:{item:null,ready:false}};
+  if(mode==='capture')assert.equal(content,text);
+  return {value:{item:{id,url:'https://example.test/news',status:mode==='status'?3:1,tags:mode==='save'?['default']:['AI'],summary:mode==='save'?null:'短摘要'},ready:mode!=='save'}};
+ }});
+ c.toggle.click();await tick();
+ assert.deepEqual(c.requests,['lookup','save','capture','status']);
+ assert.equal(c.toggle.textContent,'●');
+ assert.deepEqual(hrefs(c),[origin+'?edit='+id,origin+'quick/?id='+id]);
+});
+test('delete removes only the deep summary and makes manual generation available',async()=>{
+ const c=install({answer:()=>({value:{item:{id,url:'https://example.test/news',status:3,tags:['AI'],summary:'普通摘要'},ready:true}}),
+ readingAnswer:({mode})=>({value:{tracked:true,summary:mode==='delete'?null:'精讀內容',has_body:true}})});
+ c.toggle.click();await tick();
+ assert.equal(c.deleteReading.hidden,false);
+ c.deleteReading.click();await tick();
+ assert.equal(c.readingRequests.at(-1).mode,'delete');
+ assert.equal(c.retry.hidden,false);
+ assert.equal(c.deleteReading.hidden,true);
 });

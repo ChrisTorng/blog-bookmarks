@@ -5,7 +5,7 @@ import {bulkStatus,updateTags} from './ingest.js';
 import {review,invalidSummary} from './metadata.js';
 import {safeArticleUrl} from './auto-summary.js';
 import {lookupReference,previewReferenceSummary} from './references.js';
-import {needsSummaryRepair,repairCandidates,readSubmittedContent,commitArticleSummary,summarizeSubmittedArticle} from './summary-repair.js';
+import {needsSummaryRepair,repairCandidates,readSubmittedContent,commitArticleSummary,summarizeSubmittedArticle,validSummaryBodySize} from './summary-repair.js';
 import {autoReviewNewSummary} from './auto-summary.js';
 import {autoCompleteImage,backfillMissingImages} from './auto-image.js';
 import {triageList,scoreTriage,inspectTriage,countText} from './triage.js';
@@ -135,18 +135,22 @@ async function createCategorized(env,raw,ctx) {
 async function pageIngest(env,raw,ctx) {
  const mode=raw.mode, url=String(raw.url||'');
  if(!safeArticleUrl(url)&&!safeArticleUrl(url.replace(/^http:/,'https:')))throw Error('文章網址無效');
- const existing=await byUrl(env.DB,url);
+ let existing=await byUrl(env.DB,url);
  const ready=item=>!!item&&!needsSummaryRepair(item.summary)&&(item.tags||[]).some(t=>String(t).toLowerCase()!=='default');
  if(mode==='lookup')return {item:existing||null,ready:ready(existing)};
  // Metadata-only recovery is deliberately independent of AI, body length,
  // and background enrichment. Never overwrite or publish an existing item.
- if(mode==='save'){
-  if(existing)return {item:existing,alreadyExists:true,ready:ready(existing)};
+ if(mode==='save'||mode==='capture'&&!existing){
+  if(existing){
+   if(existing.status===0&&!ready(existing))existing=await patch(env.DB,existing.id,{status:1},()=>env.NOTE_REFERENCES?.hasReference(existing.id));
+   return {item:existing,alreadyExists:true,ready:ready(existing)};
+  }
   const original=String(raw.title_original||raw.title||'').trim().slice(0,500)||new URL(url).hostname;
   let image_url=null;
   try{image_url=normalizeImageUrl(raw.image_url);}catch{}
-  const saved=await create(env.DB,{url,title:original,title_original:original,summary:null,source:'browser-page',image_url,tags:['default']},{pending:true});
-  return {...saved,ready:ready(saved.item)};
+  const saved=await create(env.DB,{url,title:original,title_original:original,summary:null,source:'browser-page',image_url,tags:[]},{pending:true});
+  if(mode==='save')return {...saved,ready:ready(saved.item)};
+  existing=saved.item;
  }
  if(mode==='status'){
   if(!existing)throw Error('書籤 ID 不存在');
@@ -160,15 +164,20 @@ async function pageIngest(env,raw,ctx) {
   return {item};
  }
  if(mode!=='capture')throw Error('書籤操作格式無效');
+ if(existing.status===0&&!ready(existing)&&raw.repair)existing=await patch(env.DB,existing.id,{status:1},()=>env.NOTE_REFERENCES?.hasReference(existing.id));
  if(existing&&(!raw.repair||[3,4].includes(existing.status)||ready(existing)))return {item:existing,alreadyExists:true,ready:ready(existing)};
  const content=typeof raw.content==='string'?raw.content.trim():'';
- if(raw.complete!==true||content.length<120||content.length>150000||needsSummaryRepair(content.slice(0,300)))
+ if(!validSummaryBodySize(content))throw Error('正文超過 50 萬字元或 1.2 MB，書籤仍保留供手動處理');
+ if(raw.complete!==true||content.length<120||needsSummaryRepair(content.slice(0,300)))
   throw Error('未取得可信的完整文章正文，請完成驗證後重試');
  const original=String(raw.title_original||raw.title||'').trim().slice(0,500);
  if(!original)throw Error('缺少文章標題');
  let image_url=null;
  try{image_url=normalizeImageUrl(raw.image_url);}catch{}
  const candidate={url,title:original,title_original:original,source:'browser-page',image_url};
+ // Cache the entire verified article before inference, so an AI failure still
+ // leaves both the draft bookmark and the source available for manual repair.
+ await readingRequest(env,{mode:'store',url:existing.url,content,complete:true},ctx);
  const translate=async()=>{
   if(/[\u3400-\u9fff]/.test(original))return original;
   const response=await env.AI.run(CLASSIFIER_MODEL,{
@@ -187,37 +196,23 @@ async function pageIngest(env,raw,ctx) {
  const manual=(existing?.tags||[]).filter(t=>String(t).toLowerCase()!=='default');
  const inferred=manual.length?[]:await suggestBookmarkTags(env,{...candidate,title_zh,summary});
  const tags=mergeBookmarkTags(sourceTags(url),manual.length?manual:inferred);
- if(existing){
-  // Repair first, publish separately. Don't change a previously curated category/title/image.
-  const latest=await get(env.DB,existing.id,true);
-  if(!latest)throw Error('書籤已不存在');
-  if([3,4].includes(latest.status)||ready(latest))return {item:latest,ready:ready(latest)};
-  const changes={};
-  if(needsSummaryRepair(latest.summary))changes.summary=summary;
-  if(!latest.title_zh){changes.title_zh=title_zh;changes.title=title_zh;}
-  if(!(latest.tags||[]).some(t=>String(t).toLowerCase()!=='default'))changes.tags=tags.length?tags:['default'];
-  if(!latest.image_url&&image_url){
-   await env.DB.prepare("UPDATE bookmarks SET image_url=? WHERE id=? AND (image_url IS NULL OR image_url='') AND image_suppressed=0").bind(image_url,latest.id).run();
-  }
-  const item=await patch(env.DB,latest.id,changes,()=>env.NOTE_REFERENCES?.hasReference(latest.id),env.AI);
-  if(!item.image_url){
-   try{const result=await autoCompleteImage(env,item);if(result.saved)item.image_url=result.image_url;}catch(e){console.warn('Browser bookmark image:',String(e));}
-  }
-  await readingRequest(env,{mode:'store',url:item.url,content,complete:true},ctx);
-  return {item,ready:ready(item)};
+ // Repair first, publish separately. Don't change a previously curated category/title/image.
+ const latest=await get(env.DB,existing.id,true);
+ if(!latest)throw Error('書籤已不存在');
+ if([3,4].includes(latest.status)||ready(latest))return {item:latest,ready:ready(latest)};
+ const changes={};
+ if(needsSummaryRepair(latest.summary))changes.summary=summary;
+ if(!latest.title_zh){changes.title_zh=title_zh;changes.title=title_zh;}
+ if(!(latest.tags||[]).some(t=>String(t).toLowerCase()!=='default'))changes.tags=tags.length?tags:['default'];
+ if(!latest.image_url&&image_url){
+  await env.DB.prepare("UPDATE bookmarks SET image_url=? WHERE id=? AND (image_url IS NULL OR image_url='') AND image_suppressed=0").bind(image_url,latest.id).run();
  }
- // Do not run the BetaCats background summary review a second time.
- const saved=await create(env.DB,{...candidate,title:title_zh,title_zh,summary,tags:tags.length?tags:['default']});
- if(!saved.alreadyExists){
-  saved.item=await patch(env.DB,saved.item.id,{status:1},()=>env.NOTE_REFERENCES?.hasReference(saved.item.id),env.AI);
-  await recordClassifierFeedback(env.DB,saved.item,inferred,sourceTags(url),'summary-from-fulltext');
-  await readingRequest(env,{mode:'store',url:saved.item.url,content,complete:true},ctx);
-  refreshRedirectTitle(env,ctx,saved.item);
-  if(!saved.item.image_url&&raw.repair){
-   try{const result=await autoCompleteImage(env,saved.item);if(result.saved)saved.item.image_url=result.image_url;}catch(e){console.warn('Browser bookmark image:',String(e));}
-  }else if(!saved.item.image_url&&ctx?.waitUntil)ctx.waitUntil(autoCompleteImage(env,saved.item).catch(e=>console.warn('Browser bookmark image:',String(e))));
+ const item=await patch(env.DB,latest.id,changes,()=>env.NOTE_REFERENCES?.hasReference(latest.id),env.AI);
+ if(changes.tags&&inferred.length)await recordClassifierFeedback(env.DB,item,inferred,sourceTags(url),'summary-from-fulltext');
+ if(!item.image_url){
+  try{const result=await autoCompleteImage(env,item);if(result.saved)item.image_url=result.image_url;}catch(e){console.warn('Browser bookmark image:',String(e));}
  }
- return {...saved,ready:ready(saved.item)};
+ return {item,ready:ready(item)};
 }
 export async function api(req,env,url,ctx){
  const p=url.pathname;
@@ -235,7 +230,7 @@ export async function api(req,env,url,ctx){
    if(Number(req.headers.get('Content-Length')||0)>2000000)throw Error('資料過大');
    const text=await req.text();if(text.length>1600000)throw Error('資料過大');
    const raw=JSON.parse(text);
-   if(!/^[a-f0-9-]{36}$/i.test(String(raw.id||''))||!['lookup','manual'].includes(raw.mode))throw Error('精讀摘要操作無效');
+   if(!/^[a-f0-9-]{36}$/i.test(String(raw.id||''))||!['lookup','manual','delete'].includes(raw.mode))throw Error('精讀摘要操作無效');
    const item=await env.DB.prepare('SELECT url,title FROM bookmarks WHERE id=?').bind(raw.id).first();
    if(!item)return json({error:'找不到書籤'},404);
    const input={mode:raw.mode,url:item.url,...(typeof raw.content==='string'?{content:raw.content,complete:raw.complete===true}:{})};
@@ -380,8 +375,8 @@ export async function api(req,env,url,ctx){
   if(p==='/bookmarks/api/ingest/page'&&req.method==='POST'){
    if(!await validIngestToken(req,env))return json({error:'Token 無效'},401);
    if(!req.headers.get('Content-Type')?.startsWith('application/json'))throw Error('需要 JSON 格式');
-   if(Number(req.headers.get('Content-Length')||0)>1000000)throw Error('資料過大');
-   const text=await req.text();if(text.length>1000000)throw Error('資料過大');
+   if(Number(req.headers.get('Content-Length')||0)>2000000)throw Error('資料過大');
+   const text=await req.text();if(text.length>1600000)throw Error('資料過大');
    return json(await pageIngest(env,JSON.parse(text),ctx));
   }
   if(p==='/bookmarks/api/ingest/reading'&&req.method==='POST'){
