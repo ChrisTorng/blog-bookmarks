@@ -31459,7 +31459,8 @@ function readingDisplay(row) {
   if (!row?.summary || !row.body_hash || row.summary_hash !== row.body_hash) return null;
   const original = { chars: row.chars, words: row.words, cjk: row.cjk, english: row.english, minutes: displayedMinutes(row) };
   const summary = textMetrics(markdownText(row.summary));
-  const reduction_percent = original.chars > 0 ? Math.round((1 - summary.chars / original.chars) * 100) : null;
+  const rounded = original.chars > 0 ? Math.round((1 - summary.chars / original.chars) * 100) : null;
+  const reduction_percent = rounded !== null && summary.chars > 0 ? Math.min(99, rounded) : rounded;
   const stats_lines = [
     "\u539F\u6587 " + (original.chars ?? "\u672A\u77E5") + " \u5B57",
     "\u6458\u8981 " + summary.chars + " \u5B57",
@@ -31728,13 +31729,13 @@ async function replaceTags(db, id, tags) {
 }
 __name(replaceTags, "replaceTags");
 var deferredClassifierPrefix = "classifier-pending:";
-async function create(db, raw, { deferredClassification = false } = {}) {
+async function create(db, raw, { deferredClassification = false, pending = false } = {}) {
   const x = validate(raw);
   const exists = await byUrl(db, x.url);
   if (exists) return { item: exists, alreadyExists: true };
   const now = (/* @__PURE__ */ new Date()).toISOString(), id = crypto.randomUUID();
   const source = String(raw.source || "manual").slice(0, 80);
-  const statements = [db.prepare("INSERT INTO bookmarks(id,url,normalized_url,redirect_url,title,title_original,title_zh,summary,image_url,source,reference_links,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?) ON CONFLICT(normalized_url) DO NOTHING").bind(id, x.url, x.normalized_url, x.redirect_url, x.title, x.title_original, x.title_zh, x.summary, x.image_url, source, JSON.stringify(x.references), now, now)];
+  const statements = [db.prepare("INSERT INTO bookmarks(id,url,normalized_url,redirect_url,title,title_original,title_zh,summary,image_url,source,reference_links,status,stage,read_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(normalized_url) DO NOTHING").bind(id, x.url, x.normalized_url, x.redirect_url, x.title, x.title_original, x.title_zh, x.summary, x.image_url, source, JSON.stringify(x.references), pending ? 1 : 0, pending ? 1 : 0, pending ? now : null, now, now)];
   for (const name of x.tags) {
     const existing = await db.prepare("SELECT id FROM tags WHERE name=? COLLATE NOCASE OR id=? LIMIT 1").bind(name, name.toLowerCase()).first();
     const key2 = existing?.id || name.toLowerCase();
@@ -48751,6 +48752,17 @@ async function pageIngest(env, raw, ctx) {
   const existing = await byUrl(env.DB, url);
   const ready = /* @__PURE__ */ __name((item) => !!item && !needsSummaryRepair(item.summary) && (item.tags || []).some((t) => String(t).toLowerCase() !== "default"), "ready");
   if (mode === "lookup") return { item: existing || null, ready: ready(existing) };
+  if (mode === "save") {
+    if (existing) return { item: existing, alreadyExists: true, ready: ready(existing) };
+    const original2 = String(raw.title_original || raw.title || "").trim().slice(0, 500) || new URL(url).hostname;
+    let image_url2 = null;
+    try {
+      image_url2 = normalizeImageUrl(raw.image_url);
+    } catch {
+    }
+    const saved2 = await create(env.DB, { url, title: original2, title_original: original2, summary: null, source: "browser-page", image_url: image_url2, tags: ["default"] }, { pending: true });
+    return { ...saved2, ready: ready(saved2.item) };
+  }
   if (mode === "status") {
     if (!existing) throw Error("\u66F8\u7C64 ID \u4E0D\u5B58\u5728");
     const status = raw.status;
