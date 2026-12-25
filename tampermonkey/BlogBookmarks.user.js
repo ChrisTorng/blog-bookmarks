@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.74
+// @version      0.5.75
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -3121,14 +3121,29 @@ function manualBookmarkPageText() {
   if(raisedModal&&host.parentElement===raisedModal)document.documentElement.append(host);
   raisedModal=null;autoRaised=false;
  }
+ // Client-rendered pages may remove our host during hydration or navigation.
+ // Reattach the same node to preserve its closed shadow root, state and listeners.
+ function ensureHostConnected(){
+  if(!host||!document.documentElement)return false;
+  if(host.isConnected)return true;
+  releaseRaisedPanel();
+  if(!host.isConnected)document.documentElement.append(host);
+  lastHeaderCheck=0;cachedHeaderOffset=0;
+  return host.isConnected;
+ }
  function raisePanel(automatic=false){
-  if(typeof host?.showPopover!=='function')return;
+  if(!ensureHostConnected()||typeof host.showPopover!=='function')return;
   const modal=Array.from(document.querySelectorAll('dialog:modal')).at(-1)||null;
   if(host.matches(':popover-open')&&raisedModal===modal){autoRaised=autoRaised||automatic;return;}
   releaseRaisedPanel();
   if(modal){modal.append(host);raisedModal=modal;}
   host.setAttribute('popover','manual');
   try{host.showPopover();autoRaised=automatic;}catch{releaseRaisedPanel();}
+ }
+ function maintainPanel(){
+  if(document.hidden||!host)return;
+  if(!host.isConnected||(!hidden&&!expanded))place();
+  if(!hidden&&!expanded)recoverCoveredPanel();
  }
  function recoverCoveredPanel(){
   if(!host||hidden||expanded||pinched||document.hidden||document.fullscreenElement||
@@ -3174,7 +3189,7 @@ function manualBookmarkPageText() {
   return top;
  }
  function place(){
-  if(!host)return;
+  if(!ensureHostConnected())return;
   const currentScale=window.visualViewport?.scale||1,currentOrientation=window.screen?.orientation?.type;
   if(currentOrientation!==orientation){
    orientation=currentOrientation;pinchSession=pinchActive=false;documentAnchor=null;
@@ -3275,8 +3290,9 @@ function manualBookmarkPageText() {
   document.addEventListener('touchcancel',endPinch,{capture:true,passive:true});
   window.addEventListener('pageshow',place);window.addEventListener('focus',place);
   render();place();queuePlacement();
-  // One low-frequency hit test; never poll during scrolling or in a hidden tab.
-  setInterval(()=>{if(!document.hidden&&host&&!hidden&&!expanded){place();recoverCoveredPanel();}},4000);
+  // Recover a removed host even when the panel was expanded; preserve manual hide.
+  // The hit test remains limited to a visible, collapsed panel.
+  setInterval(maintainPanel,4000);
  }
  function updateManagementLinks(){
   const id=String(pageItem?.id||'');

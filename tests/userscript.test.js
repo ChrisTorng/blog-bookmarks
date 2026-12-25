@@ -285,9 +285,9 @@ test('cross-archive capture requires matching original URL and renders Markdown 
 test('reading controls only freeze document coordinates for actual pinch gestures',()=>{
  const code=source.slice(source.indexOf(' let normalScale='),source.indexOf(' const svg=',source.indexOf(' let normalScale=')));
  const vv={scale:0.5,width:780,height:1200,offsetLeft:0,offsetTop:0};
- const styles={},host={style:{setProperty:(k,v)=>styles[k]=v},hasAttribute:()=>false},panel={style:{}};
+ const styles={},host={isConnected:true,style:{setProperty:(k,v)=>styles[k]=v},hasAttribute:()=>false},panel={style:{}};
  const window={visualViewport:vv,scrollX:0,scrollY:240};
- const api=new Function('window','host','panel','document','innerWidth','innerHeight', 'let hidden=false;'+code+';return {place,startPinch,endPinch,hide(){hidden=true;syncVisibility();}};')(window,host,panel,{},780,1200);
+ const api=new Function('window','host','panel','document','innerWidth','innerHeight', 'let hidden=false;'+code+';return {place,startPinch,endPinch,hide(){hidden=true;syncVisibility();}};')(window,host,panel,{documentElement:{}},780,1200);
  api.place();assert.equal(styles.display,'block');assert.equal(styles.position,'fixed');assert.equal(styles.left,'16px');assert.equal(styles.top,'16px');
  // Mobile layout/toolbar changes scale without a two-finger gesture.
  vv.scale=0.8;window.scrollY=600;api.place();assert.equal(styles.position,'fixed');assert.equal(styles.top,'10px');
@@ -483,4 +483,33 @@ test('missing bookmark Token leaves setup available without publishing or reques
  buttons[0].click();
  assert.deepEqual(opened,['https://hackernews.betacat.io/#blog-bookmarks-settings']);
  await out.publish();
+});
+
+test('reading panel watchdog reattaches a host removed by page hydration without resetting it',()=>{
+ const helpers=source.slice(source.indexOf(' function releaseRaisedPanel(){'),source.indexOf(' function recoverCoveredPanel(){'));
+ const appended=[],calls=[];
+ const host={isConnected:false,parentElement:null,attributes:new Set(['popover']),shadowRoot:{preserved:true},
+  hasAttribute(name){return this.attributes.has(name);},matches(){return false;},removeAttribute(name){this.attributes.delete(name);}};
+ const document={hidden:false,documentElement:{append(node){appended.push(node);node.isConnected=true;}}};
+ const api=new Function('host','document','calls',`
+  let raisedModal=null,autoRaised=true,lastHeaderCheck=99,cachedHeaderOffset=42,hidden=false,expanded=false;
+  ${helpers}
+  function place(){calls.push('place');ensureHostConnected();}
+  function recoverCoveredPanel(){calls.push('cover');}
+  return {maintainPanel,setState(h,e){hidden=h;expanded=e;},state:()=>({lastHeaderCheck,cachedHeaderOffset,autoRaised})};
+ `)(host,document,calls);
+ api.maintainPanel();
+ assert.deepEqual(appended,[host]);
+ assert.equal(host.shadowRoot.preserved,true);
+ assert.equal(host.hasAttribute('popover'),false);
+ assert.deepEqual(api.state(),{lastHeaderCheck:0,cachedHeaderOffset:0,autoRaised:false});
+ api.maintainPanel();
+ assert.equal(appended.length,1);
+ host.isConnected=false;api.setState(false,true);calls.length=0;api.maintainPanel();
+ assert.equal(appended.length,2);assert.deepEqual(calls,['place']);
+ host.isConnected=false;api.setState(true,false);calls.length=0;api.maintainPanel();
+ assert.equal(appended.length,3);assert.deepEqual(calls,['place']);
+ host.isConnected=false;document.hidden=true;calls.length=0;api.maintainPanel();
+ assert.equal(appended.length,3);assert.deepEqual(calls,[]);
+ assert.match(source,/setInterval\(maintainPanel,4000\)/);
 });
