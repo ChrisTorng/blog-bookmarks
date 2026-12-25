@@ -60,25 +60,25 @@ function publicReading(row,score=null){
   source:row.source,has_body:!!row.body,summary:current?row.summary:null,reading_summary:current?readingDisplay(row):null,
   auto_expand:current && !!row.automatic,
   auto_eligible:row.summary_version!==DELETED_READING_VERSION&&automaticReading(legacyMinutes(row),score),
-  generating:!current&&!!row.lease_until&&row.lease_until>iso(),
+  generating:!!row.lease_until&&row.lease_until>iso(),
   error:row.error||null};
 }
-export async function readingMetadata(db,urls){
+export async function readingMetadata(db,urls,includeSummary=false){
  const list=[...new Set(urls.filter(Boolean))];
  if(!list.length)return new Map();
  const result=new Map();
  for(let i=0;i<list.length;i+=50){
   const batch=list.slice(i,i+50);
-  const rows=await db.prepare('SELECT '+metaFields+' FROM article_reading WHERE url IN ('+batch.map(()=>'?').join(',')+')').bind(...batch).all();
+  const rows=await db.prepare('SELECT '+metaFields+(includeSummary?', summary, summary_hash, body_hash, summary_version':'')+' FROM article_reading WHERE url IN ('+batch.map(()=>'?').join(',')+')').bind(...batch).all();
   for(const r of rows.results)result.set(r.url,{...r,minutes:displayedMinutes(r)});
  }
  return result;
 }
 export async function attachReading(db,items){
- const map=await readingMetadata(db,items.map(x=>x.normalized_url||x.url));
+ const map=await readingMetadata(db,items.map(x=>x.normalized_url||x.url),true);
  return items.map(x=>{
   const r=map.get(x.normalized_url||x.url);
-  return {...x,reading:r?.minutes!=null?{chars:r.chars,words:r.words,minutes:r.minutes,cjk:r.cjk,english:r.english,has_body:!!r.has_body&&r.source==='browser'}:null};
+  return {...x,reading:r?.minutes!=null?{chars:r.chars,words:r.words,minutes:r.minutes,cjk:r.cjk,english:r.english,has_body:!!r.has_body&&r.source==='browser',summary:r.summary_version===READING_VERSION&&r.summary_hash===r.body_hash?r.summary:null}:null};
  });
 }
 export async function cachedBrowserBody(db,url){
@@ -266,13 +266,13 @@ async function inferReading(env,system,text,automatic,onProgress){
  }
  return answer.trim();
 }
-async function summarize(env,row,automatic,score,onProgress,ctx,onStage){
- if(row?.summary&&row.summary_hash===row.body_hash&&row.summary_version===READING_VERSION)return publicReading(row,score);
+async function summarize(env,row,automatic,score,onProgress,ctx,onStage,regenerate=false){
+ if(!regenerate&&row?.summary&&row.summary_hash===row.body_hash&&row.summary_version===READING_VERSION)return publicReading(row,score);
  if(!row?.body||!row.body_hash)return {...publicReading(row,score),error:'未取得完整正文，或文章超過單次處理上限。'};
  if(!env.AI)return {...publicReading(row,score),error:'Workers AI 尚未設定'};
  const lease=new Date(Date.now()+300000).toISOString();
- const claim=await env.DB.prepare('UPDATE article_reading SET lease_until=?,error=NULL WHERE url=? AND body_hash=? AND (lease_until IS NULL OR lease_until<?) AND NOT (summary IS NOT NULL AND summary_hash IS body_hash AND summary_version IS ?) AND (?=0 OR summary_version IS NOT ?)')
- .bind(lease,row.url,row.body_hash,iso(),READING_VERSION,automatic?1:0,DELETED_READING_VERSION).run();
+ const claim=await env.DB.prepare('UPDATE article_reading SET lease_until=?,error=NULL WHERE url=? AND body_hash=? AND (lease_until IS NULL OR lease_until<?) AND (?=1 OR NOT (summary IS NOT NULL AND summary_hash IS body_hash AND summary_version IS ?)) AND (?=0 OR summary_version IS NOT ?)')
+ .bind(lease,row.url,row.body_hash,iso(),regenerate?1:0,READING_VERSION,automatic?1:0,DELETED_READING_VERSION).run();
  if(!claim.meta?.changes)return publicReading(await rowFor(env.DB,row.url),score);
  const input=readingInput(row.body);
  try{
@@ -309,6 +309,8 @@ export async function readingRequest(env,raw,ctx,onProgress,onStage){
  const score=await readingScore(env.DB,url);
  let row=await rowFor(env.DB,url);
  const previousHash=row?.body_hash;
+ const regenerate=mode==='manual'&&raw.regenerate===true;
+ if(regenerate&&row?.lease_until&&row.lease_until>iso())return {...publicReading(row,score),url};
  if(mode==='lookup')return {...publicReading(row,score),url};
  if(mode==='delete'){
   // Cancel an active lease too; a late model response cannot restore the deleted
@@ -335,13 +337,13 @@ export async function readingRequest(env,raw,ctx,onProgress,onStage){
   // verification. Do not repeatedly fetch an unknown/blocked article.
   return {...publicReading(row,score),url};
  }
- if(mode==='manual'&&!row?.body&&!publicReading(row,score).summary){
+ if(mode==='manual'&&!row?.body&&(regenerate||!publicReading(row,score).summary)){
   onStage?.('正在擷取完整正文');
   const text=await fetchReadingText(url);
   if(text)row=await storeBody(env.DB,url,text,'web-html',true);
   else return {...publicReading(row,score),url,error:'尚未取得完整正文；請開啟原文以 Tampermonkey 擷取，或由管理頁貼上完整正文。'};
  }
- if(mode==='manual'||(row?.summary_version!==DELETED_READING_VERSION&&automaticReading(legacyMinutes(row),score)))return {...await summarize(env,row,mode!=='manual',score,onProgress,ctx,onStage),url};
+ if(mode==='manual'||(row?.summary_version!==DELETED_READING_VERSION&&automaticReading(legacyMinutes(row),score)))return {...await summarize(env,row,mode!=='manual',score,onProgress,ctx,onStage,regenerate),url};
  return {...publicReading(row,score),url};
 }
 export async function pruneReadingBodies(db){

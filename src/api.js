@@ -233,7 +233,7 @@ export async function api(req,env,url,ctx){
    if(!/^[a-f0-9-]{36}$/i.test(String(raw.id||''))||!['lookup','manual','delete'].includes(raw.mode))throw Error('精讀摘要操作無效');
    const item=await env.DB.prepare('SELECT url,title FROM bookmarks WHERE id=?').bind(raw.id).first();
    if(!item)return json({error:'找不到書籤'},404);
-   const input={mode:raw.mode,url:item.url,...(typeof raw.content==='string'?{content:raw.content,complete:raw.complete===true}:{})};
+   const input={mode:raw.mode,url:item.url,regenerate:raw.mode==='manual'&&raw.regenerate===true,...(typeof raw.content==='string'?{content:raw.content,complete:raw.complete===true}:{})};
    if(raw.mode==='manual'&&raw.stream===true)return readingStreamResponse(env,input,ctx);
    return json({...await readingRequest(env,input,ctx),title:item.title});
   }

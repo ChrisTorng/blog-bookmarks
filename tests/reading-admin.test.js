@@ -75,3 +75,20 @@ test('reading administration page is access protected',async()=>{
  const html=await good.text();assert.match(html,/產生精讀摘要/);assert.match(html,/刪除精讀摘要/);assert.match(html,/\/bookmarks\/api\/admin\/reading/);
  const script=html.match(/<script type="module">([\s\S]+)<\/script>/)[1];assert.doesNotThrow(()=>new Function(script));
 });
+
+test('admin regeneration uses the same budget and retains current summary on inference failure',async t=>{
+ const {db,sql}=database();t.after(()=>sql.close());
+ const {item}=await create(db,{url:'https://example.org/short',title:'Report',summary:'Short summary',tags:['AI']});
+ let answer='第一份精讀',fail=false;
+ const env={DB:db,AUTH_MODE:'local',LOCAL_ADMIN_TOKEN:'bookmarks-local-test-secret-2026',AI:{run:async()=>{if(fail)throw Error('mock failure');return {response:answer,usage:{prompt_tokens:100,completion_tokens:10}};}}};
+ const post=async raw=>{const req=new Request('http://localhost/bookmarks/api/admin/reading',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer bookmarks-local-test-secret-2026'},body:JSON.stringify({id:item.id,...raw})});return (await api(req,env,new URL(req.url),{waitUntil(){}})).json();};
+ assert.equal((await post({mode:'manual',content:'完整文章正文。'.repeat(60),complete:true})).summary,'第一份精讀');
+ answer='第二份精讀';
+ assert.equal((await post({mode:'manual',regenerate:true})).summary,'第二份精讀');
+ fail=true;
+ const failed=await post({mode:'manual',regenerate:true});
+ assert.equal(failed.summary,'第二份精讀');assert.ok(failed.error);
+ const req=new Request('http://localhost/bookmarks/api/admin/'+item.id,{headers:{Authorization:'Bearer bookmarks-local-test-secret-2026'}});
+ const detail=await (await api(req,env,new URL(req.url),{waitUntil(){}})).json();
+ assert.equal(detail.reading.summary,'第二份精讀');assert.equal(detail.summary,'Short summary');
+});
