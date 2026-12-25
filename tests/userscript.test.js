@@ -383,6 +383,7 @@ test('one-click publication stays collapsed while pending and opens on success o
   const calls=[],renders=[];
   const handler=new Function('responses','calls','renders',`
    let pageItem=null,pageChecked=false,pageBusy=false,pageError='',pagePhase='',pageReady=false,retryPageAction=null,expanded=false,source='';
+   let secret='test-token';const GM_getValue=()=>secret;
    const render=()=>renders.push({expanded,pageBusy,pagePhase,status:pageItem?.status,pageError});
    const place=()=>{};const lookupReading=async()=>{};
    const trackedSource=async()=>null,currentUrl=()=>'https://example.com/article';
@@ -457,10 +458,29 @@ test('top-level userscript window proxy initializes reading management but real 
  const document={readyState:'loading',addEventListener(){}};
  const commands=[];
  const sandbox={top:main,self:main,addEventListener(){}};
- const start=win=>run(win,document,location,()=> 'test-token',()=>{throw Error('no request on startup');},name=>commands.push(name),()=>1);
+ const start=(win,token='test-token')=>run(win,document,location,()=> token,()=>{throw Error('no request on startup');},name=>commands.push(name),()=>1);
  start(sandbox);
+ assert.deepEqual(commands,['書籤管理：顯示／恢復']);
+ commands.length=0;
+ start(sandbox,'');
  assert.deepEqual(commands,['書籤管理：顯示／恢復']);
  commands.length=0;
  start({top:main,self:{},addEventListener(){}});
  assert.deepEqual(commands,[]);
+});
+
+test('missing bookmark Token leaves setup available without publishing or requesting an API',async()=>{
+ const reading=source.split('// BEGIN READING_INSIGHTS')[1].split('// END READING_INSIGHTS')[0];
+ const instrumented=reading.replace(/\}\)\(\);\s*$/, 'out.renderSetup=(actions,state)=>{pageActions=actions;pageState=state;renderPageActions();};out.publish=publishPage;})();');
+ const run=new Function('window','document','location','GM_getValue','GM_xmlhttpRequest','GM_registerMenuCommand','GM_openInTab','setInterval','out',instrumented);
+ const out={},opened=[],buttons=[];
+ const document={readyState:'loading',addEventListener(){},createElement(){return {addEventListener(_,fn){this.click=fn;}};}};
+ run({addEventListener(){}},document,new URL('https://example.org/article'),()=>'',()=>{throw Error('unexpected API request');},()=>{},url=>opened.push(url),()=>1,out);
+ const state={};
+ out.renderSetup({replaceChildren(){buttons.length=0;},append(button){buttons.push(button);}},state);
+ assert.match(state.textContent,/尚未設定書籤 Token/);
+ assert.deepEqual(buttons.map(b=>b.textContent),['設定書籤 Token ↗']);
+ buttons[0].click();
+ assert.deepEqual(opened,['https://hackernews.betacat.io/#blog-bookmarks-settings']);
+ await out.publish();
 });
