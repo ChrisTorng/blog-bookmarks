@@ -91,4 +91,7 @@ test('admin regeneration uses the same budget and retains current summary on inf
  const req=new Request('http://localhost/bookmarks/api/admin/'+item.id,{headers:{Authorization:'Bearer bookmarks-local-test-secret-2026'}});
  const detail=await (await api(req,env,new URL(req.url),{waitUntil(){}})).json();
  assert.equal(detail.reading.summary,'第二份精讀');assert.equal(detail.summary,'Short summary');
+ await post({mode:'delete'});
+ const deletedDetail=await (await api(req.clone(),env,new URL(req.url),{waitUntil(){}})).json();
+ assert.equal(deletedDetail.reading.summary,null);assert.equal(deletedDetail.summary,'Short summary');
 });
