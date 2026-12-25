@@ -15,7 +15,9 @@ class Element {
  }
  addEventListener(type,fn){this.listeners.set(type,fn);}
  click(){return this.listeners.get('click')?.();}
- append(...nodes){for(const node of nodes){this.children.push(node);node.parentElement=this;}}
+ get isConnected(){return this.tagName==='html'||!!this.parentElement?.isConnected;}
+ remove(){if(this.parentElement){this.parentElement.children=this.parentElement.children.filter(node=>node!==this);this.parentElement=null;}}
+ append(...nodes){for(const node of nodes){node.remove?.();this.children.push(node);node.parentElement=this;}}
  replaceChildren(...nodes){this.children=[];this.append(...nodes);}
  attachShadow(){return this.root=new Element('shadow');}
  setAttribute(k,v){this.attributes.set(k,v);}
@@ -204,4 +206,19 @@ test('delete removes only the deep summary and makes manual generation available
  assert.equal(c.readingRequests.at(-1).mode,'delete');
  assert.equal(c.retry.hidden,false);
  assert.equal(c.deleteReading.hidden,true);
+});
+
+test('a page hydration replacement restores the existing host and preserves click behavior',async()=>{
+ const c=install({answer:({mode})=>({value:{item:{id,status:mode==='status'?3:0,tags:['ai']},ready:true}})});
+ const parent=c.host.parentElement,shadow=c.host.root,maintenance=c.intervals.find(x=>x.ms===4000);
+ c.host.remove();assert.equal(c.host.isConnected,false);
+ maintenance.fn();assert.equal(c.host.isConnected,true);
+ assert.equal(c.host.root,shadow);assert.equal(parent.children.filter(node=>node===c.host).length,1);
+ maintenance.fn();assert.equal(parent.children.filter(node=>node===c.host).length,1);
+ c.toggle.click();await tick();assert.deepEqual(c.requests,['lookup','status']);
+ assert.equal(c.panel.hidden,false);
+ c.host.remove();maintenance.fn();assert.equal(c.host.isConnected,true);
+ assert.equal(c.panel.hidden,false);
+ c.close.click();c.host.remove();maintenance.fn();
+ assert.equal(c.host.style.values.get('display'),'none');
 });
