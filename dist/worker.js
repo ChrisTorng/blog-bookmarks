@@ -47707,28 +47707,28 @@ function publicReading(row, score = null) {
     reading_summary: current2 ? readingDisplay(row) : null,
     auto_expand: current2 && !!row.automatic,
     auto_eligible: row.summary_version !== DELETED_READING_VERSION && automaticReading(legacyMinutes(row), score),
-    generating: !current2 && !!row.lease_until && row.lease_until > iso(),
+    generating: !!row.lease_until && row.lease_until > iso(),
     error: row.error || null
   };
 }
 __name(publicReading, "publicReading");
-async function readingMetadata(db, urls) {
+async function readingMetadata(db, urls, includeSummary = false) {
   const list3 = [...new Set(urls.filter(Boolean))];
   if (!list3.length) return /* @__PURE__ */ new Map();
   const result = /* @__PURE__ */ new Map();
   for (let i2 = 0; i2 < list3.length; i2 += 50) {
     const batch = list3.slice(i2, i2 + 50);
-    const rows = await db.prepare("SELECT " + metaFields + " FROM article_reading WHERE url IN (" + batch.map(() => "?").join(",") + ")").bind(...batch).all();
+    const rows = await db.prepare("SELECT " + metaFields + (includeSummary ? ", summary, summary_hash, body_hash, summary_version" : "") + " FROM article_reading WHERE url IN (" + batch.map(() => "?").join(",") + ")").bind(...batch).all();
     for (const r of rows.results) result.set(r.url, { ...r, minutes: displayedMinutes(r) });
   }
   return result;
 }
 __name(readingMetadata, "readingMetadata");
 async function attachReading(db, items) {
-  const map2 = await readingMetadata(db, items.map((x) => x.normalized_url || x.url));
+  const map2 = await readingMetadata(db, items.map((x) => x.normalized_url || x.url), true);
   return items.map((x) => {
     const r = map2.get(x.normalized_url || x.url);
-    return { ...x, reading: r?.minutes != null ? { chars: r.chars, words: r.words, minutes: r.minutes, cjk: r.cjk, english: r.english, has_body: !!r.has_body && r.source === "browser" } : null };
+    return { ...x, reading: r?.minutes != null ? { chars: r.chars, words: r.words, minutes: r.minutes, cjk: r.cjk, english: r.english, has_body: !!r.has_body && r.source === "browser", summary: r.summary_version === READING_VERSION && r.summary_hash === r.body_hash ? r.summary : null } : null };
   });
 }
 __name(attachReading, "attachReading");
@@ -48004,12 +48004,12 @@ async function inferReading(env, system, text3, automatic, onProgress) {
   return answer.trim();
 }
 __name(inferReading, "inferReading");
-async function summarize(env, row, automatic, score, onProgress, ctx, onStage) {
-  if (row?.summary && row.summary_hash === row.body_hash && row.summary_version === READING_VERSION) return publicReading(row, score);
+async function summarize(env, row, automatic, score, onProgress, ctx, onStage, regenerate = false) {
+  if (!regenerate && row?.summary && row.summary_hash === row.body_hash && row.summary_version === READING_VERSION) return publicReading(row, score);
   if (!row?.body || !row.body_hash) return { ...publicReading(row, score), error: "\u672A\u53D6\u5F97\u5B8C\u6574\u6B63\u6587\uFF0C\u6216\u6587\u7AE0\u8D85\u904E\u55AE\u6B21\u8655\u7406\u4E0A\u9650\u3002" };
   if (!env.AI) return { ...publicReading(row, score), error: "Workers AI \u5C1A\u672A\u8A2D\u5B9A" };
   const lease = new Date(Date.now() + 3e5).toISOString();
-  const claim = await env.DB.prepare("UPDATE article_reading SET lease_until=?,error=NULL WHERE url=? AND body_hash=? AND (lease_until IS NULL OR lease_until<?) AND NOT (summary IS NOT NULL AND summary_hash IS body_hash AND summary_version IS ?) AND (?=0 OR summary_version IS NOT ?)").bind(lease, row.url, row.body_hash, iso(), READING_VERSION, automatic ? 1 : 0, DELETED_READING_VERSION).run();
+  const claim = await env.DB.prepare("UPDATE article_reading SET lease_until=?,error=NULL WHERE url=? AND body_hash=? AND (lease_until IS NULL OR lease_until<?) AND (?=1 OR NOT (summary IS NOT NULL AND summary_hash IS body_hash AND summary_version IS ?)) AND (?=0 OR summary_version IS NOT ?)").bind(lease, row.url, row.body_hash, iso(), regenerate ? 1 : 0, READING_VERSION, automatic ? 1 : 0, DELETED_READING_VERSION).run();
   if (!claim.meta?.changes) return publicReading(await rowFor(env.DB, row.url), score);
   const input2 = readingInput(row.body);
   try {
@@ -48050,6 +48050,8 @@ async function readingRequest(env, raw, ctx, onProgress, onStage) {
   const score = await readingScore(env.DB, url);
   let row = await rowFor(env.DB, url);
   const previousHash = row?.body_hash;
+  const regenerate = mode === "manual" && raw.regenerate === true;
+  if (regenerate && row?.lease_until && row.lease_until > iso()) return { ...publicReading(row, score), url };
   if (mode === "lookup") return { ...publicReading(row, score), url };
   if (mode === "delete") {
     if (row) {
@@ -48076,13 +48078,13 @@ async function readingRequest(env, raw, ctx, onProgress, onStage) {
   if (mode === "prepare" && !row?.body && !publicReading(row, score).summary) {
     return { ...publicReading(row, score), url };
   }
-  if (mode === "manual" && !row?.body && !publicReading(row, score).summary) {
+  if (mode === "manual" && !row?.body && (regenerate || !publicReading(row, score).summary)) {
     onStage?.("\u6B63\u5728\u64F7\u53D6\u5B8C\u6574\u6B63\u6587");
     const text3 = await fetchReadingText(url);
     if (text3) row = await storeBody(env.DB, url, text3, "web-html", true);
     else return { ...publicReading(row, score), url, error: "\u5C1A\u672A\u53D6\u5F97\u5B8C\u6574\u6B63\u6587\uFF1B\u8ACB\u958B\u555F\u539F\u6587\u4EE5 Tampermonkey \u64F7\u53D6\uFF0C\u6216\u7531\u7BA1\u7406\u9801\u8CBC\u4E0A\u5B8C\u6574\u6B63\u6587\u3002" };
   }
-  if (mode === "manual" || row?.summary_version !== DELETED_READING_VERSION && automaticReading(legacyMinutes(row), score)) return { ...await summarize(env, row, mode !== "manual", score, onProgress, ctx, onStage), url };
+  if (mode === "manual" || row?.summary_version !== DELETED_READING_VERSION && automaticReading(legacyMinutes(row), score)) return { ...await summarize(env, row, mode !== "manual", score, onProgress, ctx, onStage, regenerate), url };
   return { ...publicReading(row, score), url };
 }
 __name(readingRequest, "readingRequest");
@@ -48881,7 +48883,7 @@ async function api(req, env, url, ctx) {
       if (!/^[a-f0-9-]{36}$/i.test(String(raw.id || "")) || !["lookup", "manual", "delete"].includes(raw.mode)) throw Error("\u7CBE\u8B80\u6458\u8981\u64CD\u4F5C\u7121\u6548");
       const item = await env.DB.prepare("SELECT url,title FROM bookmarks WHERE id=?").bind(raw.id).first();
       if (!item) return json2({ error: "\u627E\u4E0D\u5230\u66F8\u7C64" }, 404);
-      const input2 = { mode: raw.mode, url: item.url, ...typeof raw.content === "string" ? { content: raw.content, complete: raw.complete === true } : {} };
+      const input2 = { mode: raw.mode, url: item.url, regenerate: raw.mode === "manual" && raw.regenerate === true, ...typeof raw.content === "string" ? { content: raw.content, complete: raw.complete === true } : {} };
       if (raw.mode === "manual" && raw.stream === true) return readingStreamResponse(env, input2, ctx);
       return json2({ ...await readingRequest(env, input2, ctx), title: item.title });
     }
