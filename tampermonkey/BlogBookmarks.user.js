@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.72
+// @version      0.5.73
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -39,7 +39,7 @@ const tmWebdiagControl = (function register(record) {
     let scope = 'unavailable', storage, page, navigationType;
     try {
         const root = window.top || window;
-        const topLevel = root === window;
+        const topLevel = root === window || root === window.self || root.document === document;
         // Accessing a cross-origin top URL throws; never guess its policy.
         page = topLevel ? location.href : root.location.href;
         storage = topLevel ? sessionStorage : root.sessionStorage;
@@ -97,7 +97,7 @@ const tmWebdiagControl = (function register(record) {
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
     return { enabled, read, save, choice, identity, validId, protectedId, fresh };
-})({"name":"Blog Bookmarks","version":"0.5.72","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.73","namespace":"https://christorng.idv.tw/","bundledIn":null});
 if (!tmWebdiagControl.enabled) return;
 // END TM SCRIPT VERSION REGISTRY
 
@@ -179,12 +179,13 @@ function preserveBookmarkMath(root) {
 }
 
 const bookmarkMoveChecks = new Map();
+function parseBookmarkUrl(value){try{return new URL(value);}catch{return null;}}
 
 function verifiedBookmarkMoves(urls, destination) {
- const target = URL.parse(destination);
+ const target = parseBookmarkUrl(destination);
  if (!target || target.protocol !== 'https:') return null;
  const candidates = [...new Set(urls)].filter(value => {
-  const from = URL.parse(value);
+  const from = parseBookmarkUrl(value);
   return from?.origin === target.origin && !from.username && !from.password && from.pathname.replace(/\/$/,'') !== target.pathname.replace(/\/$/,'');
  });
  if (!candidates.length || candidates.length>4) return null;
@@ -455,7 +456,7 @@ function manualBookmarkPageText() {
  const live=key=>Object.fromEntries(Object.entries(records(key)).filter(([,v])=>v&&
   Date.now()-Number(v.createdAt??v.capturedAt)<ttl&&Number(v.createdAt??v.capturedAt)<=Date.now()+60000&&idOK(v.id)));
  const canonical=value=>{try{const u=new URL(value);if(!/^https?:$/.test(u.protocol)||u.username||u.password)return '';u.hash='';return u.href;}catch{return '';}};
- const inFrame=!!window.top&&window!==window.top;
+ const inFrame=!!window.top&&window!==window.top&&window.self!==window.top;
  const viewer=location.hostname==='christorng.idv.tw'&&location.pathname==='/TampermonkeyScripts/IframeViewer.html';
  const sourceUrl=viewer?canonical(new URL(location.href).searchParams.get('url')):canonical(location.href);
  const frameChannel='blog-bookmarks:embedded-capture:v1';
@@ -560,7 +561,9 @@ function manualBookmarkPageText() {
  }
  function scan(){
   const revision=++scanRevision;
-  const jobs=Object.values(live(jobsKey)),here=articleIds(sourceUrl,true);
+  const jobs=Object.values(live(jobsKey));
+  if(!jobs.length){activate(null);return;}
+  const here=articleIds(sourceUrl,true);
   const matches=jobs.filter(j=>[...articleIds(j.url),...articleIds(j.source)].some(id=>here.has(id)));
   if(matches.length||viewer){activate(matches.length===1?matches[0]:null);return;}
   const moves=verifiedBookmarkMoves(jobs.flatMap(j=>[j.url,j.source]),sourceUrl);
@@ -701,7 +704,7 @@ function manualBookmarkPageText() {
 
 (() => {
     'use strict';
-    if ((window.top && window !== window.top) || new URL(location.href).hostname !== 'hackernews.betacat.io') return;
+    if ((window.top && window !== window.top && window.self !== window.top) || new URL(location.href).hostname !== 'hackernews.betacat.io') return;
     const ENDPOINT = 'https://christorng.idv.tw/bookmarks/api/ingest';
     const TOKEN_KEY = 'blog-bookmarks-ingest-token';
     const BUTTON_CLASS = 'tm-blog-bookmarks-save';
@@ -2819,7 +2822,7 @@ function manualBookmarkPageText() {
 // BEGIN READING_INSIGHTS
 (function readingInsights(){
  'use strict';
- if(window.top && window!==window.top)return;
+ if(window.top && window!==window.top && window.self!==window.top)return;
  if(typeof GM_getValue!=='function'||typeof GM_xmlhttpRequest!=='function')return;
  const secret=GM_getValue('blog-bookmarks-ingest-token','');
  if(!secret)return;
