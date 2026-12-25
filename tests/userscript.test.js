@@ -447,3 +447,20 @@ test('direct raster source sends only matching original OCR text on an explicit 
  click();
  assert.equal(store.has(resultsKey),false);
 });
+
+
+test('top-level userscript window proxy initializes reading management but real frames do not',()=>{
+ const reading=source.split('// BEGIN READING_INSIGHTS')[1].split('// END READING_INSIGHTS')[0];
+ const run=new Function('window','document','location','GM_getValue','GM_xmlhttpRequest','GM_registerMenuCommand','setInterval',reading);
+ const main={};
+ const location=new URL('https://example.org/article');
+ const document={readyState:'loading',addEventListener(){}};
+ const commands=[];
+ const sandbox={top:main,self:main,addEventListener(){}};
+ const start=win=>run(win,document,location,()=> 'test-token',()=>{throw Error('no request on startup');},name=>commands.push(name),()=>1);
+ start(sandbox);
+ assert.deepEqual(commands,['書籤管理：顯示／恢復']);
+ commands.length=0;
+ start({top:main,self:{},addEventListener(){}});
+ assert.deepEqual(commands,[]);
+});
