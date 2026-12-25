@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.73
+// @version      0.5.74
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -97,7 +97,7 @@ const tmWebdiagControl = (function register(record) {
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
     return { enabled, read, save, choice, identity, validId, protectedId, fresh };
-})({"name":"Blog Bookmarks","version":"0.5.73","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.74","namespace":"https://christorng.idv.tw/","bundledIn":null});
 if (!tmWebdiagControl.enabled) return;
 // END TM SCRIPT VERSION REGISTRY
 
@@ -1714,6 +1714,7 @@ function manualBookmarkPageText() {
         captureOriginalTitles();
         scan();
         restoreIntents();
+        if (location.hash === '#blog-bookmarks-settings') openSettings();
         const observer = new MutationObserver(records => {
             if (!touchesArticleLinks(records)||scanScheduled) return;
             scanScheduled = true;
@@ -2824,8 +2825,7 @@ function manualBookmarkPageText() {
  'use strict';
  if(window.top && window!==window.top && window.self!==window.top)return;
  if(typeof GM_getValue!=='function'||typeof GM_xmlhttpRequest!=='function')return;
- const secret=GM_getValue('blog-bookmarks-ingest-token','');
- if(!secret)return;
+ let secret=GM_getValue('blog-bookmarks-ingest-token','');
  const endpoint='https://christorng.idv.tw/bookmarks/api/ingest/reading';
  const jobsKey='blog-bookmarks:reading-jobs:v1';
  const ttl=2*60*60*1000;
@@ -2878,6 +2878,7 @@ function manualBookmarkPageText() {
   // Opening an article does not start deep-summary inference.
  }
  if(location.hostname==='hackernews.betacat.io'){
+  if(!secret)return;
   document.addEventListener('click',event=>{
    const link=event.target?.closest?.('article.post-item .post-title a.post-url');
    if(!link?.href)return;
@@ -2893,6 +2894,7 @@ function manualBookmarkPageText() {
   return;
  }
  if(location.hostname==='christorng.idv.tw'&&/^\/bookmarks\/admin(?:\/|$)/.test(location.pathname)){
+  if(!secret)return;
   window.addEventListener('blog-bookmarks:reading-open',event=>{
    const d=event.detail||{};queue(d.source,d.target);
   });
@@ -3034,6 +3036,8 @@ function manualBookmarkPageText() {
  function isPublished(){return [3,4].includes(pageItem?.status);}
  async function publishPage(){
   if(pageBusy)return;
+  secret=GM_getValue('blog-bookmarks-ingest-token','');
+  if(!secret){restorePanel();return;}
   pageBusy=true;pageError='';retryPageAction=null;expanded=false;pagePhase='查詢書籤';render();
   try{
    if(!pageChecked){source=await trackedSource()||currentUrl();acceptPage(await pageRequest('lookup'));}
@@ -3088,6 +3092,7 @@ function manualBookmarkPageText() {
   const label=['待閱讀','待處理','不公開','已公開','已推薦','延後處理'][status];
   pageState.textContent=pageBusy?'正在處理書籤（擷取、摘要、分類或儲存）…':pageError||(pageItem?label+' · '+(pageItem.tags||[]).join('、'):'尚未加入書籤');
   const add=(label,fn,disabled=false)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=pageBusy||disabled;b.addEventListener('click',fn);pageActions.append(b);};
+  if(!secret){pageState.textContent='尚未設定書籤 Token；請先設定後再操作。';add('設定書籤 Token ↗',()=>openTab('https://hackernews.betacat.io/#blog-bookmarks-settings'));return;}
   if(pageError){add(retryPageAction?'重試剛才的操作':'重試書籤處理',retryPageAction||(()=>void publishPage()));return;}
   if(!pageChecked){add('公開書籤',()=>void publishPage());return;}
   if(!pageItem){add('加入書籤 · 產生摘要與分類',()=>void publishPage());return;}
@@ -3367,6 +3372,7 @@ function manualBookmarkPageText() {
   icon.textContent=isPublished()?'●':pageItem?'○':pageError?'!':'?';
   icon.style.color=pageError?'#c43d32':isPublished()||pageItem?'#22a06b':'';
   icon.title=busy||data?.generating?(readingPhase||'正在產生精讀摘要'):lastError?'精讀摘要失敗：'+lastError:pageBusy?pagePhase:pageError?'處理失敗：'+pageError+'（按一下查看處理方式）':isPublished()?'已公開 · 檢視書籤':'按一下公開書籤';
+  if(!secret){icon.textContent='?';icon.title='尚未設定書籤 Token · 按一下設定';}
   icon.setAttribute('aria-label',icon.title);
   if(pageError||lastError&&!busy&&!data?.generating)icon.textContent='!';
   if(pageBusy&&!pageItem)icon.textContent='?';
@@ -3470,7 +3476,11 @@ function manualBookmarkPageText() {
  if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('書籤管理：顯示／恢復',restorePanel);
  function scan(){if(!started&&!host)void begin();}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',scan,{once:true});else scan();
- window.addEventListener('pageshow',scan);window.addEventListener('focus',scan);
+ window.addEventListener('pageshow',scan);window.addEventListener('focus',()=>{
+  const next=GM_getValue('blog-bookmarks-ingest-token','');
+  if(next!==secret){secret=next;if(host)render();}
+  scan();
+ });
  // Archive verification and client-rendered canonical links can appear late.
  let scans=0;const watch=setInterval(()=>{if(started||++scans>40){clearInterval(watch);return;}scan();},1500);
 })();
