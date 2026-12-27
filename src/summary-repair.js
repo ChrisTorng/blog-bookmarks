@@ -169,8 +169,9 @@ export async function commitArticleSummary(env,id,{content,description}) {
     try{const translated=await localizeMissingTitle(env.DB,env.AI,{...item,summary});if(translated)title=title_zh=translated;}
     catch(e){title_error=String(e.message||e);}
   }
-  const {title_original,url}=item;
-  return {id,summary,title,title_zh,title_error,saved:true,last_repair:{repaired_at,items:[{id,title,title_original,url,summary}]}};
+  const {url}=item;
+  const title_original=item.title_original||(title!==item.title?item.title:null);
+  return {id,summary,title,title_original,title_zh,title_error,saved:true,last_repair:{repaired_at,items:[{id,title,title_original,url,summary}]}};
 
 }
 

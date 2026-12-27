@@ -17,6 +17,7 @@ const shellServer=createServer((req,res)=>{
 await new Promise(resolve=>shellServer.listen(8789,'127.0.0.1',resolve));
 // This suite runs only the Bookmarks Worker. Cross-Worker behavior is exercised separately.
 const localConfig=JSON.parse(readFileSync('wrangler.jsonc','utf8'));
+delete localConfig.ai; // No live Workers AI calls in offline integration; inference mocked in title-translation.test.js.
 delete localConfig.services; // No cross-Worker service binding in isolated CI.
 writeFileSync(testConfig,JSON.stringify(localConfig,null,2));
 writeFileSync(devVars,'AUTH_MODE=local\nLOCAL_ADMIN_TOKEN='+password+'\nBLOG_SHELL_URL='+shellUrl+'\n');
@@ -38,6 +39,9 @@ try{
  }
  assert(ready,'Worker did not start: '+output.slice(-2500));
  assert.equal((await req('/bookmarks/api/admin/')).status,401);
+ const translatePath='/bookmarks/api/admin/title-translation/preview';
+ assert.equal((await req(translatePath,'POST',{title_original:'原始中文標題'},false)).status,401);
+ assert.deepEqual((await req(translatePath,'POST',{title_original:'原始中文標題'},true)).body,{title_zh:'原始中文標題',saved:false});
  assert.equal((await req('/bookmarks/api/')).body.total,0);
  const denied=await req('/bookmarks/api/ingest','POST',{url:'https://test.example/test',title:'denied'});
  assert.equal(denied.status,401);
