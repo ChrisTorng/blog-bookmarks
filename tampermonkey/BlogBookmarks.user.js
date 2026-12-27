@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.76
+// @version      0.5.77
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -97,7 +97,7 @@ const tmWebdiagControl = (function register(record) {
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
     return { enabled, read, save, choice, identity, validId, protectedId, fresh };
-})({"name":"Blog Bookmarks","version":"0.5.76","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.77","namespace":"https://christorng.idv.tw/","bundledIn":null});
 if (!tmWebdiagControl.enabled) return;
 // END TM SCRIPT VERSION REGISTRY
 
@@ -297,6 +297,23 @@ function structuredBookmarkText() {
 // Explicit capture fallback for non-semantic CMS layouts. Only the live DOM
 // is consulted; no publisher fetch or server-side content retrieval.
 
+function unwallSource(u){
+ if(u.hostname!=='unwall.app'||!/^\/[a-z0-9.-]+\.[a-z]+\//i.test(u.pathname))return '';
+ return 'https://'+u.pathname.slice(1)+u.search;
+}
+function unwallText(){
+ try{
+  const doc=document.querySelector('iframe[title="Article content"]')?.contentDocument;
+  if(!doc?.body||/verify you are human|request blocked|checking your browser|subscribe to continue reading/i.test(doc.body.innerText.slice(0,3500)))return '';
+  const root=doc.querySelector('article')||doc.querySelector('main')||doc.body;
+  const selector=root.querySelector('body-text')?'h1,h2,h3,body-text':'h1,h2,h3,p,blockquote:not(:has(p))';
+  const lines=[...root.querySelectorAll(selector)]
+   .filter(el=>!el.closest('nav,footer,aside,form,[hidden],[aria-hidden="true"]'))
+   .map(el=>el.innerText.trim()).filter(Boolean);
+  if(lines.filter(t=>t.length>=75).length<4)return '';
+  return lines.join('\n\n').slice(0,90000);
+ }catch{return '';}
+}
 // MSN renders cp-article through web components; cloning the light DOM loses its prose.
 function isMsnArticlePage(){
  return /(^|\.)msn\.com$/i.test(location.hostname)&&/\/ar-[^/]+\/?$/i.test(location.pathname);
@@ -541,6 +558,7 @@ function manualBookmarkPageText() {
   const ids=new Set([identity(value)]);
   try{
    const u=new URL(value);
+   if(unwallSource(u))ids.add(identity(unwallSource(u)));
    if(u.hostname==='web.archive.org'){
     const match=u.pathname.match(/https?:\/\/.+/);if(match)ids.add(identity(match[0]+u.search));
    }
@@ -602,6 +620,7 @@ function manualBookmarkPageText() {
  };
  const extract=(manual=false)=>{
   if(directImage||!document.body||isChallenge())return null;
+  if(location.hostname==='unwall.app'){const text=unwallText();return text?{text}:null;}
   if(viewer){const root=document.getElementById('iframe-viewer-content');if(!root||document.getElementById('iframe-viewer-status'))return null;const text=extractEmbedded(root,manual);return text?{text}:null;}
   const msn=msnBookmarkArticleText(manual);
   if(msn!==null)return msn?{text:msn}:null;
@@ -629,7 +648,7 @@ function manualBookmarkPageText() {
   return best;
  };
  const requestFrame=manual=>{
-  if(viewer||isMsnArticlePage())return false;
+  if(viewer||location.hostname==='unwall.app'||isMsnArticlePage())return false;
   const frames=[...document.querySelectorAll('iframe')].map(frame=>{
    if(!frame.contentWindow||!frame.getAttribute?.('src'))return {frame,area:0};
    try{const u=new URL(frame.getAttribute('src'),location.href);if(!/^https?:$/.test(u.protocol)||/(^|\.)(youtube\.com|youtube-nocookie\.com|vimeo\.com|google\.com|recaptcha\.net|doubleclick\.net)$/.test(u.hostname))return {frame,area:0};}catch{return {frame,area:0};}
@@ -826,6 +845,7 @@ function manualBookmarkPageText() {
     function sourceAndTarget(input) {
         const url = normalize(input);
         const parsed = new URL(url);
+        if(parsed.hostname==='unwall.app'&&unwallSource(parsed))return {url:normalize(unwallSource(parsed)),redirect_url:url};
         // Article lists may already point to an archive entry point. Retain both.
         if (parsed.hostname === 'web.archive.org') {
             const match = parsed.pathname.match(/^\/(?:web\/[^/]+\/)?(https?:\/\/.*)$/i);
@@ -2885,6 +2905,7 @@ function manualBookmarkPageText() {
    let original=link.href;
    try {
     const u=new URL(link.href);
+    if(unwallSource(u))original=unwallSource(u);
     if(u.hostname==='web.archive.org'){const m=u.pathname.match(/https?:\/\/.+/);if(m)original=m[0]+u.search;}
     if(archive(u.hostname)&&u.searchParams.get('url'))original=u.searchParams.get('url');
     if(/^nitter\./.test(u.hostname)&&/\/status\/\d+/.test(u.pathname))original='https://x.com'+u.pathname;
@@ -2902,8 +2923,8 @@ function manualBookmarkPageText() {
  }
  // Public pages of our own blog are never external reading targets.
  if(['christorng.idv.tw','blog-staging.christorng.idv.tw'].includes(location.hostname) && !(location.hostname==='christorng.idv.tw'&&location.pathname==='/TampermonkeyScripts/IframeViewer.html'))return;
- const currentUrl=()=>location.hostname==='christorng.idv.tw'&&location.pathname==='/TampermonkeyScripts/IframeViewer.html'
-  ?norm(new URL(location.href).searchParams.get('url')):norm(location.href);
+ const currentUrl=()=>unwallSource(new URL(location.href))|| (location.hostname==='christorng.idv.tw'&&location.pathname==='/TampermonkeyScripts/IframeViewer.html'
+  ?norm(new URL(location.href).searchParams.get('url')):norm(location.href));
  function candidateIds(){
   const ids=new Set([identity(currentUrl())]);
   try{
@@ -2954,6 +2975,7 @@ function manualBookmarkPageText() {
   return '';
  }
  function extract(manual=false,maxBody=160000){
+  if(location.hostname==='unwall.app')return unwallText().slice(0,maxBody);
   if(!document.body||(!manual&&document.body.querySelector('input[type="password"]')))return '';
   if(/^(?:just a moment|attention required|verify you are human|access denied|checking your browser|security verification|安全驗證)/i.test(document.title))return '';
   const pageText=(document.body.textContent||'').slice(0,4000);
