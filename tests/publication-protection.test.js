@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {needsLocalizedTitle,localizeMissingTitle} from '../src/title-translation.js';
 import {DatabaseSync} from 'node:sqlite';
 const data=readFileSync(new URL('../src/data.js',import.meta.url),'utf8');
 const api=readFileSync(new URL('../src/api.js',import.meta.url),'utf8');
@@ -12,7 +13,7 @@ function fixture(stage){
  const db={prepare(sql){return {bind(...values){return {first:async()=>sqlite.prepare(sql).get(...values),run:async()=>({meta:{changes:sqlite.prepare(sql).run(...values).changes}})};}};}};
  const get=async()=>{const row=sqlite.prepare('SELECT * FROM bookmarks WHERE id=?').get('x');return {...row,status:row.stage===1&&row.deferred===1?5:row.stage,tags:['AI'],references:[]};};
  const validate=raw=>({...raw,summary:String(raw.summary??'').trim()||null,redirect_url:raw.redirect_url??null,title_original:raw.title_original??null,title_zh:raw.title_zh??null,image_url:raw.image_url??null});
- const patch=new Function('get','needsSummaryRepair','validate','replaceTags','translatedBookmarkSlug','ensureSlug',source+';return patch;')(get,s=>!String(s??'').trim(),validate,async()=>{},async()=>'',async()=>{});
+ const patch=new Function('get','needsSummaryRepair','validate','replaceTags','translatedBookmarkSlug','ensureSlug','needsLocalizedTitle','localizeMissingTitle',source+';return patch;')(get,s=>!String(s??'').trim(),validate,async()=>{},async()=>'',async()=>{},needsLocalizedTitle,localizeMissingTitle);
  return {db,sqlite,get,patch:raw=>patch(db,'x',raw)};
 }
 test('public summary changes cannot clear, but valid edits and explicit unpublish are allowed',async()=>{

@@ -1,3 +1,4 @@
+import {needsLocalizedTitle,localizeMissingTitle} from './title-translation.js';
 import { CLASSIFIER_MODEL } from './classify.js';
 import { isSummaryCommentary, needsSummaryRepair } from './metadata.js';
 export { needsSummaryRepair } from './metadata.js';
@@ -163,8 +164,13 @@ export async function commitArticleSummary(env,id,{content,description}) {
       ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`).bind(lastRepairKey,repaired_at,id)
   ]);
   if(!update.meta.changes)throw Error('摘要已被其他操作更新，請重新整理');
-  const {title,title_original,url}=item;
-  return {id,summary,saved:true,last_repair:{repaired_at,items:[{id,title,title_original,url,summary}]}};
+  let title_zh=item.title_zh,title_error=null,title=item.title;
+  if(env.AI&&needsLocalizedTitle(item)){
+    try{const translated=await localizeMissingTitle(env.DB,env.AI,{...item,summary});if(translated)title=title_zh=translated;}
+    catch(e){title_error=String(e.message||e);}
+  }
+  const {title_original,url}=item;
+  return {id,summary,title,title_zh,title_error,saved:true,last_repair:{repaired_at,items:[{id,title,title_original,url,summary}]}};
 
 }
 

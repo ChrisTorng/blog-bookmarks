@@ -2,6 +2,7 @@ import { bookmarkWindow } from './bookmark-window.js';
 import { preferredRedirect, primaryUrl, REDIRECT_TITLE_KEY } from './redirect.js';
 import { ensureSlug, translatedBookmarkSlug } from './slug.js';
 import { needsSummaryRepair } from './metadata.js';
+import {needsLocalizedTitle,localizeMissingTitle} from './title-translation.js';
 import { attachPublicReading } from './reading-format.js';
 // Recommendation and edit times must never move an already published entry.
 const publicStamp = `CASE WHEN b.stage>=3 THEN COALESCE(b.published_at,b.created_at) ELSE b.created_at END`;
@@ -277,7 +278,7 @@ export async function applyDeferredClassification(db,id,initial,inferred){
   return true;
 }
 export async function patch(db,id,raw,hasNoteReference,ai=null) {
-  const current=await get(db,id,true);if(!current)return null;
+  let current=await get(db,id,true);if(!current)return null;
   // Internal, non-serializing marker avoids an extra D1 read just for cache invalidation.
   const markPreviousVisibility = value => {
     if (value) Object.defineProperty(value,'_wasPublic',{value:current.status>=3,enumerable:false});
@@ -300,6 +301,17 @@ export async function patch(db,id,raw,hasNoteReference,ai=null) {
     throw new Error('摘要空白或來源無效，請先補上或貼全文重新摘要');
   if(desired>=3 && desired<=4 && !finalTags.some(tag=>String(tag).toLowerCase()!=='default'))
     throw new Error('公開或推薦必須先選擇至少一個分類');
+  // Old browser captures may have only the untranslated DOM title. Localize
+  // before first publication, without altering a deliberately edited title.
+  // The CAS prevents a slow inference overwriting a concurrent manual edit.
+  if(ai && [3,4].includes(desired) && 'status' in raw && needsLocalizedTitle(current)
+      && (!raw.title_zh || raw.title_zh===current.title)){
+    await localizeMissingTitle(db,ai,current);
+    current=await get(db,id,true);
+    if(!current||needsLocalizedTitle(current))throw Error('中文標題尚未產生，請重試或在編輯中翻譯標題');
+    if('title_zh' in raw||'title' in raw)raw={...raw,title_zh:current.title_zh,title:current.title};
+  }
+  if(needsLocalizedTitle(current)&&raw.title_zh===current.title)raw={...raw,title_zh:null};
   // Translate before modifying the stage, so AI failure cannot leave a public
   // record without its permalink. This runs only on first publication.
   const sourceTitle=String(raw.title_original||current.title_original||raw.title||current.title||'');

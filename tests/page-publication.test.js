@@ -13,7 +13,7 @@ function harness(initial){
  const safeArticleUrl=s=>s.startsWith('https://');
  const normalizeImageUrl=s=>s||null;
  const sourceTags=()=>[],mergeBookmarkTags=(a,b)=>[...new Set([...a,...b])];
- const CLASSIFIER_MODEL='test';
+ const translateBookmarkTitle=async()=> '中文標題';
  const recordClassifierFeedback=async()=>{},refreshRedirectTitle=()=>{},invalidateAfterWrite=async()=>{};
  const autoCompleteImage=async()=>({saved:false});
  ${code}

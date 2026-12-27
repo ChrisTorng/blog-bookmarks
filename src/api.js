@@ -1,6 +1,6 @@
 import { bookmarkWindow } from './bookmark-window.js';
 import {isAdmin,safeOrigin,sameToken} from './auth.js';
-import {suggestBookmarkTags,mergeBookmarkTags,CLASSIFIER_MODEL,CLASSIFIER_VERSION} from './classify.js';
+import {suggestBookmarkTags,mergeBookmarkTags,CLASSIFIER_VERSION} from './classify.js';
 import {bulkStatus,updateTags} from './ingest.js';
 import {review,invalidSummary} from './metadata.js';
 import {safeArticleUrl} from './auto-summary.js';
@@ -15,6 +15,7 @@ import {validIngestToken,rotateIngestToken} from './token.js';
 import {list,get,byUrl,create,patch,remove,tagsList,renameTag,reviewWindow,createAndAttachTag,normalizeImageUrl,publicTagsList,deferredClassifierPrefix,applyDeferredClassification} from './data.js';
 import {bookmarkArticleHtml,bookmarkPermalink} from './public-content.js';
 import {relatedNoteHtml} from './note-references.js';
+import {needsLocalizedTitle,translateBookmarkTitle,localizeMissingTitle} from './title-translation.js';
 import {cacheRedirectTitle} from './redirect-title.js';
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 // A public bookmark may also appear in Notes/RSS; invalidate both Workers.
@@ -104,6 +105,7 @@ export async function retryDeferredClassifications(env){
 function queueNewEnrichment(env,ctx,saved){
  if(saved.alreadyExists)return;
  refreshRedirectTitle(env,ctx,saved.item);
+ if(env.AI&&ctx?.waitUntil&&needsLocalizedTitle(saved.item))ctx.waitUntil(localizeMissingTitle(env.DB,env.AI,saved.item).then(async title=>{if(title&&(await get(env.DB,saved.item.id,true))?.status>=3)await invalidateAfterWrite(env,ctx);}).catch(e=>console.warn('Bookmark title translation failed',String(e))));
  if(!saved.item.image_url&&ctx?.waitUntil)ctx.waitUntil(autoCompleteImage(env,saved.item).catch(e=>console.warn('New bookmark image enrichment failed',String(e))));
  if(ctx?.waitUntil&&(env.AI||needsSummaryRepair(saved.item.summary)))ctx.waitUntil(autoReviewNewSummary(env,saved.item).catch(e=>console.warn('New bookmark summary review failed',String(e))));
 }
@@ -178,16 +180,7 @@ async function pageIngest(env,raw,ctx) {
  // Cache the entire verified article before inference, so an AI failure still
  // leaves both the draft bookmark and the source available for manual repair.
  await readingRequest(env,{mode:'store',url:existing.url,content,complete:true},ctx);
- const translate=async()=>{
-  if(/[\u3400-\u9fff]/.test(original))return original;
-  const response=await env.AI.run(CLASSIFIER_MODEL,{
-   messages:[{role:'system',content:'將文章標題翻譯為台灣繁體中文。保留專有名詞，只輸出譯文，不加引號或解說。'},{role:'user',content:original}],
-   temperature:0,max_tokens:220,chat_template_kwargs:{enable_thinking:false}
-  });
-  const value=String(response?.choices?.[0]?.message?.content??response?.response??'').trim();
-  if(!value||value.length>500||!/[\u3400-\u9fff]/.test(value))throw Error('中文標題產生失敗，請重試');
-  return value;
- };
+ const translate=()=>translateBookmarkTitle(env.AI,original,existing?.summary);
  if(!env.AI)throw Error('Workers AI 尚未設定');
  const [summary,title_zh]=await Promise.all([
   existing&&!needsSummaryRepair(existing.summary)?existing.summary:summarizeSubmittedArticle(env,candidate,content,85000),
@@ -311,11 +304,23 @@ export async function api(req,env,url,ctx){
     }
     return json({id:body.id,summary:null,saved:true});
   }
+  if(p==='/bookmarks/api/admin/title-translation/preview' && req.method==='POST'){
+    const body=await input(req);
+    const item=body.id?await get(env.DB,body.id,true):null;
+    if(body.id&&!item)return json({error:'書籤不存在'},404);
+    return json({title_zh:await translateBookmarkTitle(env.AI,body.title_original||item?.title_original||item?.title,body.summary??item?.summary),saved:false});
+  }
   if(p==='/bookmarks/api/admin/summary-repair/preview' && req.method==='POST'){
     const body=await readSubmittedContent(req);
     const item=await get(env.DB,body.id,true);
     if(!item)return json({error:'書籤不存在'},404);
-    return json({summary:await summarizeSubmittedArticle(env,item,body.content),saved:false});
+    const summary=await summarizeSubmittedArticle(env,item,body.content);
+    let title_zh=null,title_error=null;
+    if(needsLocalizedTitle(item)){
+     try{title_zh=await translateBookmarkTitle(env.AI,item.title_original||item.title,summary);}
+     catch(e){title_error=String(e.message||e);}
+    }
+    return json({summary,title_zh,title_error,saved:false});
   }
   if(p==='/bookmarks/api/admin/reference/lookup' && req.method==='POST'){
     return json(await lookupReference(await input(req)));
