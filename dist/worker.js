@@ -47234,8 +47234,9 @@ async function commitArticleSummary(env, id, { content, description }) {
       title_error = String(e.message || e);
     }
   }
-  const { title_original, url } = item;
-  return { id, summary, title, title_zh, title_error, saved: true, last_repair: { repaired_at, items: [{ id, title, title_original, url, summary }] } };
+  const { url } = item;
+  const title_original = item.title_original || (title !== item.title ? item.title : null);
+  return { id, summary, title, title_original, title_zh, title_error, saved: true, last_repair: { repaired_at, items: [{ id, title, title_original, url, summary }] } };
 }
 __name(commitArticleSummary, "commitArticleSummary");
 async function readSubmittedContent(req, { allowDescription = false } = {}) {
