@@ -66,13 +66,61 @@ var INTERNET_ARCHIVE_HOSTS = /* @__PURE__ */ new Set([
   "www.theverge.com",
   "www.washingtonpost.com"
 ]);
+var X_VIEWERS = ["lightbrd.com", "twstalker.com"];
+var X_SOURCE_HOSTS = /* @__PURE__ */ new Set(["x.com", "twitter.com", "www.x.com", "www.twitter.com"]);
+var X_READER_HOSTS = /* @__PURE__ */ new Set([
+  ...X_VIEWERS,
+  "www.lightbrd.com",
+  "www.twstalker.com",
+  "nitter.tiekoetter.com",
+  "nitter.meowing.monster",
+  "xnologin.com",
+  "shitter.thepixora.com"
+]);
+function xPost(input2) {
+  try {
+    const u = new URL(input2);
+    if (!["https:", "http:"].includes(u.protocol) || u.port || u.username || u.password || !(X_SOURCE_HOSTS.has(u.hostname) || X_READER_HOSTS.has(u.hostname))) return null;
+    const m = u.pathname.match(/^\/([A-Za-z0-9_]+)\/status\/(\d+)(?:\/|$)/);
+    return m ? { user: m[1], id: m[2], path: "/" + m[1] + "/status/" + m[2], reader: X_READER_HOSTS.has(u.hostname) } : null;
+  } catch {
+    return null;
+  }
+}
+__name(xPost, "xPost");
+var samePost = /* @__PURE__ */ __name((a, b) => a && b && a.id === b.id && a.user.toLowerCase() === b.user.toLowerCase(), "samePost");
+var unwallDomains = new Set("11freunde.de 20minutes.fr 20minutos.es 21news.be 24heures.ch 360dx.com 4029tv.com 404media.co 60millions-mag.com 9to5google.com 9to5mac.com 9to5toys.com aachener-zeitung.de aamulehti.fi aargauerzeitung.ch abajournal.com abc.es abc.net.au abcmais.com abendblatt.de abendzeitung-muenchen.de abovethelaw.com abqjournal.com abril.com.br acadienouvelle.com actu-environnement.com actu.fr ad.nl adage.com addisonindependent.com adelaidenow.com.au adformatie.nl adn.com adweek.com aefinfo.fr aerokurier.de aerztezeitung.de afr.com africaintelligence.com africaintelligence.fr aftenposten.no aftermath.site aftonbladet.se aip.org airmail.news aisnenouvelle.fr ajc.com al-monitor.com al.com algonquinbeyond.com aljazeera.com allafrica.com allgaeuer-zeitung.de allgemeine-zeitung.de alternatives-economiques.fr amarillo.com ambito.com americanaffairsjournal.org americanbanker.com americanpurpose.com americastestkitchen.com anandabazar.com aoc.media apnews.com apollo-magazine.com app.com ara.cat arabalears.cat arabianbusiness.com architecturaldigest.com arcinfo.ch argaam.com argusleader.com arkansasonline.com arstechnica.com artforum.com artnet.com artsprofessional.co.uk as.com as.es asahi.com asia.nikkei.com atavist.com athensreviewofbooks.com atlantico.fr augsburger-allgemeine.de augustachronicle.com australianjewishnews.com auto-motor-und-sport.de auto-swiat.pl autocar.co.uk autofinancenews.net autohebdo.de autohebdo.fr autohebdo.it autohebdo.jp autohebdo.nl autohebdo.pl autohebdof1.com automobilwoche.de autonews.com autoplus.fr autosport.com axios.com azcentral.com backpacker.com balkaninsight.com baltimoresun.com bangkokpost.com barandbench.com barrons.com baseballamerica.com battlecreekenquirer.com bauernzeitung.ch bazonline.ch bbc.co.uk bbc.com bd.nl beauxarts.com beleggersbelangen.nl belfasttelegraph.co.uk bendigoadvertiser.com.au benzinga.com beobachter.ch berliner-zeitung.de berlingske.dk bernerzeitung.ch betamtb.com betternutrition.com betterprogramming.pub bhaskar.com bicycling.com bienpublic.com bilan.ch bild.de billboard.com bisnow.com bizjournals.com bizwest.com blick.ch bloomberg.com bm-online.de bnd.com bndestem.nl boersen-zeitung.de bonappetit.com bonasavoir.ch bookriot.com booksandpublishing.com.au bordermail.com.au boredpanda.com boston.com bostonglobe.com bostonherald.com bostonmagazine.com bote.ch brainly.com brandonsun.com braunschweiger-zeitung.de bremgarterbezirksanzeiger.ch brisbanetimes.com.au britannica.com brusselstimes.com bt.no btc-echo.de buffalonews.com bulletinquotidien.fr burlingtonfreepress.com business-standard.com businessam.be businessdailyafrica.com businessday.co.za businessdesk.co.nz businessgreen.com businessinsider.com businessinsider.com.pl businessinsider.de businessinsider.jp businessinsider.nl businesslive.co.za businessoffashion.com businesspost.ie businesstimes.com.sg businesstoday.in buzzfeed.com buzzfeednews.com cadenaser.com cafe.com cairnspost.com.au calgaryherald.com cambiocolombia.com canarias7.es canberratimes.com.au cannabiz.com.au cantonrep.com capecodtimes.com capital.bg capital.de capital.fr capitalaberto.com.br capitalgazette.com caravanmagazine.in cardiologie-pratique.com cargofacts.com cartacapital.com.br catholicherald.co.uk causeur.fr cbsnews.com cdt.ch cen.acs.org centralwesterndaily.com.au centrepresseaveyron.fr cerveauetpsycho.fr challenges.fr charentelibre.fr charliehebdo.fr charlotteobserver.com chicago.suntimes.com chicagobusiness.com chicagotribune.com chieftain.com chillicothegazette.com christianitytoday.com chronicle.com chunichi.co.jp churchtimes.co.uk cicero.de cincinnati.com citywire.com clareecho.ie clarin.com clarionledger.com cleaneatingmag.com cleveland.com climatechangenews.com climbing.com cmjornal.pt cnbc.com cnn.com cntraveler.com cnv-medien.de codesports.com.au coloradoan.com coloradopolitics.com columbian.com columbiatribune.com commentary.org commercialappeal.com commercialobserver.com commercialtyrebusiness.com computerweekly.com connaissancedesarts.com connexionfrance.com cope.es cornwallreports.co.uk correiodopovo.com.br corren.se correofarmaceutico.com corriere.it corriereadriatico.it corrieredellosport.it cosmopolitan.com cosmopolitan.fr countryliving.com courant.com courier-journal.com couriermail.com.au courrier-picard.fr courrierinternational.com craftscouncil.org.uk crainscleveland.com crainsdetroit.com crainsgrandrapids.com crainsnewyork.com crikey.com.au cronista.com crusoe.com.br csmonitor.com cspdailynews.com ctinsider.com ctpost.com curbed.com cw.com.tw cyclingnews.com dagen.no dagensmedicin.se dagsavisen.no dailyadvertiser.com.au dailycaller.com dailyherald.com dailyliberal.com.au dailymail.co.uk dailymail.com dailymaverick.co.za dailypress.com dailyrecord.co.uk dailysabah.com dailysceptic.org dailystar.co.uk dailytelegraph.com.au dallasnews.com dasinvestment.com dawn.com daytondailynews.com deadline.com decanter.com defector.com deia.eus delawareonline.com delish.com democratandchronicle.com demorgen.be denhaagcentraal.net denik.cz denikn.cz dennikn.sk denvergazette.com denverpost.com derbund.ch derfreiaemter.ch derpatriot.de derstandard.at desertsun.com desmoinesregister.com destentor.nl detroitnews.com df.cl dhnet.be di.se diabeteshealth.co.in diariocordoba.com diariocorreo.pe diariodemallorca.es diariodenavarra.es diariodesevilla.es diariodonordeste.verdesmares.com.br diariomedico.com diariosur.es diariovasco.com die-tagespost.de diegruene.ch diepresse.com digiday.com digiday.jp diplomatique.org.br discovermagazine.com dispatch.com dk-online.de dn.no dn.pt dn.se dna.fr dnevnik.bg document.no doorbraak.be drapersonline.com dronedj.com dvhn.nl dwell.com e24.no eadt.co.uk eastbaytimes.com eastwest.eu eater.com echo-online.de echoancenis.fr echoduberry.fr economictimes.com economictimes.indiatimes.com economist.com ecran-total.fr ed.nl editorialedomani.it edmontonjournal.com edweek.org ekuriren.se elcomercio.es elcomercio.pe elconfidencial.com elcorreo.com eldeber.com.bo eldia.es eldiario.es eldiarioar.com eldiariomontanes.es eleconomista.com.ar eleconomista.es electrek.co elespanol.com elespectador.com elfinancierocr.com elindependiente.com elle.com elle.fr elledecor.com elmercurio.com elmundo.es elnacional.com elnortedecastilla.es elnuevoherald.com elobservador.com.uy elpais.com elpais.com.uy elpais.es elperiodico.com elpuntavui.cat eltiempo.com eltribuno.com eluniversal.com.mx eluniverso.com em.com.br emma.de endpoints.news energeia.nl energyvoice.com engadget.com engineersireland.ie english.hani.co.kr enotes.com enterprisenews.com entrepreneur.com epaper.indiatimes.com epe.es epicurious.com epoch.org.il escapecollective.com espn.com esprit.presse.fr esquire.com estadao.com.br estrepublicain.fr eurogamer.net euroinvestor.dk euromoney.com euronews.com european-rubber-journal.com eurotransport.de eveningsun.com eviemagazine.com exame.com examiner.com.au expansion.com express.co.uk expressen.se expressnews.com expresso.pt falter.at farmersjournal.ie farodevigo.es fastcompany.com faz.net femmesdaujourdhui.be fieldandstream.com filmcomment.com finainews.com finance.si financialexpress.com financialpost.com firstthings.com flair.be flair.nl flamman.se floridatoday.com flugrevue.de flz.de fmrmagazine.com fnarena.com fnlondon.com focusplus.de fokus.se football-italia.net forbes.com forbes.pl forbes.sk forbes.ua foreignaffairs.com foreignpolicy.com fortune.com foxbusiness.com foxnews.com fr.de fraenkischertag.de franc-tireur.fr freep.com freiepresse.de freitag.de fresnobee.com frieze.com ft.com ftm.eu ftm.nl fuw.ch ga.de gainesville.com gauchazh.clicrbs.com.br gaytimes.com gazetadopovo.com.br gazette.com gazzetta.it gbnews.com gea.de geelongadvertiser.com.au gelderlander.nl gelocal.it genomeweb.com geo.de gestion.pe glassdoor.com glitz.paris globes.co.il globo.com glossy.co gocomics.com goerie.com goettinger-tageblatt.de goldcoastbulletin.com.au golem.de golf.com goodhousekeeping.com gothamcity.ch gothamcity.fr gothamist.com goupstate.com gplanet.co.il gq.com gramophone.co.uk grandprix.info granta.com grassrootsmotorsports.com greenbaypressgazette.com greenvilleonline.com groene.nl ground.news grubstreet.com gruporeforma.com gulfcoastnewsnow.com gulfnews.com gutepillen-schlechtepillen.de gva.be haaretz.co.il haaretz.com haarlemsdagblad.nl halifaxherald.com haller-kreisblatt.de handelsblatt.com handelszeitung.ch harpers.org harpersbazaar.com hartenergy.com hartfordbusiness.com harzkurier.de hautanjou.fr hawaiitribune-herald.com haz.de hbook.com hbr.org hbrtaiwan.com hbvl.be hcn.org hd.se heatmap.news heidi.news heise.de henleystandard.co.uk heraldnews.com heraldo.es heraldsun.com.au heraldtribune.com hillsdale.net hilltimes.com himalmag.com hindustantimes.com historischnieuwsblad.nl historyextra.com historytoday.com hln.be hochparterre.ch hola.com honest-broker.com hotnews.ro housebeautiful.com houstonchronicle.com hoy.es hpdetijd.nl hs.fi hsfo.dk hsj.co.uk huffingtonpost.co.uk huffingtonpost.com huffingtonpost.it huffpost.com huisartsvandaag.nl humanite.fr humo.be hurriyetdailynews.com iai.tv ibj.com ideal.es idnes.cz idowa.de if.com.au iflr.com iflscience.com igen.fr ign.com ikz-online.de ilfattoquotidiano.it ilfoglio.it ilgazzettino.it ilgiorno.it ilglobo.com illawarramercury.com.au ilmanifesto.it ilmattino.it ilmessaggero.it ilrestodelcarlino.it ilsecoloxix.it ilsole24ore.com iltelegrafolivorno.it iltirreno.it impactalpha.com impactloop.com impactloop.se inc.com inc42.com independent.co.uk independent.ie indianexpress.com indiatoday.in indystar.com inews.co.uk infolibre.es informacion.es infzm.com inquirer.com inscript.me insidehighered.com insideindianabusiness.com insidermonkey.com insiderwire.com insights.citeline.com intelligenceonline.com intelligenceonline.fr intelligentinvestor.com.au interestingengineering.com internationalepolitik.de internationalinvestment.net internationaltaxreview.com internazionale.it investing.com investmentnews.com investmentweek.co.uk investors.com investorschronicle.co.uk ipe.com ipolitics.ca iraqoilreport.com irishexaminer.com irishmirror.ie irishnews.com irishtimes.com is.fi italian.tech italiaoggi.it jacksonville.com jacobin.com jacobin.de japantimes.co.jp jazzwise.com jerseyeveningpost.com jewishinsider.com jgnt.co joc.com jornaldocomercio.com journaldemillau.fr journaldemontreal.com journaldequebec.com journaldunet.com journalnow.com journalstar.com jpost.com jsonline.com kalkinemedia.com kansas.com kansascity.com kathimerini.gr kcci.com kcra.com kentucky.com ketv.com key.aero keymilitary.com keymodelworld.com kinotico.es kitsapsun.com kleinezeitung.at kmbc.com kn-online.de knack.be knoxnews.com koat.com koco.com kommersant.ru komputerswiat.pl koreaherald.com koreatimes.co.kr krautreporter.de kristeligt-dagblad.dk ksbw.com ksta.de ktipp.ch kurier.at kw.be kyivpost.com la-croix.com labusinessjournal.com lacote.ch ladepeche.fr ladiaria.com.uy lagaceta.com.ar lagazettedemontpellier.fr lagazettedenimes.fr lalettre.fr lalibre.be lalsace.fr lamanchelibre.fr lamontagne.fr lanacion.com.ar lanazione.it lance.com.br lanouvellerepublique.fr lansingstatejournal.com lanuovasardegna.it lapost.com lapresse.ca laprovincia.es larazon.es lardennais.fr larenaissancehebdo.fr larep.fr larepublica.co larepubliquedespyrenees.fr largus.fr larioja.com lasegunda.com lasemainedespyrenees.fr lasprovincias.es lastampa.it lasvegasadvisor.com lasvegassun.com lataco.com latercera.com latimes.com lavanguardia.com lavenir.net laverdad.es lavialibera.it lavoixdelain.fr lavoixdunord.fr lavoz.com.ar lavozdegalicia.es lavozdigital.es law.com lc.nl le-pays.fr le1hebdo.fr lebanonlocalnews.com leberry.fr lecho.be lechorepublicain.fr lecourriercauchois.fr lecourrierdelamayenne.fr lecourrierdesstrateges.fr ledauphine.com ledevoir.com lefigaro.fr legalbites.in legrandcontinent.eu lehighvalleylive.com leidschdagblad.nl lejdc.fr lejdd.fr lejsl.com lemagit.fr lemessager.fr lemonde.fr lenordvaudois.ch lenouveleconomiste.fr lenouvelliste.ch leparisien.fr lepoint.fr lepopulaire.fr leprogres.fr lequipe.fr lequotidiendumedecin.fr lequotidiendupharmacien.fr lerevenu.com lesaffaires.com lescienze.it lesechos.fr lesinrocks.com lesoir.be lesoleil.com lesportiudecatalunya.cat lessor.org lest-eclair.fr letelegramme.fr letemps.ch levante-emv.com leveil.fr levernews.com levif.be lexpress.fr libelle.be libelle.nl liberation-champagne.fr liberation.fr libertaddigital.com libertiesjournal.com libraryjournal.com liga.net limburger.nl limelight-arts.com.au limesonline.com lindependant.fr literaryreview.co.uk livelaw.in livemint.com livescience.com lkz.de ln-online.de lne.es lobservateur.fr loebclassics.com loeildelaphotographie.com lohud.com loksatta.com lopinion.fr losandes.com.ar lrb.co.uk luatkhoa.net lubbockonline.com lunion.fr luxurydaily.com luzernerzeitung.ch lvz.de lydogbilde.no lydogbillede.dk lyonne.fr lz.de macg.co macrobusiness.com.au madison.com madraspaper.com main-echo.de mainpost.de makorrishon.co.il mallorcazeitung.es mamamia.com.au manager-magazin.de managingip.com manilatimes.net manoramaonline.com mansfieldnewsjournal.com marca.com margriet.nl marketnews.com marketscreener.com marketwatch.com masslive.com maz-online.de mcall.com mcclatchydc.com mediabask.eus mediapart.fr medieninsider.com mediterraneodigital.com medium.com medonet.pl medpagetoday.com medscape.com menorca.info menshealth.com mensjournal.com mercurynews.com meretmarine.com merkur.de metro.co.uk mexiconewsdaily.com mg.co.za miamiherald.com mid-day.com middleeasteye.net midilibre.fr milanofinanza.it milenio.com military.com mims.com mining-journal.com mirror.co.uk mittelbayerische.de mlive.com modernhealthcare.com modernrailways.com modernretail.co monacomatin.mc monocle.com montgomeryadvertiser.com montrealgazette.com morgenbladet.no morgenpost.de motherjones.com motorradonline.de motorsportmagazine.com moustique.be mt.de mundodeportivo.com muse.jhu.edu museumsassociation.org musicomh.com mv-voice.com myanmar-now.org mynbc5.com mz.de nachrichten.at nacion.com naiz.eus narcity.com natgeomedia.com nation.africa nationalgeographic.com nationalgeographic.com.es nationalgeographic.it nationalgeographic.nl nationalobserver.com nationalpost.com nationalreview.com naturalgasworld.com nature.com nautil.us nbcnews.com ndtvprofit.com neuepresse.de newcastleherald.com.au newcriterion.com newleftreview.org newoxfordreview.org newportri.com newrepublic.com news-press.com news.com.au newsblues.com newscientist.com newsday.com newslaundry.com newsobserver.com newspicks.com newsroom.co.nz newstatesman.com newsweek.com newsweek.pl newyorker.com nextcity.org nhregister.com niagarafallsreview.ca nicematin.com nieuwsblad.be nj.com nn.de nola.com noordhollandsdagblad.nl nordjyske.dk nordlittoral.fr nordsee-zeitung.de northerndailyleader.com.au northjersey.com norwichbulletin.com notebookcheck.biz noticiasdealava.eus noticiasdegipuzkoa.eus noticiasdenavarra.com nouvelobs.com novethic.fr noz.de npr.org nrc.nl nrpyrenees.fr nrz.de nsctotal.com.br ntnews.com.au ntz.de nu.nl nv.ua nw.de nwaonline.com nwitimes.com nwzonline.de nybooks.com nydailynews.com nymag.com nypost.com nypost.djservices.io nysun.com nyteknik.se nytimes.com nzgeo.com nzherald.co.nz nzz.ch oakridger.com observador.pt observer.co.uk observer.com ocala.com ocbj.com ocregister.com odt.co.nz ogj.com oklahoman.com oko.press ole.com.ar omaha.com onet.pl onlineathens.com opopular.com.br opovo.com.br oprahdaily.com orangebloods.com oregonlive.com orlandosentinel.com ostdeutscheallgemeine.com ostsee-zeitung.de ottawacitizen.com otz.de ouest-france.fr outdoorlife.com outlookbusiness.com outlookindia.com outsideonline.com ovb-online.de overwaar.de oxygenmag.com palermotoday.it palmbeachpost.com paloaltoonline.com parade.com paris-normandie.fr parismatch.be parismatch.com parkiet.com parool.nl pastemagazine.com patriotledger.com pb.pl pbn.com pcgamer.com pebmed.com.br pennlive.com perspectivemedia.com petitbleu.fr pharmaceutical-journal.com philanthropy.com phillymag.com philomag.com philomag.de philonomist.com philosophynow.org physicsworld.com pilotonline.com pionline.com pitchfork.com pjstar.com plasticsnews.com ploetzblog.de pmg.be pnj.com pnp.de pokerindustrypro.com policinginsight.com politicaexterior.com politico.com politico.eu politiken.dk polityka.pl polygon.com popsci.com popularmechanics.com post-gazette.com postandcourier.com postcrescent.com pourlascience.fr pourleco.com precisionmedicineonline.com prensa.com prephoops.com pressandjournal.co.uk pressconnects.com pressenterprise.com pressgazette.co.uk prevention.com professionaladviser.com professionalpensions.com profi.de profil.at project-syndicate.org propublica.org prospectmagazine.co.uk provecho.co providencejournal.com proxcskiing.com psychologie-heute.de publico.es publico.pt publishersweekly.com puck.news punters.com.au pv-digest.de pzc.nl qcintel.com qpbriefing.com quadrant.org.au quechoisir.org quest.nl quickmath.com quora.com quotidiano.net quotidianodipuglia.it qz.com racenet.com.au racketmn.com racquetmag.com radiotimes.com rampart.news rapporteur.com rawstory.com rd.nl recordonline.com redding.com reforma.com reforme.net registerguard.com reporter.lu reporternews.com repubblica.it republicain-lorrain.fr researchprofessionalnews.com restaurantbusinessonline.com retreadingbusiness.com reuters.com reviewjournal.com revistaoeste.com revue21.fr revueconflits.com rheinpfalz.de richmond.com riotimesonline.com rnd.de roadandtrack.com rockdelux.com rojadirectamas.com rollingstone.com romania-insider.com rotowire.com rp-online.de rp.pl rte.ie rtoinsider.com rubbernews.com rugbypass.com rugbyrama.fr ruhrnachrichten.de rundschau-online.de runnersworld.com saarbruecker-zeitung.de sabado.pt sacbee.com saechsische.de sandiegouniontribune.com santa.lv savannahnow.com sbnation.com scholastic.com schweizermonat.ch science-et-vie.com science.org sciencenews.org sciencesetavenir.fr scientific.net scientificamerican.com scmp.com scotsman.com screendaily.com scroll.in sctimes.com sdbj.com seacoastonline.com seafoodsource.com seattletimes.com seekingalpha.com semafor.com semana.com serenitymarkets.com sfchronicle.com sfstandard.com sfvbj.com shreveportbossieradvocate.com shrm.org shz.de si.com siliconrepublic.com silive.com sinarharian.com.my skepticalinquirer.org skimag.com sky.it slate.com slideshare.net slj.com sloanreview.mit.edu smartcompany.com.au smh.com.au sn.at sobrief.com sofrep.com solarserver.de solicitorsjournal.com sourcingjournal.com southbendtribune.com southcoasttoday.com southernstar.ie southwarknews.co.uk spaceexplored.com speakup.it spectator.com spectator.com.au spectator.org spectrejournal.com spektrum.de speld.nl spglobal.com spiegel.de spiked-online.com splainer.in splinter.com spokesman.com sportico.com sportsbusinessjournal.com springermedizin.de stabmag.com standaard.be standard.co.uk standard.net.au standardmedia.co.ke standcolumbia.org star-telegram.com staradvertiser.com startribune.com statesman.com statesmanjournal.com statnews.com status.news stcatharinesstandard.ca stereogum.com stern.de stimme.de stltoday.com stocknews.com straitstimes.com strategies.fr stratford-herald.com stripes.com study.com stuff.co.nz stylist.co.uk subscriptioninsider.com sudinfo.be sudouest.fr sueddeutsche.de suedkurier.de sun-sentinel.com sundaypost.com suomensotilas.fi supchina.com superdeporte.es sustainableviews.com svd.se swarajyamag.com sydsvenskan.se syracuse.com t-nation.com ta.no table.media tagblatt.ch tagesanzeiger.ch tagesschau.de tagesspiegel.de talkingpointsmemo.com tallahassee.com tampabay.com tarnkappe.info taxscan.in tcpalm.com tdg.ch teachingprofessor.com teachingtimes.com techinasia.com technologyreview.com techtarget.com telecompaper.com telegraaf.nl telegram.com telegram.hr telegraph.co.uk telerama.fr telva.com tennessean.com tes.com tetu.com texasmonthly.com the-american-interest.com the-decoder.com the-fence.com the-independent.com the-londoner.co.uk the-past.com the-scientist.com the-star.co.ke the-tls.com the42.ie theadvocate.com theadvocate.com.au theage.com.au theamericanconservative.com theamericanscholar.org theankler.com theartnewspaper.com theathletic.com theatlantic.com theaustralian.com.au thebaffler.com thebanker.com thebanner.com thebell.io theblaze.com thebookseller.com thebulletin.org thebulwark.com thecapitalistmag.com thecaterer.com thechronicle.com.au thecitizen.co.tz theconversation.com thecore.in thecourier.co.uk thecourier.com.au thecritic.co.uk thecut.com thedailybeast.com theday.com thediplomat.com thedispatch.com thedriftmag.com theepochtimes.com thefashionlaw.com thefederal.com theferret.scot thefp.com thefranklinnewspost.com thegardenisland.com thegardnernews.com theglobeandmail.com theguardian.com theheadline.jp thehill.com thehindu.com thehindubusinessline.com thehub.ca theijf.org theindianalawyer.com theinformation.com theintercept.com theirishfield.ie thejakartapost.com thejc.com thejuggernaut.com thekitchn.com thelampmagazine.com thelawyer.com theleaflet.in theledger.com theloadstar.com thelogic.co themandarin.com.au themarker.com themarket.ch themercury.com.au themonthly.com.au themoscowtimes.com thenation.com thenational.scot thenationalnews.com thenationalpulse.com thenewatlantis.com thenewslens.com thenewsminute.com thenewworld.co.uk thepeterboroughexaminer.com thepointmag.com thepost.co.nz thepress.co.nz theprovince.com theqt.online thequint.com therealdeal.com therecord.com thesaturdaypaper.com.au theschooloflife.com thescottishsun.co.uk thespec.com thestage.co.uk thestar.com thestate.com thesun.co.uk thesun.ie thetablet.co.uk thetablet.org thetimes.co.uk thetimes.com thetimesherald.com theurbandeveloper.com theverge.com theweek.com thewest.com.au thewrap.com thisismoney.co.uk thueringer-allgemeine.de tidningenridsport.se tijd.be tijorifinance.com time.com timesfreepress.com timeshighereducation.com timeslive.co.za timesofindia.indiatimes.com timesunion.com tirebusiness.com tlz.de tokyo-np.co.jp toledoblade.com tomshardware.com toolshero.com topagrar.com torontosun.com totalfootballanalysis.com towardsdatascience.com townandcountrymag.com townsvillebulletin.com.au trailrunnermag.com tri-cityherald.com triathlete.com tribune.com.pk tribunedelyon.fr tribuneindia.com trouw.nl truckandbusnews.net tubantia.nl tucson.com tulsaworld.com tuttosport.com tvnewscheck.com twincities.com tygodnikpowszechny.pl tyremanmagazine.com ultimahora.es undercurrentnews.com unherd.com united.no uol.com.br usatoday.com usinenouvelle.com usmagazine.com utech-polyurethane.com utilityweek.co.uk valeursactuelles.com valueresearchonline.com vancouversun.com vanityfair.com vanityfair.it variety.com varmatin.com vccircle.com vcstar.com vegetariantimes.com velikeprice.com vg.no vibilagare.se vice.com vikatan.com ville-rail-transports.com visegradinsight.eu vl.no vn.at vn.nl vogue.co.uk vogue.com vol.at volksfreund.de volkskrant.nl volksstimme.de vosgesmatin.fr vox.com vsin.com vulture.com waikatotimes.co.nz wapt.com warontherocks.com washingtonexaminer.com washingtonpost.com washingtonsun.com washingtontimes.com watchgeneration.fr watoday.com.au watson.ch waz.de wbaltv.com wbez.org wbjournal.com wcvb.com wdsu.com weekendavisen.dk weeklytimesnow.com.au wellandtribune.ca welt.de weltkunst.de weser-kurier.de wesh.com westcoastpreps.com westernadvocate.com.au westernjournal.com westernstandard.news westhawaiitoday.com wgal.com wickedlocal.com wiesbadener-kurier.de winnipegfreepress.com wired.com wisn.com wissenschaft.de wiwo.de wjcl.com wlky.com wlwt.com wmtw.com wmur.com wohleranzeiger.ch womenshealth.de womenshealthmag.com womensrunning.com wonderzine.com worldeconomics.com worldview.ranenetwork.com wp.de wpbf.com wr.de wsj.com wtae.com wvtm13.com wwd.com wxii12.com wyborcza.biz wyborcza.pl wyff4.com wysokieobcasy.pl wz-net.de xakep.ru xiaohu.ai yahoo.com ydr.com ynet.co.il yogajournal.com yorkshirepost.co.uk zeit.de zeitzeichen.net zerohedge.com".split(" "));
+function useUnwall(u) {
+  return u.protocol === "https:" && !u.port && !u.username && !u.password && (unwallDomains.has(u.hostname) || unwallDomains.has(u.hostname.replace(/^www\./, ""))) && u.pathname !== "/" && !/^\/(?:login|signin|sign-in|account|auth|oauth|checkout|subscribe|settings|logout|password)(?:\/|$)/i.test(u.pathname) && !/[?&](?:token|access_token|code|password|session|signature|key)=/i.test(u.search);
+}
+__name(useUnwall, "useUnwall");
+var sourceWithoutHash = /* @__PURE__ */ __name((value) => {
+  const u = new URL(value);
+  u.hash = "";
+  return u.href;
+}, "sourceWithoutHash");
+function isManagedRedirect(original, target) {
+  if (!target) return true;
+  try {
+    const source = xPost(original), reader = xPost(target);
+    if (reader?.reader && samePost(source, reader)) return true;
+    const sr = sourceWithoutHash(original), url = new URL(target);
+    if (url.username || url.password || url.port || url.protocol !== "https:") return false;
+    if (target === preferredRedirect(original)) return true;
+    if ((ARCHIVE_TODAY_HOSTS.has(new URL(sr).hostname) || INTERNET_ARCHIVE_HOSTS.has(new URL(sr).hostname) || useUnwall(new URL(sr))) && (url.href === "https://web.archive.org/" + sr || archiveTodayHost.test(url.hostname) && url.pathname === "/submit/" && url.searchParams.get("url") === sr || url.href === "https://unwall.app/" + sr.slice(8))) return true;
+  } catch {
+  }
+  return false;
+}
+__name(isManagedRedirect, "isManagedRedirect");
 function preferredRedirect(input2) {
   const url = new URL(input2);
   const host = url.hostname.toLowerCase();
-  if (url.protocol !== "https:") return null;
-  const post = url.pathname.match(/^\/([^/]+)\/status\/(\d+)(?:\/|$)/);
-  if (["x.com", "twitter.com"].includes(host) && post)
-    return "https://nitter.tiekoetter.com/" + post[1] + "/status/" + post[2];
+  if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
+  const post = xPost(input2);
+  if (post) return "https://" + X_VIEWERS[0] + post.path;
+  if (useUnwall(url)) return "https://unwall.app/" + sourceWithoutHash(input2).slice(8);
+  if (unwallDomains.has(host.replace(/^www\./, ""))) return null;
   if (host === "old.reddit.com") {
     url.hostname = "www.reddit.com";
     return url.href;
@@ -104,7 +152,12 @@ function preferredRedirect(input2) {
   return null;
 }
 __name(preferredRedirect, "preferredRedirect");
-var primaryUrl = /* @__PURE__ */ __name((item) => item.redirect_url || item.url, "primaryUrl");
+function effectiveRedirect(item) {
+  const stored = item.redirect_url;
+  return isManagedRedirect(item.url, stored) ? preferredRedirect(item.url) : stored;
+}
+__name(effectiveRedirect, "effectiveRedirect");
+var primaryUrl = /* @__PURE__ */ __name((item) => effectiveRedirect(item) || item.url, "primaryUrl");
 var REDIRECT_TITLE_KEY = "redirect-title:";
 
 // src/pinyin-dict.js
@@ -31632,9 +31685,15 @@ var fields = `b.id,b.slug,b.rss_guid,b.url,b.normalized_url,b.redirect_url,b.tit
 var decode3 = /* @__PURE__ */ __name((row) => {
   if (!row) return row;
   const { reference_links, ...rest } = row;
+  const redirect = effectiveRedirect(row);
   return {
     ...rest,
-    preferred_url: primaryUrl(row),
+    automatic_url: preferredRedirect(row.url) || row.url,
+    redirect_is_automatic: isManagedRedirect(row.url, row.redirect_url),
+    stored_redirect_url: row.redirect_url,
+    redirect_url: redirect,
+    preferred_url: redirect || row.url,
+    redirect_title: redirect === row.redirect_url ? row.redirect_title : null,
     tags: JSON.parse(row.tags || "[]"),
     references: JSON.parse(reference_links || "[]")
   };
@@ -31645,11 +31704,11 @@ var taipeiDay = /* @__PURE__ */ __name((date) => date ? new Intl.DateTimeFormat(
   month: "2-digit",
   day: "2-digit"
 }).format(new Date(date)) : null, "taipeiDay");
-var publicEntry = /* @__PURE__ */ __name((row) => row && {
-  ...row,
+var publicEntry = /* @__PURE__ */ __name((row) => row && (({ stored_redirect_url, ...publicRow }) => ({
+  ...publicRow,
   read_at: null,
   ...Object.fromEntries(["created_at", "updated_at", "published_at", "starred_at", "status_at"].map((key2) => [key2, taipeiDay(row[key2])]))
-}, "publicEntry");
+}))(row), "publicEntry");
 var esc = /* @__PURE__ */ __name((value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]), "esc");
 function normalUrl(input2) {
   const u = new URL(input2);
@@ -31695,7 +31754,7 @@ function validate(raw) {
   const title_zh = String(raw.title_zh ?? (/[\u3400-\u9fff]/.test(visible) ? visible : "")).trim();
   const title_original = String(raw.title_original || "").trim();
   const title = String(title_zh || visible || title_original || url).trim();
-  const redirect_url = Object.prototype.hasOwnProperty.call(raw, "redirect_url") ? String(raw.redirect_url ?? "").trim() || null : preferredRedirect(url);
+  const redirect_url = Object.prototype.hasOwnProperty.call(raw, "redirect_url") ? String(raw.redirect_url ?? "").trim() || null : null;
   const normalizedRedirect = redirect_url ? normalUrl(redirect_url) : null;
   if (normalizedRedirect && (normalizedRedirect.length > 4096 || normalizedRedirect === normalized_url))
     throw new Error("\u91CD\u5C0E\u5411\u7DB2\u5740\u7121\u6548");
@@ -31708,7 +31767,7 @@ function validate(raw) {
   for (const name of tagNames) if (!tagMap.has(name.toLowerCase())) tagMap.set(name.toLowerCase(), name);
   const tags = [...tagMap.values()];
   if (tags.length > 30 || tags.some((x) => x.length > 80)) throw new Error("\u6A19\u7C64\u904E\u591A\u6216\u904E\u9577");
-  return { url, normalized_url, redirect_url: normalizedRedirect, title, title_original: title_original || null, title_zh: title_zh || null, summary, image_url, tags, references: normalizeReferences(raw.references || []) };
+  return { url, normalized_url, redirect_url: isManagedRedirect(url, normalizedRedirect) ? null : normalizedRedirect, title, title_original: title_original || null, title_zh: title_zh || null, summary, image_url, tags, references: normalizeReferences(raw.references || []) };
 }
 __name(validate, "validate");
 async function get(db, id, includePrivate = false, includeReading = true) {
@@ -31728,8 +31787,15 @@ async function getByOldSlug(db, slug) {
 }
 __name(getByOldSlug, "getByOldSlug");
 async function byUrl(db, url) {
-  const row = await db.prepare(`SELECT ${fields} FROM bookmarks b WHERE b.normalized_url=? OR b.redirect_url=? LIMIT 1`).bind(normalUrl(url), normalUrl(url)).first();
-  return decode3(row);
+  const canonical = normalUrl(url);
+  let row = await db.prepare(`SELECT ${fields} FROM bookmarks b WHERE b.normalized_url=? OR b.redirect_url=? LIMIT 1`).bind(canonical, canonical).first();
+  if (row) return decode3(row);
+  const post = xPost(canonical);
+  if (!post) return void 0;
+  const bases = ["https://x.com", "https://twitter.com"].map((host) => host + post.path);
+  const conditions = bases.map(() => "(b.normalized_url=? OR (b.normalized_url>=? AND b.normalized_url<?) OR (b.normalized_url>=? AND b.normalized_url<?))").join(" OR ");
+  const candidates = await db.prepare(`SELECT ${fields} FROM bookmarks b WHERE ${conditions} LIMIT 2`).bind(...bases.flatMap((base2) => [base2, base2 + "?", base2 + "@", base2 + "/", base2 + "0"])).all();
+  return candidates.results.length === 1 ? decode3(candidates.results[0]) : void 0;
 }
 __name(byUrl, "byUrl");
 async function list2(db, { privateList = false, filter = "pending", page = 1, tag = "", sort = "new", q = "", from = "", to = "", recommended = false, includeReading = true } = {}) {
@@ -31964,7 +32030,7 @@ async function patch(db, id, raw, hasNoteReference, ai2 = null) {
     }
   }
   if (["url", "redirect_url", "title", "title_original", "title_zh", "summary", "image_url", "tags", "references"].some((x) => x in raw)) {
-    const x = validate({ ...current2, ...raw });
+    const x = validate({ ...current2, redirect_url: current2.stored_redirect_url, ...raw });
     const conflict = await db.prepare("SELECT id FROM bookmarks WHERE (normalized_url=? OR redirect_url=?) AND id<>? LIMIT 1").bind(x.normalized_url, x.normalized_url, id).first();
     if (conflict) throw new Error("\u7DB2\u5740\u5DF2\u88AB\u5176\u4ED6\u66F8\u7C64\u6536\u85CF");
     const imageChanged = "image_url" in raw && (current2.image_url || null) !== (x.image_url || null);
@@ -46634,7 +46700,7 @@ function bookmarkSource(url) {
 __name(bookmarkSource, "bookmarkSource");
 function alternateSource(item, mathMode) {
   try {
-    const url = new URL(item.redirect_url || item.preferred_url);
+    const url = new URL(item.preferred_url || primaryUrl(item));
     const original = new URL(item.url);
     original.hash = "";
     url.hash = "";
@@ -47045,6 +47111,12 @@ async function bulkStatus(req, env) {
   if (!normalized.length) return json([]);
   const marks = normalized.map(() => "?").join(",");
   const rows = await env.DB.prepare("SELECT b.id,b.normalized_url,b.image_url,CASE WHEN b.stage=1 AND b.deferred=1 THEN 5 ELSE b.stage END AS status,COALESCE((SELECT json_group_array(t.name) FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id),'[]') AS tags FROM bookmarks b WHERE b.normalized_url IN (" + marks + ")").bind(...normalized).all();
+  const known = new Set(rows.results.map((item) => item.normalized_url));
+  for (const url of normalized) {
+    if (known.has(url) || !xPost(url)) continue;
+    const item = await byUrl(env.DB, url);
+    if (item) rows.results.push({ ...item, normalized_url: url, tags: JSON.stringify(item.tags || []) });
+  }
   const updates = rows.results.filter((item) => !item.image_url && images.has(item.normalized_url)).map((item) => env.DB.prepare("UPDATE bookmarks SET image_url=? WHERE id=? AND (image_url IS NULL OR image_url='')").bind(images.get(item.normalized_url), item.id));
   const publishedImageChanged = rows.results.some((item) => item.status >= 3 && !item.image_url && images.has(item.normalized_url));
   if (updates.length) await env.DB.batch(updates);
@@ -47080,7 +47152,7 @@ async function repairCandidates(db) {
       JOIN bookmarks b ON b.id=json_extract(CASE WHEN j.type='object' THEN j.value ELSE '{}' END,'$.id')
       WHERE s.key=? ORDER BY j.key`).bind(lastRepairKey).all()
   ]);
-  const items = result.results.filter((x) => needsSummaryRepair(x.summary));
+  const items = result.results.filter((x) => needsSummaryRepair(x.summary)).map((x) => ({ ...x, redirect_url: effectiveRedirect(x), preferred_url: primaryUrl(x) }));
   const recent = last.results.filter((row) => !needsSummaryRepair(row.summary));
   const last_repair = recent.length ? { repaired_at: recent[0].repaired_at, items: recent.map(({ repaired_at, ...item }) => item) } : null;
   return { total: items.length, items, last_repair };
@@ -47323,7 +47395,7 @@ async function readLimited(res, max = 36e4) {
 }
 __name(readLimited, "readLimited");
 async function fetchReadableArticle(item, fetcher = fetch) {
-  const urls = [item.url, item.redirect_url].filter(Boolean);
+  const urls = [item.url, effectiveRedirect(item)].filter(Boolean);
   const wsj = /^https:\/\/(?:www\.)?wsj\.com\//i.test(item.url);
   let fallbackText = "";
   for (const value of [...new Set(urls)]) {
@@ -47515,7 +47587,7 @@ async function triageList(db, includeDeferred = false) {
   const data = await db.prepare(sql).bind(TRIAGE_VERSION + ":").all();
   const items = data.results.map((x) => {
     const { saved, ...b } = x;
-    return { ...b, analysis: insufficientSummary(b) && current(x)?.basis !== "fulltext" ? insufficientResult(b) : current(x) || previewTriage(x), assessed: !!current(x) };
+    return { ...b, redirect_url: effectiveRedirect(b), preferred_url: primaryUrl(b), analysis: insufficientSummary(b) && current(x)?.basis !== "fulltext" ? insufficientResult(b) : current(x) || previewTriage(x), assessed: !!current(x) };
   });
   return { version: TRIAGE_VERSION, total: items.length, assessed: items.filter((x) => x.assessed).length, items };
 }
@@ -47597,7 +47669,7 @@ async function scoreTriage(env, ids, { fullText = null } = {}) {
       id: x.id,
       title: x.title_original || x.title,
       title_zh: x.title_zh || x.title,
-      url: x.redirect_url || x.url,
+      url: primaryUrl(x),
       created_at: x.created_at,
       summary: String(x.summary || "").slice(0, 1500),
       full_text: full[x.id] ? String(full[x.id].text).slice(0, 9500) : void 0
@@ -47657,7 +47729,8 @@ async function inspectTriage(env, id) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw Error("\u66F8\u7C64 ID \u7121\u6548");
   const row = await env.DB.prepare("SELECT id,url,redirect_url,title,summary FROM bookmarks WHERE id=? AND stage IN (0,1)").bind(id).first();
   if (!row) throw Error("\u627E\u4E0D\u5230\u5F85\u8655\u7406\u66F8\u7C64");
-  const url = row.redirect_url && safeAddress(row.redirect_url) ? row.redirect_url : row.url;
+  const preferred = primaryUrl(row);
+  const url = safeAddress(preferred) ? preferred : row.url;
   if (!safeAddress(url)) return { available: false, reason: "\u4F86\u6E90\u4E0D\u662F\u53EF\u5B89\u5168\u64F7\u53D6\u7684 HTTPS \u6587\u7AE0\u7DB2\u5740\uFF0C\u8ACB\u8907\u88FD\u6B63\u6587\u624B\u52D5\u8CBC\u5165\u3002" };
   let response;
   try {
@@ -47734,6 +47807,10 @@ async function knownReadingUrl(db, value) {
   }
   const b = await db.prepare("SELECT normalized_url AS url FROM bookmarks WHERE normalized_url=? OR redirect_url=? LIMIT 1").bind(url, url).first();
   if (b) return b.url;
+  if (xPost(url)) {
+    const match2 = await byUrl(db, url);
+    if (match2) return match2.normalized_url;
+  }
   const o = await db.prepare("SELECT url FROM betacat_observations WHERE url=?").bind(url).first();
   return o?.url || null;
 }
@@ -48312,7 +48389,7 @@ function similarTitle(a, b) {
 }
 __name(similarTitle, "similarTitle");
 async function pageSource(item, fetcher) {
-  for (const value of [...new Set([item.url, item.redirect_url].filter(Boolean))]) {
+  for (const value of [...new Set([item.url, effectiveRedirect(item)].filter(Boolean))]) {
     const url = safeArticleUrl(value);
     if (!url) continue;
     try {
@@ -48659,7 +48736,7 @@ async function fetchTitle(target, original, transport) {
 }
 __name(fetchTitle, "fetchTitle");
 async function cacheRedirectTitle(db, item, transport = fetch) {
-  if (!item?.redirect_url || item.redirect_title) return false;
+  if (!item?.redirect_url || item.redirect_title || isManagedRedirect(item.url, item.redirect_url)) return false;
   const key2 = REDIRECT_TITLE_KEY + item.redirect_url;
   const now = /* @__PURE__ */ new Date();
   const retryBefore = new Date(now.getTime() - 7 * 864e5).toISOString();
@@ -48709,7 +48786,7 @@ async function invalidateAfterWrite(env, ctx) {
 }
 __name(invalidateAfterWrite, "invalidateAfterWrite");
 function refreshRedirectTitle(env, ctx, item) {
-  if (!ctx?.waitUntil || !item?.redirect_url || item.redirect_title) return;
+  if (!ctx?.waitUntil || !item?.redirect_url || item.redirect_title || isManagedRedirect(item.url, item.redirect_url)) return;
   ctx.waitUntil(cacheRedirectTitle(env.DB, item).then(async (saved) => {
     if (saved && (await get(env.DB, item.id, false, false))?.redirect_url === item.redirect_url)
       await invalidateAfterWrite(env, ctx);
