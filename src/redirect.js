@@ -77,6 +77,10 @@ export function preferredRedirect(input) {
   if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
   const post=xPost(input);
   if (post)return 'https://'+X_VIEWERS[0]+post.path;
+  // X Articles have article IDs, not tweet IDs. Do not invent a user's
+  // status URL or assume that the replacement reader supports this route.
+  if(X_READER_HOSTS.has(host)&&/^\/i\/article\/\d+\/?$/.test(url.pathname))
+    return 'https://x.com'+url.pathname;
   if (useUnwall(url))return 'https://unwall.app/'+sourceWithoutHash(input).slice(8);
   if (unwallDomains.has(host.replace(/^www\./,'')))return null; // Do not redirect login, homepage or sensitive URLs.
   if (host === 'old.reddit.com') {

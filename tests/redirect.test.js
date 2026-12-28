@@ -19,6 +19,8 @@ test('all old X-viewer candidates and null destinations dynamically follow the c
  }
  assert.equal(primaryUrl({url,redirect_url:null}),'https://lightbrd.com/a/status/7');
  assert.equal(primaryUrl({url:'https://nitter.tiekoetter.com/a/status/7',redirect_url:null}),'https://lightbrd.com/a/status/7');
+ assert.equal(primaryUrl({url:'https://nitter.tiekoetter.com/i/article/123',redirect_url:null}),'https://x.com/i/article/123');
+ assert.equal(preferredRedirect('https://x.com/i/article/123'),null);
  assert.equal(primaryUrl({url:'https://example.com',redirect_url:null}),'https://example.com');
  // A different post, arbitrary URL, or fixed archive is not silently rewritten.
  for(const target of ['https://nitter.tiekoetter.com/a/status/8','https://example.org/mirror','https://archive.is/ab123','https://web.archive.org/web/20261201000000/https://x.com/a/status/7']){
