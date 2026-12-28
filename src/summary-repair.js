@@ -1,3 +1,4 @@
+import { effectiveRedirect, primaryUrl } from './redirect.js';
 import {needsLocalizedTitle,localizeMissingTitle} from './title-translation.js';
 import { CLASSIFIER_MODEL } from './classify.js';
 import { isSummaryCommentary, needsSummaryRepair } from './metadata.js';
@@ -19,7 +20,7 @@ export async function repairCandidates(db) {
       JOIN bookmarks b ON b.id=json_extract(CASE WHEN j.type='object' THEN j.value ELSE '{}' END,'$.id')
       WHERE s.key=? ORDER BY j.key`).bind(lastRepairKey).all()
   ]);
-  const items=result.results.filter(x=>needsSummaryRepair(x.summary));
+  const items=result.results.filter(x=>needsSummaryRepair(x.summary)).map(x=>({...x,redirect_url:effectiveRedirect(x),preferred_url:primaryUrl(x)}));
   // Rehydrate both legacy snapshots and compact IDs from the canonical bookmark.
   const recent=last.results.filter(row=>!needsSummaryRepair(row.summary));
   const last_repair=recent.length

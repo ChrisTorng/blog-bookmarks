@@ -69,23 +69,18 @@ test('original title is recovered from source HTML, not only translated DOM', ()
 });
 
 test('redirect mappings and pending feedback preserve source URL', () => {
-  assert.match(source, /nitter\.tiekoetter\.com/);
-  assert.match(source, /old\.reddit\.com/);
-  assert.match(source, /readme-ov-file/);
-  assert.match(source, /arxiv\.org\/html/);
+  assert.match(source, /lightbrd\.com/);
+  assert.match(source, /Automatic destinations are resolved by the Worker/);
+  assert.match(source, /return \{ url, redirect_url: null \}/);
   assert.match(source, /sourceAndTarget\(key\)/);
   assert.match(source, /Do not re-evaluate the star/);
   assert.match(source, /revisions\.set\(key,\(revisions\.get\(key\)\|\|0\)\+1\)/);
 });
 
-test('all automatic archive-host redirects are included without triggering manual floating menu',()=>{
-  assert.match(source,/ARCHIVE_TODAY_HOSTS/);
-  assert.match(source,/INTERNET_ARCHIVE_HOSTS/);
-  assert.match(source,/www\.nytimes\.com/);
-  assert.match(source,/www\.bbc\.com/);
-  assert.match(source,/web\.archive\.org\/'/);
-  assert.match(source,/archive\.is\/submit\/\?url=/);
+test('automatic routing lives on the server; archived source identity remains available',()=>{
+  assert.doesNotMatch(source,/const ARCHIVE_TODAY_HOSTS|const INTERNET_ARCHIVE_HOSTS|https:\/\/nitter\.tiekoetter\.com\//);
   assert.match(source,/parsed\.hostname === 'web\.archive\.org'/);
+  assert.match(source,/parsed\.pathname === '\/submit\/'/);
   assert.match(source,/sourceAndTarget/);
 });
 
@@ -127,20 +122,19 @@ test('pending URL moves require a matching same-origin immediate HTML redirect',
  }
 });
 
-test('the bookmark star preserves the NYMag source and chooses the Worker archive target', () => {
+test('the bookmark star preserves the NYMag source and leaves automatic selection to the Worker', () => {
  const rules = source.slice(source.indexOf('    function normalize(value)'), source.indexOf('    function request(path'));
  const sourceAndTarget = new Function('location', rules + '\nreturn sourceAndTarget;')({ href: 'https://hackernews.betacat.io/' });
  const original = 'https://nymag.com/intelligencer/article/substack-hamish-mckenzie-emily-sundberg-max-stein.html?ref=home&source=feed';
  assert.deepEqual(sourceAndTarget(original + '#article'), {
   url: original,
-  redirect_url: 'https://archive.is/submit/?url=' + encodeURIComponent(original)
+  redirect_url: null
  });
 });
 
 test('Archive Today uses generic submit URLs and contains no hardcoded snapshots',()=>{
  assert.doesNotMatch(source,/const KNOWN_ARCHIVE_SNAPSHOTS|const ORIGINAL_BY_SNAPSHOT/);
- assert.ok(source.includes('encodeURIComponent(url.href)'));
- assert.ok(source.includes('https://archive.is/submit/?url='));
+ assert.ok(source.includes("parsed.pathname === '/submit/'"));
 });
 
 test('retry preserves operation intent and uses one fixed bulk control', () => {

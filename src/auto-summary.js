@@ -1,3 +1,4 @@
+import { effectiveRedirect } from './redirect.js';
 import {get} from './data.js';
 import {metadata,sameArticle} from './metadata.js';
 import {needsSummaryRepair,summarizeSubmittedArticle,wsjQuickSummary} from './summary-repair.js';
@@ -57,7 +58,7 @@ async function readLimited(res,max=360000){
 }
 export async function fetchReadableArticle(item,fetcher=fetch){
  // Try the original publisher first, then the explicitly stored destination.
- const urls=[item.url,item.redirect_url].filter(Boolean);
+ const urls=[item.url,effectiveRedirect(item)].filter(Boolean);
  const wsj=/^https:\/\/(?:www\.)?wsj\.com\//i.test(item.url);
  let fallbackText='';
  for(const value of [...new Set(urls)]){

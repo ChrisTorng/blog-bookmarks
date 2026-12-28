@@ -1,4 +1,5 @@
 import { validIngestToken } from './token.js';
+import {xPost} from './redirect.js';
 import { normalUrl,normalizeImageUrl,byUrl,patch } from './data.js';
 const json=(x,status=200)=>new Response(JSON.stringify(x),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 export async function bulkStatus(req,env){
@@ -18,6 +19,15 @@ export async function bulkStatus(req,env){
  if(!normalized.length)return json([]);
  const marks=normalized.map(()=>'?').join(',');
  const rows=await env.DB.prepare('SELECT b.id,b.normalized_url,b.image_url,CASE WHEN b.stage=1 AND b.deferred=1 THEN 5 ELSE b.stage END AS status,COALESCE((SELECT json_group_array(t.name) FROM bookmark_tags bt JOIN tags t ON t.id=bt.tag_id WHERE bt.bookmark_id=b.id),\'[]\') AS tags FROM bookmarks b WHERE b.normalized_url IN ('+marks+')').bind(...normalized).all();
+ // Exact bulk lookup remains the common path. For unmatched X post URLs,
+ // use indexed source ranges (never scan the catalogue) to resolve new viewers
+ // and tracking query changes. Return the requested URL for the UI's key.
+ const known=new Set(rows.results.map(item=>item.normalized_url));
+ for(const url of normalized){
+  if(known.has(url)||!xPost(url))continue;
+  const item=await byUrl(env.DB,url);
+  if(item)rows.results.push({...item,normalized_url:url,tags:JSON.stringify(item.tags||[])});
+ }
  const updates=rows.results.filter(item=>!item.image_url && images.has(item.normalized_url))
   .map(item=>env.DB.prepare('UPDATE bookmarks SET image_url=? WHERE id=? AND (image_url IS NULL OR image_url=\'\')')
    .bind(images.get(item.normalized_url),item.id));

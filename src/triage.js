@@ -1,3 +1,4 @@
+import { primaryUrl, effectiveRedirect } from './redirect.js';
 import { CLASSIFIER_MODEL } from './classify.js';
 import { needsSummaryRepair } from './metadata.js';
 import {estimateMinutes} from './reading-time.js';
@@ -70,7 +71,7 @@ export async function triageList(db,includeDeferred=false){
   const data=await db.prepare(sql).bind(TRIAGE_VERSION+':').all();
   const items=data.results.map(x=>{
     const {saved,...b}=x;
-    return {...b,analysis:insufficientSummary(b)&&current(x)?.basis!=='fulltext' ? insufficientResult(b) : (current(x)||previewTriage(x)),assessed:!!current(x)};
+    return {...b,redirect_url:effectiveRedirect(b),preferred_url:primaryUrl(b),analysis:insufficientSummary(b)&&current(x)?.basis!=='fulltext' ? insufficientResult(b) : (current(x)||previewTriage(x)),assessed:!!current(x)};
   });
   return {version:TRIAGE_VERSION,total:items.length,assessed:items.filter(x=>x.assessed).length,items};
 }
@@ -138,7 +139,7 @@ export async function scoreTriage(env,ids,{fullText=null}={}){
     historical_examples:examples,
     candidates:pending.map(x=>({
       id:x.id,title:x.title_original||x.title,title_zh:x.title_zh||x.title,
-      url:x.redirect_url||x.url,created_at:x.created_at,summary:String(x.summary||'').slice(0,1500),
+      url:primaryUrl(x),created_at:x.created_at,summary:String(x.summary||'').slice(0,1500),
       full_text:full[x.id]?String(full[x.id].text).slice(0,9500):undefined
     }))
   };
@@ -191,7 +192,8 @@ export async function inspectTriage(env,id){
   if(!/^[0-9a-f-]{36}$/i.test(id))throw Error('書籤 ID 無效');
   const row=await env.DB.prepare('SELECT id,url,redirect_url,title,summary FROM bookmarks WHERE id=? AND stage IN (0,1)').bind(id).first();
   if(!row)throw Error('找不到待處理書籤');
-  const url=row.redirect_url&&safeAddress(row.redirect_url)?row.redirect_url:row.url;
+  const preferred=primaryUrl(row);
+  const url=safeAddress(preferred)?preferred:row.url;
   if(!safeAddress(url))return {available:false,reason:'來源不是可安全擷取的 HTTPS 文章網址，請複製正文手動貼入。'};
   let response;
   try{

@@ -1,7 +1,7 @@
 import { safeArticleUrl } from './auto-summary.js';
 import { metadata, sameArticle, trustedTitle } from './metadata.js';
 import { readLimitedText } from './reading.js';
-import { archiveTodayHost, REDIRECT_TITLE_KEY } from './redirect.js';
+import { archiveTodayHost, isManagedRedirect, REDIRECT_TITLE_KEY } from './redirect.js';
 
 async function fetchTitle(target, original, transport) {
   const safe = safeArticleUrl(target);
@@ -44,7 +44,7 @@ async function fetchTitle(target, original, transport) {
 // Cache by destination so a concurrent edit can never display the old URL's title.
 // An empty value records a recent lookup with no usable result.
 export async function cacheRedirectTitle(db, item, transport = fetch) {
-  if (!item?.redirect_url || item.redirect_title) return false;
+  if (!item?.redirect_url || item.redirect_title || isManagedRedirect(item.url,item.redirect_url)) return false;
   const key = REDIRECT_TITLE_KEY + item.redirect_url;
   const now = new Date();
   const retryBefore = new Date(now.getTime() - 7 * 86400000).toISOString();

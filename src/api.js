@@ -1,3 +1,4 @@
+import { isManagedRedirect } from './redirect.js';
 import { bookmarkWindow } from './bookmark-window.js';
 import {isAdmin,safeOrigin,sameToken} from './auth.js';
 import {suggestBookmarkTags,mergeBookmarkTags,CLASSIFIER_VERSION} from './classify.js';
@@ -35,7 +36,7 @@ async function invalidateAfterWrite(env,ctx) {
  }
 }
 function refreshRedirectTitle(env,ctx,item) {
- if(!ctx?.waitUntil || !item?.redirect_url || item.redirect_title)return;
+ if(!ctx?.waitUntil || !item?.redirect_url || item.redirect_title || isManagedRedirect(item.url,item.redirect_url))return;
  ctx.waitUntil(cacheRedirectTitle(env.DB,item).then(async saved=>{
    if(saved && (await get(env.DB,item.id,false,false))?.redirect_url===item.redirect_url)
      await invalidateAfterWrite(env,ctx);

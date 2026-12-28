@@ -1,5 +1,5 @@
 import { bookmarkWindow } from './bookmark-window.js';
-import { preferredRedirect, primaryUrl, REDIRECT_TITLE_KEY } from './redirect.js';
+import { effectiveRedirect, isManagedRedirect, preferredRedirect, xPost, REDIRECT_TITLE_KEY } from './redirect.js';
 import { ensureSlug, translatedBookmarkSlug } from './slug.js';
 import { needsSummaryRepair } from './metadata.js';
 import {needsLocalizedTitle,localizeMissingTitle} from './title-translation.js';
@@ -11,19 +11,23 @@ const fields = `b.id,b.slug,b.rss_guid,b.url,b.normalized_url,b.redirect_url,b.t
 const decode = row => {
   if(!row)return row;
   const {reference_links,...rest}=row;
-  return {...rest,preferred_url:primaryUrl(row),
+  const redirect=effectiveRedirect(row);
+  // Keep API clients on the resolved destination even if they still read
+  // redirect_url. The raw value is retained only internally/admin-side for edits.
+  return {...rest,automatic_url:preferredRedirect(row.url)||row.url,redirect_is_automatic:isManagedRedirect(row.url,row.redirect_url),stored_redirect_url:row.redirect_url,redirect_url:redirect,preferred_url:redirect||row.url,
+    redirect_title:redirect===row.redirect_url?row.redirect_title:null,
     tags:JSON.parse(row.tags||'[]'),references:JSON.parse(reference_links||'[]')};
 };
 // Public feeds, markup and API must not expose the visitor's precise collection/reading times.
 const taipeiDay = date => date ? new Intl.DateTimeFormat('sv-SE',{
   timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'
 }).format(new Date(date)) : null;
-const publicEntry = row => row && ({
-  ...row,
+const publicEntry = row => row && (({stored_redirect_url,...publicRow})=>({
+  ...publicRow,
   read_at:null,
   ...Object.fromEntries(['created_at','updated_at','published_at','starred_at','status_at']
    .map(key=>[key,taipeiDay(row[key])]))
-});
+}))(row);
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function normalUrl(input) {
   const u = new URL(input);
@@ -70,7 +74,7 @@ export function validate(raw) {
   const title=String(title_zh || visible || title_original || url).trim();
   const redirect_url=Object.prototype.hasOwnProperty.call(raw,'redirect_url')
     ? (String(raw.redirect_url ?? '').trim() || null)
-    : preferredRedirect(url);
+    : null;
   const normalizedRedirect=redirect_url ? normalUrl(redirect_url) : null;
   if (normalizedRedirect && (normalizedRedirect.length>4096 || normalizedRedirect===normalized_url))
     throw new Error('重導向網址無效');
@@ -82,7 +86,7 @@ export function validate(raw) {
   const tagMap=new Map();for(const name of tagNames)if(!tagMap.has(name.toLowerCase()))tagMap.set(name.toLowerCase(),name);
   const tags=[...tagMap.values()];
   if(tags.length>30 || tags.some(x=>x.length>80)) throw new Error('標籤過多或過長');
-  return {url,normalized_url,redirect_url:normalizedRedirect,title,title_original:title_original||null,title_zh:title_zh||null,summary,image_url,tags,references:normalizeReferences(raw.references||[])};
+  return {url,normalized_url,redirect_url:isManagedRedirect(url,normalizedRedirect)?null:normalizedRedirect,title,title_original:title_original||null,title_zh:title_zh||null,summary,image_url,tags,references:normalizeReferences(raw.references||[])};
 }
 export async function get(db,id,includePrivate=false,includeReading=true) {
   const row=await db.prepare(`SELECT ${fields} FROM bookmarks b WHERE b.id=?${includePrivate?'':' AND b.stage>=3'}`).bind(id).first();
@@ -98,8 +102,18 @@ export async function getByOldSlug(db,slug) {
   return (await attachPublicReading(db,[publicEntry(decode(row))]))[0];
 }
 export async function byUrl(db,url) {
-  const row=await db.prepare(`SELECT ${fields} FROM bookmarks b WHERE b.normalized_url=? OR b.redirect_url=? LIMIT 1`).bind(normalUrl(url),normalUrl(url)).first();
-  return decode(row);
+  const canonical=normalUrl(url);
+  let row=await db.prepare(`SELECT ${fields} FROM bookmarks b WHERE b.normalized_url=? OR b.redirect_url=? LIMIT 1`).bind(canonical,canonical).first();
+  if(row)return decode(row);
+  // New reader domains and X tracking query strings map to the same post.
+  // Indexed URL ranges, not a table scan. Do not merge ambiguous duplicate posts.
+  const post=xPost(canonical);
+  if(!post)return undefined;
+  const bases=['https://x.com','https://twitter.com'].map(host=>host+post.path);
+  const conditions=bases.map(()=>'(b.normalized_url=? OR (b.normalized_url>=? AND b.normalized_url<?) OR (b.normalized_url>=? AND b.normalized_url<?))').join(' OR ');
+  const candidates=await db.prepare(`SELECT ${fields} FROM bookmarks b WHERE ${conditions} LIMIT 2`)
+    .bind(...bases.flatMap(base=>[base,base+'?',base+'@',base+'/',base+'0'])).all();
+  return candidates.results.length===1?decode(candidates.results[0]):undefined;
 }
 export async function list(db, {privateList=false,filter='pending',page=1,tag='',sort='new',q='',from='',to='',recommended=false,includeReading=true}={}) {
   const n=Math.max(1,Math.min(100000,Number(page)||1)), params=[], conditions=[];
@@ -349,7 +363,7 @@ export async function patch(db,id,raw,hasNoteReference,ai=null) {
     }
   }
   if(['url','redirect_url','title','title_original','title_zh','summary','image_url','tags','references'].some(x=>x in raw)){
-    const x=validate({...current,...raw});
+    const x=validate({...current,redirect_url:current.stored_redirect_url,...raw});
     const conflict=await db.prepare('SELECT id FROM bookmarks WHERE (normalized_url=? OR redirect_url=?) AND id<>? LIMIT 1').bind(x.normalized_url,x.normalized_url,id).first();
     if(conflict)throw new Error('網址已被其他書籤收藏');
     const imageChanged='image_url' in raw && (current.image_url||null)!==(x.image_url||null);

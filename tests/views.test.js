@@ -50,7 +50,7 @@ test('RSS title is all bookmarks or selected Chinese tag',()=>{
 test('public list/detail/RSS prioritize redirect and retain source URL and bilingual title',()=>{
  const dual={...item, title:'原始標題的中文翻譯',title_zh:'原始標題的中文翻譯',title_original:'Original English title',redirect_url:'https://nitter.tiekoetter.com/user/status/123',url:'https://x.com/user/status/123'};
  const list=listing({items:[dual],total:1,page:1,pages:1},[],{sort:'new',tag:''});
- assert.match(list,/href="https:\/\/nitter\.tiekoetter\.com\/user\/status\/123"/);
+ assert.match(list,/href="https:\/\/lightbrd\.com\/user\/status\/123"/);
  assert.match(list,/原始網址/);
  assert.match(list,/https:\/\/x\.com\/user\/status\/123/);
  assert.match(list,/Original English title/);
@@ -59,7 +59,7 @@ test('public list/detail/RSS prioritize redirect and retain source URL and bilin
  assert.match(detail,/原始網址/);
  const feed=rss([dual],'https://christorng.idv.tw');
  assert.ok(feed.includes('<link>https://christorng.idv.tw/bookmarks/example-article/</link>'));
- assert.ok(feed.includes('https://nitter.tiekoetter.com/user/status/123'));
+ assert.ok(feed.includes('https://lightbrd.com/user/status/123'));
  assert.ok(feed.includes('Original English title'));
 });
 

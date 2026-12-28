@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 const source=readFileSync(new URL('../tampermonkey/BlogBookmarks.user.js',import.meta.url),'utf8');
+const unwallSource=runInNewContext(source.slice(source.indexOf('function unwallSource('),source.indexOf('function unwallText('))+'\nunwallSource');
 const script=source.split('// BEGIN READING_INSIGHTS')[1].split('// END READING_INSIGHTS')[0];
 const id='d8d93c1b-bfc7-4aa9-926e-9f638e8132fc';
 const origin='https://christorng.idv.tw/bookmarks/admin/';
@@ -53,7 +54,7 @@ function install({answer=()=>({status:403,value:{error:'測試失敗'}}),reading
    const {status=200,value}=reply;
    options.onload({status,responseText:JSON.stringify(value)});
   },
-  verifiedBookmarkMoves:()=>null, astronomyArticleRoot:()=>null,lessWrongArticleRoot:()=>null,
+  unwallSource,verifiedBookmarkMoves:()=>null, astronomyArticleRoot:()=>null,lessWrongArticleRoot:()=>null,
   isLessWrongPost:()=>false,msnBookmarkArticleText:()=>null, structuredBookmarkText:()=>'',manualBookmarkPageText:()=>manualText,browserBookmarkImage:()=>null,blogBookmarksAfterPaint:fn=>setTimeout(fn,0),
   setInterval:(fn,ms)=>{intervals.push({fn,ms});return 0;},clearInterval(){},setTimeout,clearTimeout
  });

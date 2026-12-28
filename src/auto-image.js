@@ -1,3 +1,4 @@
+import { effectiveRedirect } from './redirect.js';
 import {safeArticleUrl} from './auto-summary.js';
 import {normalizeImageUrl,get} from './data.js';
 
@@ -38,7 +39,7 @@ function similarTitle(a,b){
  return [...left].filter(x=>right.has(x)).length>=Math.min(2,left.size);
 }
 async function pageSource(item,fetcher){
- for(const value of [...new Set([item.url,item.redirect_url].filter(Boolean))]){
+ for(const value of [...new Set([item.url,effectiveRedirect(item)].filter(Boolean))]){
   const url=safeArticleUrl(value);if(!url)continue;
   try{
    const res=await fetcher(url,{redirect:'manual',headers:{Accept:'text/html'},signal:AbortSignal.timeout(7000)});

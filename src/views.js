@@ -1,3 +1,4 @@
+import { primaryUrl } from './redirect.js';
 import { esc } from './data.js';
 
 const css = `
@@ -91,7 +92,7 @@ export function listing(data,tags,opt) {
  const entries=data.items.map(b=>{
    const time=b.published_at||b.status_at||b.created_at;
    const date=zhTime(time);
-   const target=b.preferred_url||b.redirect_url||b.url;
+   const target=b.preferred_url||primaryUrl(b);
    const originalTitle=b.title_original&&b.title_original!==b.title?`<p class="bm-original-title" lang="en">${esc(b.title_original)}</p>`:'';
    const source=target!==b.url?`<p class="bm-original-url">原始網址：<a href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">${esc(b.url)}</a></p>`:'';
    return `<article class="bm-item"><div class="bm-item-heading"><div class="bm-titles"><h2><a href="${esc(target)}" target="_blank" rel="noopener noreferrer">${esc(b.title)}</a></h2>${originalTitle}</div><div class="bm-date"><time datetime="${esc(date)}">${esc(date)}</time>${b.status===4?'<span class="bm-recommended">☆ 推薦</span>':''}</div></div>${b.summary?`<p class="bm-summary">${esc(b.summary)}</p>`:''}${source}<div class="bm-item-footer"><div class="bm-tags">${b.tags.map(t=>{const tag=labels.get(t.toLowerCase());return `<a href="${esc(href(tag?.id||t.toLowerCase(),sort,1,search,from,to))}">#${esc(tag?display(tag):t)}</a>`}).join('')}</div><a class="bm-detail" href="/bookmarks/${encodeURIComponent(b.id)}/">書籤詳情</a></div></article>`;
@@ -105,7 +106,7 @@ export function listing(data,tags,opt) {
 export function individual(b,tags=[]) {
  const labels=new Map(tags.map(t=>[t.name.toLowerCase(),t]));
  const time=b.published_at||b.status_at||b.created_at;
- const target=b.preferred_url||b.redirect_url||b.url;
+ const target=b.preferred_url||primaryUrl(b);
  const originalTitle=b.title_original&&b.title_original!==b.title?`<p class="bm-original-title" lang="en">${esc(b.title_original)}</p>`:'';
  const source=target!==b.url?`<p class="bm-original-url">原始網址：<a href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">${esc(b.url)}</a></p>`:'';
  return layout(b.title,`<section class="bm-page bm-article"><a class="bm-back" href="/bookmarks/">← 書籤列表</a><div><time datetime="${esc(zhTime(time))}">${esc(zhTime(time))}</time>${b.status===4?'<span class="bm-recommended">☆ 推薦</span>':''}</div><h1>${esc(b.title)}</h1>${originalTitle}<p class="bm-source"><a href="${esc(target)}" target="_blank" rel="noopener noreferrer">前往網站 ↗</a></p>${source}${b.summary?`<p class="bm-summary">${esc(b.summary)}</p>`:''}<div class="bm-tags">${b.tags.map(t=>{const tag=labels.get(t.toLowerCase());return `<a href="${esc(href(tag?.id||t.toLowerCase()))}">#${esc(tag?.name_zh||tag?.name||t)}</a>`}).join('')}</div></section>`);

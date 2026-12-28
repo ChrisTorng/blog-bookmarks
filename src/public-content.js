@@ -2,7 +2,7 @@ import { formatReadingCount } from './reading-format.js';
 import MarkdownIt from 'markdown-it';
 import { mathMarkdown, renderMathTitle } from './math-content.js';
 import { esc } from './data.js';
-import { archiveTodayHost } from './redirect.js';
+import { archiveTodayHost, primaryUrl } from './redirect.js';
 
 // Mirrors the public site's SafeMarkdown: untrusted inline HTML is inert,
 // CommonMark/GFM tables and autolinks work, and soft line breaks stay legible.
@@ -73,7 +73,7 @@ export function bookmarkSource(url) {
 }
 function alternateSource(item,mathMode) {
   try {
-    const url=new URL(item.redirect_url || item.preferred_url);
+    const url=new URL(item.preferred_url || primaryUrl(item));
     const original=new URL(item.url);
     original.hash='';
     url.hash='';

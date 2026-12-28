@@ -322,6 +322,32 @@ try{
  const deleted=await req('/bookmarks/api/admin/'+id,'DELETE',undefined,true);
  assert.equal(deleted.body.deleted,true);
  assert.equal((await req('/bookmarks/api/admin/tags','GET',undefined,true)).body.find(t=>t.id==='ai'),undefined,'cascade deletion updates all count');
+ // Dynamic reader policy, even when an old client sends Nitter.
+ const originalX='https://twitter.com/example_test/status/9999999999999999999?s=20';
+ const oldX='https://nitter.tiekoetter.com/example_test/status/9999999999999999999';
+ const currentX='https://lightbrd.com/example_test/status/9999999999999999999';
+ const x=await req('/bookmarks/api/admin/','POST',{url:originalX,redirect_url:oldX,title:'動態轉址測試',title_original:'Fixture redirect',summary:'A test-only summary with no network lookup.',tags:['AI']},true);
+ assert.equal(x.status,201,x.text);
+ assert.equal(x.body.item.url,originalX);
+ assert.equal(x.body.item.stored_redirect_url,null);
+ assert.equal(x.body.item.preferred_url,currentX);
+ assert.equal(x.body.item.redirect_is_automatic,true);
+ const xid=x.body.item.id;
+ assert.equal((await req('/bookmarks/api/'+xid)).status,404);
+ const quickX=await req('/bookmarks/api/admin/quick?size=10','GET',undefined,true);
+ assert.equal(quickX.body.pending.find(b=>b.id===xid).preferred_url,currentX);
+ const xp=await req('/bookmarks/api/admin/'+xid,'PATCH',{status:3},true);
+ assert.equal(xp.status,200,xp.text);
+ const publishedX=await req('/bookmarks/api/'+xid);
+ assert.equal(publishedX.body.preferred_url,currentX);
+ assert.equal(publishedX.body.url,originalX);
+ assert.equal(publishedX.body.stored_redirect_url,undefined);
+ assert.ok((await req('/bookmarks/feed.xml')).text.includes(currentX));
+ assert.ok((await req('/bookmarks/')).text.includes(currentX));
+ assert.ok((await req('/bookmarks/api/embed/'+xid)).text.includes(currentX));
+ const alias=await req('/bookmarks/api/ingest/status','POST',{urls:[currentX]},false,readingAuth);
+ assert.equal(alias.body[0].status,3);
+ await req('/bookmarks/api/admin/'+xid,'DELETE',undefined,true);
  console.log('Integration tests passed: auth, private queue, status transitions, URL de-duplication, RSS and ingest token.');
 }finally{
  await new Promise(resolve=>shellServer.close(resolve));

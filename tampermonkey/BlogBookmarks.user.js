@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.77
+// @version      0.5.78
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -39,7 +39,7 @@ const tmWebdiagControl = (function register(record) {
     let scope = 'unavailable', storage, page, navigationType;
     try {
         const root = window.top || window;
-        const topLevel = root === window || root === window.self || root.document === document;
+        const topLevel = root === window;
         // Accessing a cross-origin top URL throws; never guess its policy.
         page = topLevel ? location.href : root.location.href;
         storage = topLevel ? sessionStorage : root.sessionStorage;
@@ -97,7 +97,7 @@ const tmWebdiagControl = (function register(record) {
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
     return { enabled, read, save, choice, identity, validId, protectedId, fresh };
-})({"name":"Blog Bookmarks","version":"0.5.77","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.78","namespace":"https://christorng.idv.tw/","bundledIn":null});
 if (!tmWebdiagControl.enabled) return;
 // END TM SCRIPT VERSION REGISTRY
 
@@ -775,73 +775,8 @@ function manualBookmarkPageText() {
 
     // Mirrors the @match domains in InternetArchive.user.js and ArchiveToday.user.js.
     // Keep these publisher hosts in sync with ../src/redirect.js.
-    const ARCHIVE_TODAY_HOSTS = new Set([
-        "nymag.com",
-        "www.404media.co",
-        "www.bloomberg.com",
-        "www.economist.com",
-        "www.ft.com",
-        "www.nature.com",
-        "www.newscientist.com",
-        "www.newyorker.com",
-        "www.nytimes.com",
-        "www.theatlantic.com",
-        "www.wired.com",
-        "www.wsj.com"
-    ]);
-    const INTERNET_ARCHIVE_HOSTS = new Set([
-        "fortune.com",
-        "nautil.us",
-        "www.australiangeographic.com.au",
-        "www.bbc.com",
-        "www.cnbc.com",
-        "www.lrb.co.uk",
-        "www.scientificamerican.com",
-        "www.rawstory.com",
-        "www.scmp.com",
-        "www.smh.com.au",
-        "www.thetimes.com",
-        "www.theverge.com",
-        "www.washingtonpost.com"
-    ]);
-
-    function redirectedUrl(input) {
-        const url = new URL(input);
-        const host = url.hostname.toLowerCase();
-        if (url.protocol !== 'https:') return null; // Align with source userscript @match.
-        const post = url.pathname.match(/^\/([^/]+)\/status\/(\d+)(?:\/|$)/);
-        if (['x.com', 'twitter.com'].includes(host) && post)
-            return 'https://nitter.tiekoetter.com/' + post[1] + '/status/' + post[2];
-        if (host === 'old.reddit.com') {
-            url.hostname = 'www.reddit.com';
-            return url.href;
-        }
-        if (host === 'www.reddit.com' && /^\/login\/?$/.test(url.pathname) &&
-            url.searchParams.get('reason') === 'lor2') {
-            try {
-                const dest = new URL(url.searchParams.get('dest'));
-                if (dest.hostname === 'old.reddit.com' && dest.protocol === 'https:' &&
-                    !dest.username && !dest.password && !dest.port) {
-                    dest.hostname = 'www.reddit.com';
-                    return dest.href;
-                }
-            } catch {}
-        }
-        if (host === 'github.com' && url.searchParams.get('tab') === 'readme-ov-file') {
-            url.searchParams.delete('tab');
-            return url.href;
-        }
-        if (host === 'arxiv.org' && /^\/(abs|pdf)\//.test(url.pathname)) {
-            const id = url.pathname.replace(/^\/(abs|pdf)\//, '').replace(/\.pdf$/, '');
-            if (id) return 'https://arxiv.org/html/' + id;
-        }
-        if (ARCHIVE_TODAY_HOSTS.has(host))
-            return 'https://archive.is/submit/?url=' + encodeURIComponent(url.href);
-        if (INTERNET_ARCHIVE_HOSTS.has(host))
-            return 'https://web.archive.org/' + url.href;
-        return null;
-    }
-
+    // Automatic destinations are resolved by the Worker from the original URL.
+    // Only truly external archived URLs are retained as capture hints.
     function sourceAndTarget(input) {
         const url = normalize(input);
         const parsed = new URL(url);
@@ -860,12 +795,12 @@ function manualBookmarkPageText() {
                 return { url: normalize(parsed.searchParams.get('url')), redirect_url: url };
             } catch {}
         }
-        if (['nitter.tiekoetter.com', 'nitter.meowing.monster', 'xnologin.com',
+        if (['lightbrd.com','www.lightbrd.com','twstalker.com','www.twstalker.com','nitter.tiekoetter.com', 'nitter.meowing.monster', 'xnologin.com',
             'shitter.thepixora.com'].includes(parsed.hostname) &&
             /^\/[^/]+\/status\/\d+/.test(parsed.pathname)) {
-            return { url: 'https://x.com' + parsed.pathname, redirect_url: url };
+            return { url: 'https://x.com' + parsed.pathname.match(/^\/[^/]+\/status\/\d+/)[0], redirect_url: null };
         }
-        return { url, redirect_url: redirectedUrl(url) };
+        return { url, redirect_url: null };
     }
 
     function request(path, method = 'GET', body, secret = token) {
@@ -2850,8 +2785,11 @@ function manualBookmarkPageText() {
  const jobsKey='blog-bookmarks:reading-jobs:v1';
  const ttl=2*60*60*1000;
  const norm=value=>{try{const u=new URL(value);if(!/^https?:$/.test(u.protocol)||u.username||u.password)return '';u.hash='';return u.href;}catch{return '';}};
+ const isXReader=host=>['lightbrd.com','twstalker.com','nitter.tiekoetter.com','nitter.meowing.monster','xnologin.com','shitter.thepixora.com'].includes(host.replace(/^www\./,''));
  const identity=value=>{try{
-  const u=new URL(norm(value));u.hostname=u.hostname.replace(/^www\./,'');u.pathname=u.pathname.replace(/\/+$/,'')||'/';
+  const u=new URL(norm(value));
+  const post=u.pathname.match(/^\/([A-Za-z0-9_]+)\/status\/(\d+)(?:\/|$)/);
+  if(post&&(isXReader(u.hostname)||['x.com','twitter.com'].includes(u.hostname.replace(/^www\./,''))))return 'x.com/'+post[1].toLowerCase()+'/status/'+post[2];u.hostname=u.hostname.replace(/^www\./,'');u.pathname=u.pathname.replace(/\/+$/,'')||'/';
   for(const k of [...u.searchParams.keys()])if(/^utm_/i.test(k)||/^(fbclid|gclid|msclkid)$/i.test(k))u.searchParams.delete(k);
   u.searchParams.sort();return u.hostname+u.pathname+u.search;
  }catch{return '';}};
@@ -2908,7 +2846,7 @@ function manualBookmarkPageText() {
     if(unwallSource(u))original=unwallSource(u);
     if(u.hostname==='web.archive.org'){const m=u.pathname.match(/https?:\/\/.+/);if(m)original=m[0]+u.search;}
     if(archive(u.hostname)&&u.searchParams.get('url'))original=u.searchParams.get('url');
-    if(/^nitter\./.test(u.hostname)&&/\/status\/\d+/.test(u.pathname))original='https://x.com'+u.pathname;
+    if(isXReader(u.hostname)&&/\/status\/\d+/.test(u.pathname))original='https://x.com'+u.pathname;
    }catch{}
    queue(original,link.href);
   },true);
@@ -2940,7 +2878,7 @@ function manualBookmarkPageText() {
    }
    const canonical=document.querySelector('link[rel="canonical"]')?.href;
    if(canonical&&new URL(canonical).hostname.replace(/^www\./,'')===here.hostname.replace(/^www\./,''))ids.add(identity(canonical));
-   if(/^(?:nitter\.[^/]+|nitter-[^/]+)$/.test(here.hostname)&&/\/status\/\d+/.test(here.pathname)){
+   if(isXReader(here.hostname)&&/\/status\/\d+/.test(here.pathname)){
     ids.add(identity('https://x.com'+here.pathname));ids.add(identity('https://twitter.com'+here.pathname));
    }
    if(here.hostname==='arxiv.org'&&/^\/html\//.test(here.pathname)){

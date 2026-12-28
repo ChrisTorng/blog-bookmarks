@@ -1,4 +1,5 @@
-import {normalUrl} from './data.js';
+import {normalUrl,byUrl} from './data.js';
+import {xPost} from './redirect.js';
 import {safeArticleUrl} from './auto-summary.js';
 import {extractArticle,countText} from './triage.js';
 import {needsSummaryRepair} from './metadata.js';
@@ -45,6 +46,7 @@ export async function knownReadingUrl(db,value){
  try{url=normalUrl(value);if(url.length>4096)return null;}catch{return null;}
  const b=await db.prepare('SELECT normalized_url AS url FROM bookmarks WHERE normalized_url=? OR redirect_url=? LIMIT 1').bind(url,url).first();
  if(b)return b.url;
+ if(xPost(url)){const match=await byUrl(db,url);if(match)return match.normalized_url;}
  const o=await db.prepare('SELECT url FROM betacat_observations WHERE url=?').bind(url).first();
  return o?.url||null;
 }
