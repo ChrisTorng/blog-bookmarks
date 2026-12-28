@@ -25554,7 +25554,7 @@ function metadata(html3) {
   }
   __name(find, "find");
   return {
-    title: clean(find("og:title") || html3.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]),
+    title: clean(find("og:title") || find("twitter:title") || html3.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]),
     description: clean(find("og:description") || find("description")),
     originalUrl: clean(find("og:url"))
   };
@@ -31740,7 +31740,7 @@ function normalizeReferences(input2) {
     seen.add(url);
     const parsed = new URL(url);
     const isHn = parsed.hostname === "news.ycombinator.com" && parsed.pathname === "/item" && /^[0-9]+$/.test(parsed.searchParams.get("id") || "");
-    const kind = item.kind === "hacker-news" && isHn ? "hacker-news" : "link";
+    const kind = isHn ? "hacker-news" : "link";
     const title = String(item.title || "").trim() || parsed.hostname;
     if (title.length > 500) throw new Error("\u53C3\u8003\u6A19\u984C\u904E\u9577");
     result.push({ url, title, kind });
@@ -31760,6 +31760,8 @@ function validate(raw) {
   const normalizedRedirect = redirect_url ? normalUrl(redirect_url) : null;
   if (normalizedRedirect && (normalizedRedirect.length > 4096 || normalizedRedirect === normalized_url))
     throw new Error("\u91CD\u5C0E\u5411\u7DB2\u5740\u7121\u6548");
+  const redirect_title = typeof raw.redirect_title === "string" ? raw.redirect_title.trim() : "";
+  if (redirect_title.length > 500) throw new Error("\u66FF\u4EE3\u7DB2\u5740\u6A19\u984C\u904E\u9577");
   if (title_original.length > 500 || title_zh.length > 500) throw new Error("\u6A19\u984C\u904E\u9577");
   const summary = raw.summary == null ? null : String(raw.summary).trim() || null;
   const image_url = normalizeImageUrl(raw.image_url);
@@ -31769,7 +31771,7 @@ function validate(raw) {
   for (const name of tagNames) if (!tagMap.has(name.toLowerCase())) tagMap.set(name.toLowerCase(), name);
   const tags = [...tagMap.values()];
   if (tags.length > 30 || tags.some((x) => x.length > 80)) throw new Error("\u6A19\u7C64\u904E\u591A\u6216\u904E\u9577");
-  return { url, normalized_url, redirect_url: isManagedRedirect(url, normalizedRedirect) ? null : normalizedRedirect, title, title_original: title_original || null, title_zh: title_zh || null, summary, image_url, tags, references: normalizeReferences(raw.references || []) };
+  return { url, normalized_url, redirect_url: isManagedRedirect(url, normalizedRedirect) ? null : normalizedRedirect, title, redirect_title: redirect_title || null, title_original: title_original || null, title_zh: title_zh || null, summary, image_url, tags, references: normalizeReferences(raw.references || []) };
 }
 __name(validate, "validate");
 async function get(db, id, includePrivate = false, includeReading = true) {
@@ -31937,6 +31939,12 @@ async function replaceTags(db, id, tags) {
   await db.batch(statements);
 }
 __name(replaceTags, "replaceTags");
+function redirectTitleStatement(db, id, url, title, now) {
+  return db.prepare(`INSERT INTO bookmark_settings(key,value,updated_at)
+    SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM bookmarks WHERE id=? AND redirect_url=?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`).bind(REDIRECT_TITLE_KEY + url, title, now, id, url);
+}
+__name(redirectTitleStatement, "redirectTitleStatement");
 var deferredClassifierPrefix = "classifier-pending:";
 async function create(db, raw, { deferredClassification = false, pending = false } = {}) {
   const x = validate(raw);
@@ -31952,6 +31960,7 @@ async function create(db, raw, { deferredClassification = false, pending = false
     statements.push(db.prepare("INSERT OR IGNORE INTO bookmark_tags(bookmark_id,tag_id) SELECT ?,? WHERE EXISTS(SELECT 1 FROM bookmarks WHERE id=?)").bind(id, key2, id));
   }
   if (deferredClassification) statements.push(db.prepare("INSERT OR IGNORE INTO bookmark_settings(key,value,updated_at) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM bookmarks WHERE id=?)").bind(deferredClassifierPrefix + id, JSON.stringify({ initialTags: x.tags, attempts: 0, leaseUntil: 0 }), now, id));
+  if (x.redirect_url && x.redirect_title) statements.push(redirectTitleStatement(db, id, x.redirect_url, x.redirect_title, now));
   const results = await db.batch(statements);
   if (!results[0].meta.changes) {
     const item = await byUrl(db, x.url);
@@ -32031,7 +32040,7 @@ async function patch(db, id, raw, hasNoteReference, ai2 = null) {
       if (!updated.meta.changes) throw new Error("\u66F8\u7C64\u72C0\u614B\u5DF2\u8B8A\u66F4\uFF0C\u8ACB\u91CD\u65B0\u8F09\u5165");
     }
   }
-  if (["url", "redirect_url", "title", "title_original", "title_zh", "summary", "image_url", "tags", "references"].some((x) => x in raw)) {
+  if (["url", "redirect_url", "redirect_title", "title", "title_original", "title_zh", "summary", "image_url", "tags", "references"].some((x) => x in raw)) {
     const x = validate({ ...current2, redirect_url: current2.stored_redirect_url, ...raw });
     const conflict = await db.prepare("SELECT id FROM bookmarks WHERE (normalized_url=? OR redirect_url=?) AND id<>? LIMIT 1").bind(x.normalized_url, x.normalized_url, id).first();
     if (conflict) throw new Error("\u7DB2\u5740\u5DF2\u88AB\u5176\u4ED6\u66F8\u7C64\u6536\u85CF");
@@ -32039,6 +32048,7 @@ async function patch(db, id, raw, hasNoteReference, ai2 = null) {
     const suppressImage = imageChanged && !x.image_url ? 1 : 0;
     const updated = await db.prepare("UPDATE bookmarks SET url=?,normalized_url=?,redirect_url=?,title=?,title_original=?,title_zh=?,summary=?,image_url=?,reference_links=?,updated_at=?,image_suppressed=CASE WHEN ?=1 THEN ? ELSE image_suppressed END WHERE id=? AND (stage NOT IN (3,4) OR ?=0)").bind(x.url, x.normalized_url, x.redirect_url, x.title, x.title_original, x.title_zh, x.summary, x.image_url, JSON.stringify(x.references), (/* @__PURE__ */ new Date()).toISOString(), imageChanged ? 1 : 0, suppressImage, id, !x.summary && (![3, 4].includes(current2.status) || "summary" in raw) ? 1 : 0).run();
     if (!updated.meta.changes) throw new Error("\u66F8\u7C64\u72C0\u614B\u5DF2\u8B8A\u66F4\uFF0C\u8ACB\u91CD\u65B0\u8F09\u5165\u5F8C\u518D\u7DE8\u8F2F\u6458\u8981");
+    if ("redirect_title" in raw && x.redirect_url && x.redirect_title) await redirectTitleStatement(db, id, x.redirect_url, x.redirect_title, (/* @__PURE__ */ new Date()).toISOString()).run();
     if ("tags" in raw) await replaceTags(db, id, x.tags);
   }
   const result = await get(db, id, true);
@@ -46711,6 +46721,7 @@ function alternateSource(item, mathMode) {
     let label = host;
     if (host === "web.archive.org") label = "Web Archive";
     else if (archiveTodayHost.test(host)) label = "Archive.today";
+    if (item.redirect_title?.trim()) label = item.redirect_title.trim();
     return '<p class="mt-1 text-xs text-gray-600 dark:text-gray-300">\u66FF\u4EE3\u7DB2\u5740 <a href="' + esc(url.href) + '"' + outsideAttrs(url) + ' class="text-primary-500 hover:text-primary-600 underline" style="overflow-wrap:anywhere">' + esc(label) + outsideMark(url, mathMode) + "</a></p>";
   } catch {
     return "";
@@ -46718,19 +46729,24 @@ function alternateSource(item, mathMode) {
 }
 __name(alternateSource, "alternateSource");
 function bookmarkReferences(item, mathMode = "web") {
+  const seen = /* @__PURE__ */ new Set([item.url, item.preferred_url || primaryUrl(item)]);
   const links = (item.references || []).filter((ref) => {
     try {
-      return ["http:", "https:"].includes(new URL(ref.url).protocol);
+      const u = new URL(ref.url);
+      if (!["http:", "https:"].includes(u.protocol) || u.username || u.password || seen.has(u.href)) return false;
+      seen.add(u.href);
+      return true;
     } catch {
       return false;
     }
   });
   if (!links.length) return "";
-  return '<div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm" aria-label="\u5EF6\u4F38\u53C3\u8003\u7DB2\u5740">' + links.map((ref) => {
+  return '<div class="mt-1 space-y-1 text-xs" aria-label="\u5EF6\u4F38\u53C3\u8003\u7DB2\u5740">' + links.map((ref) => {
     const hn = ref.kind === "hacker-news";
-    const label = hn ? "Hacker News \u7559\u8A00" : ref.title || new URL(ref.url).hostname;
+    const title = ref.title?.trim();
+    const label = hn ? title && title !== "Hacker News \u7559\u8A00" && title !== new URL(ref.url).hostname ? "Hacker News \u7559\u8A00\uFF1A" + title : "Hacker News \u7559\u8A00" : title || new URL(ref.url).hostname;
     const icon = hn ? '<img src="https://news.ycombinator.com/favicon.ico" width="16" height="16" alt="" loading="lazy" class="h-4 w-4 shrink-0">' : "";
-    return '<a href="' + esc(ref.url) + '"' + outsideAttrs(ref.url) + ' title="' + esc(hn ? ref.title || label : label) + '" class="inline-flex max-w-full min-w-0 items-center gap-1.5 text-primary-500 hover:text-primary-600">' + icon + '<span class="min-w-0 break-words">' + esc(label) + outsideMark(ref.url, mathMode) + "</span></a>";
+    return '<p class="bookmark-reference-line"><a href="' + esc(ref.url) + '"' + outsideAttrs(ref.url) + ' title="' + esc(label) + '" class="inline-flex max-w-full min-w-0 items-center gap-1.5 text-primary-500 hover:text-primary-600">' + icon + '<span class="min-w-0 break-words" style="overflow-wrap:anywhere">' + esc(label) + outsideMark(ref.url, mathMode) + "</span></a></p>";
   }).join("") + "</div>";
 }
 __name(bookmarkReferences, "bookmarkReferences");
@@ -46790,7 +46806,7 @@ function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", perma
   const status = item.status !== 3 && item.status !== 4 ? '<span class="text-gray-500">\u672A\u516C\u958B</span>' : "";
   const adminLink = showAdminLink && item.id ? '<a class="text-gray-500 hover:text-primary-500" href="/bookmarks/admin/?edit=' + encodeURIComponent(item.id) + '" target="_blank" rel="noopener noreferrer">\u5F8C\u53F0\u7BA1\u7406 \u2197</a>' : "";
   const relatedNotes = relatedNotesHtml ? '<aside aria-label="\u5F15\u7528\u96A8\u7B46" class="mt-3 min-w-0 rounded-r-lg border-l-4 border-primary-500 bg-gray-50/60 px-3 py-2 dark:bg-gray-800/40"><hr><p><strong>\u5F15\u7528\u96A8\u7B46</strong></p>' + relatedNotesHtml + "</aside>" : "";
-  const html3 = '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700"><div class="entry-meta ' + (topMeta ? "" : "mb-2 flex flex-wrap items-center gap-3 ") + 'text-xs"><time class="text-gray-500" datetime="' + esc(date) + '">' + esc(displayDate) + "</time>" + tagLine + status + adminLink + '</div><div class="bookmark-layout bookmark-layout-' + (layout === "detail" ? "detail" : "list") + (image2 ? " bookmark-layout-with-image" : "") + '"><' + headingTag + ' class="' + headingClass + 'bookmark-heading text-xl leading-snug font-bold">' + star + '<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + esc(destination) + '">' + renderMathTitle(item.title, mathMode) + "</a></" + headingTag + '><div class="bookmark-origin min-w-0">' + english + alternateSource(item, mathMode) + "</div>" + thumbnail + imageFallback + summary + "</div>" + reading + bookmarkReferences(item, mathMode) + relatedNotes + "</article>";
+  const html3 = '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700"><div class="entry-meta ' + (topMeta ? "" : "mb-2 flex flex-wrap items-center gap-3 ") + 'text-xs"><time class="text-gray-500" datetime="' + esc(date) + '">' + esc(displayDate) + "</time>" + tagLine + status + adminLink + '</div><div class="bookmark-layout bookmark-layout-' + (layout === "detail" ? "detail" : "list") + (image2 ? " bookmark-layout-with-image" : "") + '"><' + headingTag + ' class="' + headingClass + 'bookmark-heading text-xl leading-snug font-bold">' + star + '<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + esc(destination) + '">' + renderMathTitle(item.title, mathMode) + "</a></" + headingTag + '><div class="bookmark-origin min-w-0">' + english + alternateSource(item, mathMode) + bookmarkReferences(item, mathMode) + "</div>" + thumbnail + imageFallback + summary + "</div>" + reading + relatedNotes + "</article>";
   return mathMode === "rss" ? html3.replace(/<img\b[^>]*>/gi, (tag) => tag.replace(/\s+(?:loading|decoding)=("[^"]*"|'[^']*')/gi, "")) : html3;
 }
 __name(bookmarkArticleHtml, "bookmarkArticleHtml");
@@ -48233,6 +48249,75 @@ async function pruneReadingBodies(db) {
 }
 __name(pruneReadingBodies, "pruneReadingBodies");
 
+// src/redirect-title.js
+async function fetchRedirectTitle(target, original, transport = fetch) {
+  const safe = safeArticleUrl(target);
+  if (!safe) return "";
+  const start = new URL(safe);
+  const archiveToday = archiveTodayHost.test(start.hostname);
+  const archive = archiveToday || start.hostname === "web.archive.org";
+  const canFetch = /* @__PURE__ */ __name((url2) => !archiveToday || !/^\/(?:submit|wip)(?:\/|$)/i.test(url2.pathname), "canFetch");
+  const signal = AbortSignal.timeout(4500);
+  let url = start;
+  for (let attempt = 0; attempt < 3 && canFetch(url); attempt++) {
+    const response = await transport(url.href, { redirect: "manual", signal, headers: { Accept: "text/html" } });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      await response.body?.cancel();
+      const location = response.headers.get("location");
+      if (!location) return "";
+      const next = new URL(location, url);
+      if (next.origin !== start.origin || !safeArticleUrl(next.href) || next.href === url.href) return "";
+      url = next;
+      continue;
+    }
+    if (!response.ok || !/^(?:text\/html|application\/xhtml\+xml)\b/i.test(response.headers.get("content-type") || "")) {
+      await response.body?.cancel();
+      return "";
+    }
+    const html3 = await readLimitedText(response, 512e3);
+    if (!html3) return "";
+    const { title, originalUrl } = metadata(html3);
+    const shortCjk = /^[\p{Script=Han}\p{P} ]{2,4}$/u.test(title);
+    if (!trustedTitle(title) && !shortCjk || /^(?:(?:attention required|captcha|security check|verify (?:that )?you are human|robot check)\b|保存網頁|請稍等|安全驗證|环境异常|環境異常|微信公众平台|微信公眾平台)/i.test(title) || archive && /^(?:wayback machine|internet archive|archive\.\w+|webpage archive)$/i.test(title)) return "";
+    if (originalUrl) {
+      const canonical = new URL(originalUrl, url).href;
+      if (!sameArticle(url.href, canonical) && !(archive && sameArticle(original, canonical))) return "";
+    }
+    return title;
+  }
+  return "";
+}
+__name(fetchRedirectTitle, "fetchRedirectTitle");
+async function cacheRedirectTitle(db, item, transport = fetch) {
+  if (!item?.redirect_url || item.redirect_title || isManagedRedirect(item.url, item.redirect_url)) return false;
+  const key2 = REDIRECT_TITLE_KEY + item.redirect_url;
+  const now = /* @__PURE__ */ new Date();
+  const retryBefore = new Date(now.getTime() - 7 * 864e5).toISOString();
+  const cached2 = await db.prepare("SELECT value,updated_at FROM bookmark_settings WHERE key=?").bind(key2).first();
+  if (cached2 && (cached2.value || cached2.updated_at >= retryBefore)) return false;
+  let title = "";
+  try {
+    title = await fetchRedirectTitle(item.redirect_url, item.url, transport);
+  } catch {
+  }
+  const saved = await db.prepare(`INSERT INTO bookmark_settings(key,value,updated_at) VALUES(?,?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
+    WHERE bookmark_settings.value='' AND (excluded.value<>'' OR bookmark_settings.updated_at<?)`).bind(key2, title, now.toISOString(), retryBefore).run();
+  return !!title && !!saved.meta.changes;
+}
+__name(cacheRedirectTitle, "cacheRedirectTitle");
+async function backfillRedirectTitles(db) {
+  const rows = await db.prepare(`SELECT b.url,b.redirect_url
+    FROM bookmarks b LEFT JOIN bookmark_settings s ON s.key=?||b.redirect_url
+    WHERE b.redirect_url IS NOT NULL AND b.stage>=3
+      AND (s.key IS NULL OR (s.value='' AND s.updated_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days')))
+    ORDER BY s.updated_at
+    LIMIT 8`).bind(REDIRECT_TITLE_KEY).all();
+  const results = await Promise.all(rows.results.map((item) => cacheRedirectTitle(db, item)));
+  return results.some(Boolean);
+}
+__name(backfillRedirectTitles, "backfillRedirectTitles");
+
 // src/references.js
 async function findHnDiscussion(urls, transport = fetch) {
   const sources = [...new Set(urls.filter(Boolean).map((value) => normalUrl(value)))];
@@ -48241,7 +48326,7 @@ async function findHnDiscussion(urls, transport = fetch) {
     const u = new URL(source);
     if (u.hostname === "news.ycombinator.com" && u.pathname === "/item" && /^[0-9]+$/.test(u.searchParams.get("id") || "")) {
       const id = u.searchParams.get("id");
-      const response2 = await transport("https://hacker-news.firebaseio.com/v0/item/" + id + ".json");
+      const response2 = await transport("https://hacker-news.firebaseio.com/v0/item/" + id + ".json", { redirect: "error", signal: AbortSignal.timeout(4500) });
       const item = response2.ok ? await response2.json() : null;
       if (item?.id === Number(id) && item.type === "story")
         return {
@@ -48255,7 +48340,7 @@ async function findHnDiscussion(urls, transport = fetch) {
     query.searchParams.set("query", u.hostname + u.pathname);
     query.searchParams.set("tags", "story");
     query.searchParams.set("hitsPerPage", "100");
-    const response = await transport(query.href);
+    const response = await transport(query.href, { redirect: "error", signal: AbortSignal.timeout(4500) });
     if (!response.ok) continue;
     const hits = (await response.json()).hits || [];
     for (const hit of hits) {
@@ -48290,16 +48375,19 @@ async function lookupReference(raw, transport = fetch) {
   if (raw.type !== "title") throw Error("\u53C3\u8003\u7DB2\u5740\u67E5\u8A62\u985E\u578B\u7121\u6548");
   const u = new URL(url);
   if (u.hostname === "news.ycombinator.com" && u.pathname === "/item") {
-    const hn = await findHnDiscussion([url], transport);
+    let hn = null;
+    try {
+      hn = await findHnDiscussion([url], transport);
+    } catch {
+    }
     if (hn) return { found: true, reference: hn };
   }
-  let info = null;
+  let title = "";
   try {
-    info = await inspect(url, transport);
+    title = await fetchRedirectTitle(url, url, transport);
   } catch {
   }
-  const title = info?.title || u.hostname;
-  return { found: !!info, reference: { url, title, kind: "link" } };
+  return { found: !!title, reference: { url, title: title || u.hostname, kind: "link" } };
 }
 __name(lookupReference, "lookupReference");
 var githubReadme = /* @__PURE__ */ __name((html3) => [...html3.matchAll(/<article\b([^>]*)>[\s\S]*?<\/article>/gi)].find(([, attributes]) => /\bclass="[^"]*\bmarkdown-body\b[^"]*"/i.test(attributes))?.[0], "githubReadme");
@@ -48698,74 +48786,6 @@ async function relatedNoteHtml(env, items, mathMode = "web") {
   return env.NOTE_REFERENCES.publishedHtml(items.map((item) => item.id), mathMode);
 }
 __name(relatedNoteHtml, "relatedNoteHtml");
-
-// src/redirect-title.js
-async function fetchTitle(target, original, transport) {
-  const safe = safeArticleUrl(target);
-  if (!safe) return "";
-  const start = new URL(safe);
-  const archiveToday = archiveTodayHost.test(start.hostname);
-  const archive = archiveToday || start.hostname === "web.archive.org";
-  const canFetch = /* @__PURE__ */ __name((url2) => !archiveToday || !/^\/(?:submit|wip)(?:\/|$)/i.test(url2.pathname), "canFetch");
-  const signal = AbortSignal.timeout(4500);
-  let url = start;
-  for (let attempt = 0; attempt < 3 && canFetch(url); attempt++) {
-    const response = await transport(url.href, { redirect: "manual", signal, headers: { Accept: "text/html" } });
-    if ([301, 302, 303, 307, 308].includes(response.status)) {
-      await response.body?.cancel();
-      const location = response.headers.get("location");
-      if (!location) return "";
-      const next = new URL(location, url);
-      if (next.origin !== start.origin || !safeArticleUrl(next.href) || next.href === url.href) return "";
-      url = next;
-      continue;
-    }
-    if (!response.ok || !/^(?:text\/html|application\/xhtml\+xml)\b/i.test(response.headers.get("content-type") || "")) {
-      await response.body?.cancel();
-      return "";
-    }
-    const html3 = await readLimitedText(response, 512e3);
-    if (!html3) return "";
-    const { title, originalUrl } = metadata(html3);
-    if (!trustedTitle(title) || /^(?:(?:attention required|captcha|security check|verify (?:that )?you are human|robot check)\b|保存網頁|請稍等|安全驗證)/i.test(title) || archive && /^(?:wayback machine|internet archive|archive\.\w+|webpage archive)$/i.test(title)) return "";
-    if (originalUrl) {
-      const canonical = new URL(originalUrl, url).href;
-      if (!sameArticle(url.href, canonical) && !(archive && sameArticle(original, canonical))) return "";
-    }
-    return title;
-  }
-  return "";
-}
-__name(fetchTitle, "fetchTitle");
-async function cacheRedirectTitle(db, item, transport = fetch) {
-  if (!item?.redirect_url || item.redirect_title || isManagedRedirect(item.url, item.redirect_url)) return false;
-  const key2 = REDIRECT_TITLE_KEY + item.redirect_url;
-  const now = /* @__PURE__ */ new Date();
-  const retryBefore = new Date(now.getTime() - 7 * 864e5).toISOString();
-  const cached2 = await db.prepare("SELECT value,updated_at FROM bookmark_settings WHERE key=?").bind(key2).first();
-  if (cached2 && (cached2.value || cached2.updated_at >= retryBefore)) return false;
-  let title = "";
-  try {
-    title = await fetchTitle(item.redirect_url, item.url, transport);
-  } catch {
-  }
-  const saved = await db.prepare(`INSERT INTO bookmark_settings(key,value,updated_at) VALUES(?,?,?)
-    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
-    WHERE bookmark_settings.value='' AND (excluded.value<>'' OR bookmark_settings.updated_at<?)`).bind(key2, title, now.toISOString(), retryBefore).run();
-  return !!title && !!saved.meta.changes;
-}
-__name(cacheRedirectTitle, "cacheRedirectTitle");
-async function backfillRedirectTitles(db) {
-  const rows = await db.prepare(`SELECT b.url,b.redirect_url
-    FROM bookmarks b LEFT JOIN bookmark_settings s ON s.key=?||b.redirect_url
-    WHERE b.redirect_url IS NOT NULL AND b.stage>=3
-      AND (s.key IS NULL OR (s.value='' AND s.updated_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days')))
-    ORDER BY s.updated_at
-    LIMIT 8`).bind(REDIRECT_TITLE_KEY).all();
-  const results = await Promise.all(rows.results.map((item) => cacheRedirectTitle(db, item)));
-  return results.some(Boolean);
-}
-__name(backfillRedirectTitles, "backfillRedirectTitles");
 
 // src/api.js
 var json2 = /* @__PURE__ */ __name((value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } }), "json");
