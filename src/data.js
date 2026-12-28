@@ -57,7 +57,7 @@ export function normalizeReferences(input) {
     const parsed=new URL(url);
     const isHn=parsed.hostname==='news.ycombinator.com' && parsed.pathname==='/item'
       && /^[0-9]+$/.test(parsed.searchParams.get('id')||'');
-    const kind=item.kind==='hacker-news' && isHn?'hacker-news':'link';
+    const kind=isHn?'hacker-news':'link';
     const title=String(item.title||'').trim() || parsed.hostname;
     if (title.length>500) throw new Error('參考標題過長');
     result.push({url,title,kind});
@@ -78,6 +78,8 @@ export function validate(raw) {
   const normalizedRedirect=redirect_url ? normalUrl(redirect_url) : null;
   if (normalizedRedirect && (normalizedRedirect.length>4096 || normalizedRedirect===normalized_url))
     throw new Error('重導向網址無效');
+  const redirect_title=typeof raw.redirect_title==='string'?raw.redirect_title.trim():'';
+  if(redirect_title.length>500)throw new Error('替代網址標題過長');
   if (title_original.length>500 || title_zh.length>500) throw new Error('標題過長');
   const summary=raw.summary == null ? null : String(raw.summary).trim()||null;
   const image_url=normalizeImageUrl(raw.image_url);
@@ -86,7 +88,7 @@ export function validate(raw) {
   const tagMap=new Map();for(const name of tagNames)if(!tagMap.has(name.toLowerCase()))tagMap.set(name.toLowerCase(),name);
   const tags=[...tagMap.values()];
   if(tags.length>30 || tags.some(x=>x.length>80)) throw new Error('標籤過多或過長');
-  return {url,normalized_url,redirect_url:isManagedRedirect(url,normalizedRedirect)?null:normalizedRedirect,title,title_original:title_original||null,title_zh:title_zh||null,summary,image_url,tags,references:normalizeReferences(raw.references||[])};
+  return {url,normalized_url,redirect_url:isManagedRedirect(url,normalizedRedirect)?null:normalizedRedirect,title,redirect_title:redirect_title||null,title_original:title_original||null,title_zh:title_zh||null,summary,image_url,tags,references:normalizeReferences(raw.references||[])};
 }
 export async function get(db,id,includePrivate=false,includeReading=true) {
   const row=await db.prepare(`SELECT ${fields} FROM bookmarks b WHERE b.id=?${includePrivate?'':' AND b.stage>=3'}`).bind(id).first();
@@ -246,6 +248,13 @@ async function replaceTags(db,id,tags) {
   }
   await db.batch(statements);
 }
+// The title belongs to the exact reading URL, never a dynamic viewer or obsolete destination.
+function redirectTitleStatement(db,id,url,title,now) {
+  return db.prepare(`INSERT INTO bookmark_settings(key,value,updated_at)
+    SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM bookmarks WHERE id=? AND redirect_url=?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`)
+    .bind(REDIRECT_TITLE_KEY+url,title,now,id,url);
+}
 export const deferredClassifierPrefix='classifier-pending:';
 export async function create(db,raw,{deferredClassification=false,pending=false}={}) {
   const x=validate(raw);
@@ -264,6 +273,7 @@ export async function create(db,raw,{deferredClassification=false,pending=false}
   }
   if(deferredClassification)statements.push(db.prepare('INSERT OR IGNORE INTO bookmark_settings(key,value,updated_at) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM bookmarks WHERE id=?)')
     .bind(deferredClassifierPrefix+id,JSON.stringify({initialTags:x.tags,attempts:0,leaseUntil:0}),now,id));
+  if(x.redirect_url&&x.redirect_title)statements.push(redirectTitleStatement(db,id,x.redirect_url,x.redirect_title,now));
   const results=await db.batch(statements);
   if(!results[0].meta.changes){
     const item=await byUrl(db,x.url);
@@ -362,7 +372,7 @@ export async function patch(db,id,raw,hasNoteReference,ai=null) {
       if(!updated.meta.changes)throw new Error('書籤狀態已變更，請重新載入');
     }
   }
-  if(['url','redirect_url','title','title_original','title_zh','summary','image_url','tags','references'].some(x=>x in raw)){
+  if(['url','redirect_url','redirect_title','title','title_original','title_zh','summary','image_url','tags','references'].some(x=>x in raw)){
     const x=validate({...current,redirect_url:current.stored_redirect_url,...raw});
     const conflict=await db.prepare('SELECT id FROM bookmarks WHERE (normalized_url=? OR redirect_url=?) AND id<>? LIMIT 1').bind(x.normalized_url,x.normalized_url,id).first();
     if(conflict)throw new Error('網址已被其他書籤收藏');
@@ -370,6 +380,7 @@ export async function patch(db,id,raw,hasNoteReference,ai=null) {
     const suppressImage=imageChanged&&!x.image_url?1:0;
     const updated=await db.prepare('UPDATE bookmarks SET url=?,normalized_url=?,redirect_url=?,title=?,title_original=?,title_zh=?,summary=?,image_url=?,reference_links=?,updated_at=?,image_suppressed=CASE WHEN ?=1 THEN ? ELSE image_suppressed END WHERE id=? AND (stage NOT IN (3,4) OR ?=0)').bind(x.url,x.normalized_url,x.redirect_url,x.title,x.title_original,x.title_zh,x.summary,x.image_url,JSON.stringify(x.references),new Date().toISOString(),imageChanged?1:0,suppressImage,id,!x.summary&&(![3,4].includes(current.status)||'summary' in raw)?1:0).run();
     if(!updated.meta.changes)throw new Error('書籤狀態已變更，請重新載入後再編輯摘要');
+    if('redirect_title' in raw && x.redirect_url && x.redirect_title)await redirectTitleStatement(db,id,x.redirect_url,x.redirect_title,new Date().toISOString()).run();
     if('tags' in raw)await replaceTags(db,id,x.tags);
   }
   const result=await get(db,id,true);

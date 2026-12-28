@@ -3,7 +3,7 @@ import { metadata, sameArticle, trustedTitle } from './metadata.js';
 import { readLimitedText } from './reading.js';
 import { archiveTodayHost, isManagedRedirect, REDIRECT_TITLE_KEY } from './redirect.js';
 
-async function fetchTitle(target, original, transport) {
+export async function fetchRedirectTitle(target, original, transport=fetch) {
   const safe = safeArticleUrl(target);
   if (!safe) return '';
   const start = new URL(safe);
@@ -30,7 +30,9 @@ async function fetchTitle(target, original, transport) {
     const html = await readLimitedText(response, 512000);
     if (!html) return '';
     const {title, originalUrl} = metadata(html);
-    if (!trustedTitle(title) || /^(?:(?:attention required|captcha|security check|verify (?:that )?you are human|robot check)\b|保存網頁|請稍等|安全驗證)/i.test(title) ||
+    // A real short Chinese title need not have five code units.
+    const shortCjk=/^[\p{Script=Han}\p{P} ]{2,4}$/u.test(title);
+    if ((!trustedTitle(title)&&!shortCjk) || /^(?:(?:attention required|captcha|security check|verify (?:that )?you are human|robot check)\b|保存網頁|請稍等|安全驗證|环境异常|環境異常|微信公众平台|微信公眾平台)/i.test(title) ||
         archive && /^(?:wayback machine|internet archive|archive\.\w+|webpage archive)$/i.test(title)) return '';
     if (originalUrl) {
       const canonical = new URL(originalUrl, url).href;
@@ -51,7 +53,7 @@ export async function cacheRedirectTitle(db, item, transport = fetch) {
   const cached = await db.prepare('SELECT value,updated_at FROM bookmark_settings WHERE key=?').bind(key).first();
   if (cached && (cached.value || cached.updated_at >= retryBefore)) return false;
   let title = '';
-  try { title = await fetchTitle(item.redirect_url, item.url, transport); } catch {}
+  try { title = await fetchRedirectTitle(item.redirect_url, item.url, transport); } catch {}
   const saved = await db.prepare(`INSERT INTO bookmark_settings(key,value,updated_at) VALUES(?,?,?)
     ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
     WHERE bookmark_settings.value='' AND (excluded.value<>'' OR bookmark_settings.updated_at<?)`)

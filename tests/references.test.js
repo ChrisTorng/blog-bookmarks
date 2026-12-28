@@ -113,10 +113,43 @@ test('public HTML and RSS show optional reference labels and Hacker News icon',(
       {url:'https://example.net/extended',title:'延伸閱讀',kind:'link'}
     ]};
   const html=bookmarkArticleHtml(item);
-  assert.match(html,/Hacker News 留言/);
+  assert.match(html,/Hacker News 留言：Discussion topic/);
+  assert.ok(html.indexOf('延伸閱讀')<html.indexOf('bookmark-summary')||!html.includes('bookmark-summary'));
+  assert.ok(html.indexOf('延伸閱讀')<html.indexOf('</div></div>'));
   assert.match(html,/news.ycombinator.com\/favicon.ico/);
   assert.match(html,/延伸閱讀/);
   assert.match(html,/noopener noreferrer/);
   assert.ok(!bookmarkArticleHtml({...item,references:[]}).includes('延伸參考網址'));
   assert.match(rss([item],'https://christorng.idv.tw'),/Hacker News 留言/);
+});
+
+test('lookup follows only bounded same-origin redirects, handles original-language title and rejects challenge pages',async()=>{
+  const url='https://mp.weixin.qq.com/s/example';
+  let calls=0;
+  const redirected=await lookupReference({type:'title',url},async(target,opts)=>{
+    assert.equal(opts.redirect,'manual');
+    assert.ok(opts.signal);
+    if(!calls++)return new Response(null,{status:302,headers:{location:'/s/article'}});
+    assert.equal(target,'https://mp.weixin.qq.com/s/article');
+    return new Response('<meta property="og:title" content="我的年终总结"><title>微信公众平台</title>',{headers:{'content-type':'text/html'}});
+  });
+  assert.equal(redirected.reference.title,'我的年终总结');
+  assert.equal(redirected.found,true);
+  const blocked=await lookupReference({type:'title',url},async()=>new Response('<title>微信公众平台</title>',{headers:{'content-type':'text/html'}}));
+  assert.equal(blocked.found,false);
+  assert.equal((await lookupReference({type:'title',url},async()=>new Response(null,{status:302,headers:{location:'https://unrelated.example/'}}))).found,false);
+  assert.equal((await lookupReference({type:'title',url:'https://127.0.0.1/'},()=>assert.fail())).found,false);
+});
+test('manual Hacker News URL is recognized, preserved, shown with its title before summary',()=>{
+ const hn='https://news.ycombinator.com/item?id=123';
+ const item={id:'1',slug:'test',title:'中文',title_original:'Original',url:'https://example.org/post',status:3,status_at:'2026-11-12',tags:[],summary:'正文',
+ references:normalizeReferences([{url:hn,title:'Actual discussion'},{url:'https://example.net/original',title:'原作者的標題'}])};
+ assert.equal(item.references[0].kind,'hacker-news');
+ for(const mode of ['web','rss']){
+  const html=bookmarkArticleHtml(item,[],'','',false,{mathMode:mode});
+  assert.ok(html.indexOf('Original')<html.indexOf('Hacker News 留言：Actual discussion'));
+  assert.ok(html.indexOf('原作者的標題')<html.indexOf('bookmark-summary'));
+ }
+ assert.equal(validate({url:item.url,redirect_url:'https://example.net/original',redirect_title:'作者標題'}).redirect_title,'作者標題');
+ assert.throws(()=>validate({url:item.url,redirect_title:'x'.repeat(501)}),/標題過長/);
 });

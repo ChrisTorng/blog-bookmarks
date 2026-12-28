@@ -265,6 +265,19 @@ try{
  assert.equal(publicDetail.status,200);
  assert.equal(publicDetail.body.id,id);
  assert.equal(publicDetail.body.redirect_url,alternateUrl);
+ const titled=await req('/bookmarks/api/admin/'+id,'PATCH',{redirect_title:'Verified alternative title',
+   references:[{url:'https://example.net/original',title:'原作者的心得'},{url:'https://news.ycombinator.com/item?id=123',title:'Actual discussion'}]},true);
+ assert.equal(titled.status,200,titled.text);
+ assert.equal(titled.body.redirect_title,'Verified alternative title');
+ assert.equal(titled.body.references[1].kind,'hacker-news');
+ assert.equal((await req('/bookmarks/api/'+id)).body.redirect_title,'Verified alternative title');
+ for(const path of ['/bookmarks/','/bookmarks/api/embed/'+id,'/bookmarks/feed.xml']){
+  const {text}=await req(path);
+  assert.match(text,/Verified alternative title/);
+  assert.match(text,/Hacker News 留言：Actual discussion/);
+  assert.ok(text.indexOf('原作者的心得')<text.indexOf('Imported description'),path+' places references before summary');
+ }
+
  assert.match(publicDetail.body.status_at,/^\d{4}-\d{2}-\d{2}$/);
  const starred=await req('/bookmarks/api/admin/'+id,'PATCH',{status:4},true);
  assert.equal(starred.body.status,4);

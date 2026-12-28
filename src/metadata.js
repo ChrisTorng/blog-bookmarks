@@ -12,7 +12,7 @@ export function metadata(html) {
     const tag=tags.find(t=>t.match(/\s(?:property|name)\s*=\s*(["'])(.*?)\1/i)?.[2]?.toLowerCase()===name);
     return tag?.match(/\scontent\s*=\s*(["'])(.*?)\1/i)?.[2]||'';
   }
-  return {title:clean(find('og:title')||html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]),
+  return {title:clean(find('og:title')||find('twitter:title')||html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]),
     description:clean(find('og:description')||find('description')), originalUrl:clean(find('og:url'))};
 }
 export function sameArticle(a,b) {

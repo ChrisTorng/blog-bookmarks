@@ -124,8 +124,9 @@ test('public bookmark variants keep the original and alternative destinations in
   const archiveLink=`替代網址 <a href="${url}" target="_blank" rel="noopener noreferrer"`;
   for(const output of [html,bookmarkArticleHtml(entry),rss([titled],'https://christorng.idv.tw')]){
     assert.ok(output.includes(archiveLink));
-    assert.ok(output.includes('overflow-wrap:anywhere">Archive.today<'));
+    assert.ok(output.includes('overflow-wrap:anywhere">Archive.today<')||output.includes('overflow-wrap:anywhere">Archive view &lt;verified&gt;<'));
   }
+  assert.match(html,/Archive view &lt;verified&gt;/);
   for(const [target,label] of [
     ['https://web.archive.org/'+item.url,'Web Archive'],
     ['https://archive.ph/snapshot','Archive.today'],

@@ -1,9 +1,10 @@
 import {normalUrl} from './data.js';
-import {inspect,sameArticle,trustedTitle} from './metadata.js';
+import {sameArticle,trustedTitle} from './metadata.js';
 import {safeArticleUrl} from './auto-summary.js';
 import {fetchReadingText,readLimitedText} from './reading.js';
 import {summarizeSubmittedArticle} from './summary-repair.js';
 import {extractArticle} from './triage.js';
+import {fetchRedirectTitle} from './redirect-title.js';
 
 // Never suggest a discussion by approximate title. Only an exact source URL match
 // may create a Hacker News reference, with the most-discussed exact thread preferred.
@@ -15,7 +16,7 @@ export async function findHnDiscussion(urls,transport=fetch) {
     if(u.hostname==='news.ycombinator.com' && u.pathname==='/item'
       && /^[0-9]+$/.test(u.searchParams.get('id')||'')) {
       const id=u.searchParams.get('id');
-      const response=await transport('https://hacker-news.firebaseio.com/v0/item/'+id+'.json');
+      const response=await transport('https://hacker-news.firebaseio.com/v0/item/'+id+'.json',{redirect:'error',signal:AbortSignal.timeout(4500)});
       const item=response.ok?await response.json():null;
       if(item?.id===Number(id) && item.type==='story')
         return {url:'https://news.ycombinator.com/item?id='+id,
@@ -26,7 +27,7 @@ export async function findHnDiscussion(urls,transport=fetch) {
     query.searchParams.set('query',u.hostname+u.pathname);
     query.searchParams.set('tags','story');
     query.searchParams.set('hitsPerPage','100');
-    const response=await transport(query.href);
+    const response=await transport(query.href,{redirect:'error',signal:AbortSignal.timeout(4500)});
     if(!response.ok)continue;
     const hits=(await response.json()).hits||[];
     for(const hit of hits){
@@ -55,15 +56,15 @@ export async function lookupReference(raw,transport=fetch) {
   if(raw.type!=='title')throw Error('參考網址查詢類型無效');
   const u=new URL(url);
   if(u.hostname==='news.ycombinator.com' && u.pathname==='/item'){
-    const hn=await findHnDiscussion([url],transport);
+    let hn=null;
+    try{hn=await findHnDiscussion([url],transport);}catch{}
     if(hn)return {found:true,reference:hn};
   }
-  // inspect() only fetches publicly addressable HTTPS hosts, without following
-  // redirects or trusting mismatched canonical URLs.
-  let info=null;
-  try{info=await inspect(url,transport);}catch{}
-  const title=info?.title||u.hostname;
-  return {found:!!info,reference:{url,title,kind:'link'}};
+  // Same bounded, public-HTTPS metadata lookup as a fixed reading target.
+  // Only safe same-origin redirects are followed. Never accept a challenge title.
+  let title='';
+  try{title=await fetchRedirectTitle(url,url,transport);}catch{}
+  return {found:!!title,reference:{url,title:title||u.hostname,kind:'link'}};
 }
 
 const githubReadme=html=>[...html.matchAll(/<article\b([^>]*)>[\s\S]*?<\/article>/gi)]
