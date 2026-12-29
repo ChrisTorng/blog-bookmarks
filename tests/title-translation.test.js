@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {needsLocalizedTitle,translateBookmarkTitle,localizeMissingTitle} from '../src/title-translation.js';
+import {needsLocalizedTitle,translateBookmarkTitle,localizeMissingTitle,isSiteNameTitle} from '../src/title-translation.js';
 import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 function database(){
@@ -43,4 +43,22 @@ test('AI failure does not publish an untranslated headline',async t=>{
  const {item}=await create(db,{url:'https://example.com/failure',title:original,title_original:original,summary:'這是一段足以描述文章的中文摘要，包含研究內容及評測重點。',tags:['AI']});
  await assert.rejects(()=>patch(db,item.id,{status:3},undefined,{run:async()=>{throw Error('unavailable')}}),/unavailable/);
  assert.equal((await get(db,item.id,true)).status,0);
+});
+
+test('domain-matched homepage proper name publishes without calling AI',async t=>{
+ const {db,sql}=database();t.after(()=>sql.close());
+ const summary='這是一段足以描述網頁的中文摘要，包含程式設計及歷史資訊。';
+ const {item}=await create(db,{url:'https://www.qbasically.com/',title:'QBasically',title_original:'QBasically',summary,tags:['AI']});
+ let calls=0;
+ const result=await patch(db,item.id,{status:3},undefined,{run:async()=>{calls++;throw Error('unavailable')}});
+ assert.equal(calls,0);
+ assert.equal(result.status,3);
+ assert.equal(result.title,'QBasically');
+ assert.equal(result.title_zh,'QBasically');
+ assert.equal(result.slug,'qbasically');
+ assert.equal(result.summary,summary);
+ assert.equal(isSiteNameTitle('Nature','https://nature.com/'),true);
+ assert.equal(isSiteNameTitle('Nature','https://nature.com/article'),false);
+ assert.equal(isSiteNameTitle('A new discovery','https://nature.com/'),false);
+ assert.equal(isSiteNameTitle('News','https://example.com/'),false);
 });

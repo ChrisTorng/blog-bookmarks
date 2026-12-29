@@ -7,6 +7,18 @@ export function needsLocalizedTitle(item){
  return !!original && !han.test(original) && !clean(item?.title_zh) && !han.test(clean(item?.title));
 }
 
+// A homepage whose complete title is exactly its own domain label is a
+// site/product name, not an English headline. No model inference is needed.
+export function isSiteNameTitle(original,url){
+ const title=clean(original);
+ if(!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(title))return false;
+ try{
+  const page=new URL(url);
+  const labels=page.hostname.toLowerCase().replace(/^www\./,'').split('.');
+  return page.pathname==='/' && !page.search && labels.length>=2 && labels[0]===title.toLowerCase();
+ }catch{return false;}
+}
+
 // Product/model/project names can legitimately be entirely Latin. The explicit
 // name-only response is persisted, rather than re-translating on every visit.
 export async function translateBookmarkTitle(ai,original,summary=''){
@@ -34,7 +46,8 @@ export async function translateBookmarkTitle(ai,original,summary=''){
 // Compare the exact title fields to avoid overwriting a correction in another tab.
 export async function localizeMissingTitle(db,ai,item){
  if(!needsLocalizedTitle(item))return null;
- const title=await translateBookmarkTitle(ai,item.title_original||item.title,item.summary);
+ const original=clean(item.title_original||item.title);
+ const title=isSiteNameTitle(original,item.url)?original:await translateBookmarkTitle(ai,original,item.summary);
  const result=await db.prepare("UPDATE bookmarks SET title=?,title_zh=?,title_original=COALESCE(NULLIF(title_original,''),?),updated_at=? WHERE id=? AND title IS ? AND title_original IS ? AND title_zh IS ?")
   .bind(title,title,item.title_original||item.title,new Date().toISOString(),item.id,item.title,item.title_original??null,item.title_zh??null).run();
  return result.meta.changes?title:null;
