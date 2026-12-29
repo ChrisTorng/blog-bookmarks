@@ -30,7 +30,7 @@ test('public permalink and RSS share safe rendered bookmark content',()=>{
   assert.match(feed, /<content:encoded><!\[CDATA\[<article[^>]*>.*bookmark-layout-list/s)
   assert.ok(feed.includes('<category>科技</category>'))
   const withReference=bookmarkArticleHtml({...item,tags:['Tech','Tech']},categories,'<article><h2>隨筆內容</h2></article>','/bookmarks/'+item.slug+'/')
-  assert.match(withReference, /<hr><p><strong>引用隨筆<\/strong><\/p>/)
+  assert.match(withReference, /<p class="entry-reference-label"[^>]*><strong>引用隨筆<\/strong><\/p>/)
   assert.doesNotMatch(withReference, /書籤永久連結/)
   assert.match(withReference, /<h1[^>]*>(?:<span[^>]*>★<\/span> )?<a[^>]*href="\/bookmarks\/[^"]+"[^>]*>/)
   assert.match(withReference, /#科技<\/a> <a[^>]+>#科技<\/a>/)

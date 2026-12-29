@@ -135,7 +135,7 @@ export function readingStatsHtml(reading) {
     '<td align="right" style="border:0;padding:0;text-align:right;white-space:nowrap">摘要 '+fmt(summary)+'</td></tr></table></div>';
 }
 // Lists use a reading link; all single-entry renderings (including RSS) can show the full summary.
-export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',permalink='',showAdminLink=false,{showReading=true,showRecommendation=true,mathMode='web',entryMeta=false,layout=showReading&&mathMode==='web'?'detail':'list'}={}) {
+export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',permalink='',showAdminLink=false,{showReading=true,showRecommendation=true,mathMode='web',entryMeta=false,asReference=false,layout=showReading&&mathMode==='web'?'detail':'list'}={}) {
   const target=item.url,date=bookmarkDate(item);
   const destination=permalink||bookmarkPermalink(item);
   const hasReading=item.reading_summary?.summary;
@@ -170,7 +170,7 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
   // This is an already-projected Taiwan calendar day. Do not recompute RSS publication times.
   const displayDate=/^\d{4}-\d\d-\d\d$/.test(date)?date.split('-').map((part,i)=>i?Number(part):part).join('/'):date;
   const topMeta=mathMode==='web'&&entryMeta;
-  const headingTag=topMeta&&layout==='list'?'h2':'h1';
+  const headingTag=asReference||topMeta&&layout==='list'?'h2':'h1';
   const headingClass=topMeta?(layout==='list'?'entry-list-title ':'entry-title '):'';
   const star=showRecommendation&&item.status===4?'<span class="bookmark-recommended-star" aria-hidden="true" style="color:#eab308">★</span> ':'';
   const status=item.status!==3&&item.status!==4?'<span class="text-gray-500">未公開</span>':'';
@@ -178,12 +178,12 @@ export function bookmarkArticleHtml(item,categories=[],relatedNotesHtml='',perma
     ? '<a class="text-gray-500 hover:text-primary-500" href="/bookmarks/admin/?edit='+encodeURIComponent(item.id)+'" target="_blank" rel="noopener noreferrer">後台管理 ↗</a>' : '';
   const relatedNotes=relatedNotesHtml
     ? '<aside aria-label="引用隨筆" class="mt-3 min-w-0 rounded-r-lg border-l-4 border-primary-500 bg-gray-50/60 px-3 py-2 dark:bg-gray-800/40">'+
-      '<hr><p><strong>引用隨筆</strong></p>'+relatedNotesHtml+'</aside>' : '';
-  const html='<article class="border-b border-gray-300/40 py-4 dark:border-gray-700">'+
-    '<div class="entry-meta '+(topMeta?'':'mb-2 flex flex-wrap items-center gap-3 ')+'text-xs">'+
+      '<p class="entry-reference-label" style="margin:0 0 .35rem;font-weight:700;"><strong>引用隨筆</strong></p>'+relatedNotesHtml+'</aside>' : '';
+  const html='<article class="'+(asReference?'entry-reference-item':'border-b border-gray-300/40 py-4 dark:border-gray-700')+'"'+(asReference?' style="margin:0;padding:.25rem 0;border:0;"':'')+'>'+
+    '<div class="entry-meta '+(topMeta||asReference?'':'mb-2 flex flex-wrap items-center gap-3 ')+'text-xs"'+(asReference?' style="margin:0 0 .3rem;"':'')+'>'+
     '<time class="text-gray-500" datetime="'+esc(date)+'">'+esc(displayDate)+'</time>'+tagLine+status+adminLink+'</div>'+
     '<div class="bookmark-layout bookmark-layout-'+(layout==='detail'?'detail':'list')+(image?' bookmark-layout-with-image':'')+'">'+
-    '<'+headingTag+' class="'+headingClass+'bookmark-heading text-xl leading-snug font-bold">'+star+'<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="'+
+    '<'+headingTag+' class="'+headingClass+'bookmark-heading text-xl leading-snug font-bold"'+(asReference?' style="margin:.32rem 0 .4rem;font-size:1.25rem;line-height:1.35;"':'')+'>'+star+'<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="'+
     esc(destination)+'">'+renderMathTitle(item.title,mathMode)+'</a></'+headingTag+'>'+
     '<div class="bookmark-origin min-w-0">'+english+alternateSource(item,mathMode)+bookmarkReferences(item,mathMode)+'</div>'+thumbnail+imageFallback+summary+'</div>'+reading+
     relatedNotes+'</article>';
