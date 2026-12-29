@@ -25776,6 +25776,18 @@ function needsLocalizedTitle(item) {
   return !!original && !han.test(original) && !clean2(item?.title_zh) && !han.test(clean2(item?.title));
 }
 __name(needsLocalizedTitle, "needsLocalizedTitle");
+function isSiteNameTitle(original, url) {
+  const title = clean2(original);
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(title)) return false;
+  try {
+    const page = new URL(url);
+    const labels = page.hostname.toLowerCase().replace(/^www\./, "").split(".");
+    return page.pathname === "/" && !page.search && labels.length >= 2 && labels[0] === title.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+__name(isSiteNameTitle, "isSiteNameTitle");
 async function translateBookmarkTitle(ai2, original, summary = "") {
   original = clean2(original);
   if (!original || original.length > 500) throw Error("\u7F3A\u5C11\u6709\u6548\u539F\u6587\u6A19\u984C");
@@ -25805,7 +25817,8 @@ async function translateBookmarkTitle(ai2, original, summary = "") {
 __name(translateBookmarkTitle, "translateBookmarkTitle");
 async function localizeMissingTitle(db, ai2, item) {
   if (!needsLocalizedTitle(item)) return null;
-  const title = await translateBookmarkTitle(ai2, item.title_original || item.title, item.summary);
+  const original = clean2(item.title_original || item.title);
+  const title = isSiteNameTitle(original, item.url) ? original : await translateBookmarkTitle(ai2, original, item.summary);
   const result = await db.prepare("UPDATE bookmarks SET title=?,title_zh=?,title_original=COALESCE(NULLIF(title_original,''),?),updated_at=? WHERE id=? AND title IS ? AND title_original IS ? AND title_zh IS ?").bind(title, title, item.title_original || item.title, (/* @__PURE__ */ new Date()).toISOString(), item.id, item.title, item.title_original ?? null, item.title_zh ?? null).run();
   return result.meta.changes ? title : null;
 }
