@@ -46788,7 +46788,7 @@ function readingStatsHtml(reading) {
   return '<div class="mb-2 text-xs text-gray-600 dark:text-gray-300" style="margin:4px 0 8px;font-size:.8em;line-height:1.5">' + (reduction === null ? "" : '<table role="presentation" aria-hidden="true" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border:0;border-spacing:0;border-collapse:collapse;border-radius:4px;overflow:hidden;margin:0 0 4px"><tr>' + cell(gray, "#64748b") + cell(green, "#22a06b") + "</tr></table>") + '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border:0;border-spacing:0;border-collapse:collapse;margin:0"><tr><td align="left" style="border:0;padding:0;text-align:left;white-space:nowrap">\u539F\u6587 ' + fmt(original) + '</td><td align="center" style="border:0;padding:0;text-align:center;white-space:nowrap">' + label + '</td><td align="right" style="border:0;padding:0;text-align:right;white-space:nowrap">\u6458\u8981 ' + fmt(summary) + "</td></tr></table></div>";
 }
 __name(readingStatsHtml, "readingStatsHtml");
-function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", permalink = "", showAdminLink = false, { showReading = true, showRecommendation = true, mathMode = "web", entryMeta = false, layout = showReading && mathMode === "web" ? "detail" : "list" } = {}) {
+function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", permalink = "", showAdminLink = false, { showReading = true, showRecommendation = true, mathMode = "web", entryMeta = false, asReference = false, layout = showReading && mathMode === "web" ? "detail" : "list" } = {}) {
   const target = item.url, date = bookmarkDate(item);
   const destination = permalink || bookmarkPermalink(item);
   const hasReading = item.reading_summary?.summary;
@@ -46813,13 +46813,13 @@ function bookmarkArticleHtml(item, categories = [], relatedNotesHtml = "", perma
   const tagLine = tags ? ' <span class="entry-tags">' + tags + "</span>" : "";
   const displayDate = /^\d{4}-\d\d-\d\d$/.test(date) ? date.split("-").map((part, i2) => i2 ? Number(part) : part).join("/") : date;
   const topMeta = mathMode === "web" && entryMeta;
-  const headingTag = topMeta && layout === "list" ? "h2" : "h1";
+  const headingTag = asReference || topMeta && layout === "list" ? "h2" : "h1";
   const headingClass = topMeta ? layout === "list" ? "entry-list-title " : "entry-title " : "";
   const star = showRecommendation && item.status === 4 ? '<span class="bookmark-recommended-star" aria-hidden="true" style="color:#eab308">\u2605</span> ' : "";
   const status = item.status !== 3 && item.status !== 4 ? '<span class="text-gray-500">\u672A\u516C\u958B</span>' : "";
   const adminLink = showAdminLink && item.id ? '<a class="text-gray-500 hover:text-primary-500" href="/bookmarks/admin/?edit=' + encodeURIComponent(item.id) + '" target="_blank" rel="noopener noreferrer">\u5F8C\u53F0\u7BA1\u7406 \u2197</a>' : "";
-  const relatedNotes = relatedNotesHtml ? '<aside aria-label="\u5F15\u7528\u96A8\u7B46" class="mt-3 min-w-0 rounded-r-lg border-l-4 border-primary-500 bg-gray-50/60 px-3 py-2 dark:bg-gray-800/40"><hr><p><strong>\u5F15\u7528\u96A8\u7B46</strong></p>' + relatedNotesHtml + "</aside>" : "";
-  const html3 = '<article class="border-b border-gray-300/40 py-4 dark:border-gray-700"><div class="entry-meta ' + (topMeta ? "" : "mb-2 flex flex-wrap items-center gap-3 ") + 'text-xs"><time class="text-gray-500" datetime="' + esc(date) + '">' + esc(displayDate) + "</time>" + tagLine + status + adminLink + '</div><div class="bookmark-layout bookmark-layout-' + (layout === "detail" ? "detail" : "list") + (image2 ? " bookmark-layout-with-image" : "") + '"><' + headingTag + ' class="' + headingClass + 'bookmark-heading text-xl leading-snug font-bold">' + star + '<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + esc(destination) + '">' + renderMathTitle(item.title, mathMode) + "</a></" + headingTag + '><div class="bookmark-origin min-w-0">' + english + alternateSource(item, mathMode) + bookmarkReferences(item, mathMode) + "</div>" + thumbnail + imageFallback + summary + "</div>" + reading + relatedNotes + "</article>";
+  const relatedNotes = relatedNotesHtml ? '<aside aria-label="\u5F15\u7528\u96A8\u7B46" class="mt-3 min-w-0 rounded-r-lg border-l-4 border-primary-500 bg-gray-50/60 px-3 py-2 dark:bg-gray-800/40"><p class="entry-reference-label" style="margin:0 0 .35rem;font-weight:700;"><strong>\u5F15\u7528\u96A8\u7B46</strong></p>' + relatedNotesHtml + "</aside>" : "";
+  const html3 = '<article class="' + (asReference ? "entry-reference-item" : "border-b border-gray-300/40 py-4 dark:border-gray-700") + '"' + (asReference ? ' style="margin:0;padding:.25rem 0;border:0;"' : "") + '><div class="entry-meta ' + (topMeta || asReference ? "" : "mb-2 flex flex-wrap items-center gap-3 ") + 'text-xs"' + (asReference ? ' style="margin:0 0 .3rem;"' : "") + '><time class="text-gray-500" datetime="' + esc(date) + '">' + esc(displayDate) + "</time>" + tagLine + status + adminLink + '</div><div class="bookmark-layout bookmark-layout-' + (layout === "detail" ? "detail" : "list") + (image2 ? " bookmark-layout-with-image" : "") + '"><' + headingTag + ' class="' + headingClass + 'bookmark-heading text-xl leading-snug font-bold"' + (asReference ? ' style="margin:.32rem 0 .4rem;font-size:1.25rem;line-height:1.35;"' : "") + ">" + star + '<a class="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400" href="' + esc(destination) + '">' + renderMathTitle(item.title, mathMode) + "</a></" + headingTag + '><div class="bookmark-origin min-w-0">' + english + alternateSource(item, mathMode) + bookmarkReferences(item, mathMode) + "</div>" + thumbnail + imageFallback + summary + "</div>" + reading + relatedNotes + "</article>";
   return mathMode === "rss" ? html3.replace(/<img\b[^>]*>/gi, (tag) => tag.replace(/\s+(?:loading|decoding)=("[^"]*"|'[^']*')/gi, "")) : html3;
 }
 __name(bookmarkArticleHtml, "bookmarkArticleHtml");
@@ -49275,7 +49275,7 @@ async function api(req, env, url, ctx) {
       const item = await get(env.DB, embed[1], false, showReading);
       if (!item) return json2({ error: "\u66F8\u7C64\u672A\u516C\u958B\u6216\u4E0D\u5B58\u5728" }, 404);
       const categories = await publicTagsList(env, ctx);
-      return new Response(bookmarkArticleHtml(item, categories, "", bookmarkPermalink(item), false, { showReading, mathMode: url.searchParams.get("math") === "rss" ? "rss" : "web" }), {
+      return new Response(bookmarkArticleHtml(item, categories, "", bookmarkPermalink(item), false, { showReading, asReference: true, mathMode: url.searchParams.get("math") === "rss" ? "rss" : "web" }), {
         headers: {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
