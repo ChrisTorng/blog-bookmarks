@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.78
+// @version      0.5.79
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -97,7 +97,7 @@ const tmWebdiagControl = (function register(record) {
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
     return { enabled, read, save, choice, identity, validId, protectedId, fresh };
-})({"name":"Blog Bookmarks","version":"0.5.78","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.79","namespace":"https://christorng.idv.tw/","bundledIn":null});
 if (!tmWebdiagControl.enabled) return;
 // END TM SCRIPT VERSION REGISTRY
 
@@ -228,7 +228,32 @@ function verifiesBookmarkMove(from, destination) {
  return bookmarkMoveChecks.get(key);
 }
 
-const BOOKMARK_PAGE_CHROME = 'script,style,noscript,nav,footer,aside,form,button,input,select,textarea,iframe,[aria-hidden="true"],[hidden],.ads,.comments,.related-posts,.sidebar,#tm-reading-insights,#tm-webdiag-host';
+const BOOKMARK_BODY_ROOTS = "[itemprop=\"articleBody\"],[data-testid=\"article-body\"],.article-body,.article-content,.entry-content,.post-content,.publication-content,.publication-body,.publication-abstract,.nova-legacy-e-text,.markdown-body,.post-body,.story-body,.article-text,.article__body,.article__content,#article-body,#article";
+const BOOKMARK_EXTRA_CHROME = ".comment,#comments,#comment-section,.comment-list,.comment-thread,.comment-section,.comment-replies,.comment-respond,.wp-block-comments,.article-comments,.post-comments,#disqus_thread,.comment-body,.comment-content,.comments-area,.comments-section,.comments-list,.comments-container,.discussion-thread,[id^=\"comments-\"],[class*=\"CommentsList\"],[class*=\"CommentItem\"],.related,.related-articles,.recommended-articles,.recommendations,.table-of-contents,.toc,[role=\"navigation\"],[role=\"complementary\"]";
+const BOOKMARK_PAGE_CHROME = 'script,style,noscript,nav,footer,aside,form,button,input,select,textarea,iframe,[aria-hidden="true"],[hidden],.ads,.comments,.related-posts,.sidebar,#tm-reading-insights,#tm-webdiag-host'+','+BOOKMARK_EXTRA_CHROME;
+
+ // A handful of short <article> recommendation cards must not outrank
+ // substantial prose in the main content region.
+ function chooseBookmarkArticle(roots,read,manual=false){
+  const ranked=[];
+  for(const el of roots){
+   if(el.closest?.(BOOKMARK_PAGE_CHROME))continue;
+   const item=read(el);
+   if(!item||item.text.length<(manual?120:300)||(!manual&&!(item.prose>=2||item.prose===1&&item.text.length>=450)))continue;
+   const priority=el.matches?.(BOOKMARK_BODY_ROOTS)?3:el.matches?.('article')?2:1;
+   ranked.push({...item,priority});
+  }
+  const longest=items=>items.sort((a,b)=>b.text.length-a.text.length)[0];
+  const best=longest(ranked.slice());
+  const preferred=longest(ranked.filter(x=>x.priority===3))||longest(ranked.filter(x=>x.priority===2));
+  if(!preferred)return best;
+  return best.text.length>Math.max(preferred.text.length*3,preferred.text.length+1000)&&best.prose>=4?best:preferred;
+ }
+ function bookmarkCaptureIsBetter(content,storedChars){
+  const chars=String(content||'').replace(/\s/g,'').length;
+  return chars>Math.max(Number(storedChars||0)*1.5,Number(storedChars||0)+500);
+ }
+
 
 function structuredBookmarkText() {
  const tables = [...document.querySelectorAll('table')].filter(table =>
@@ -436,7 +461,7 @@ function manualBookmarkPageText() {
    if(el===body)break;
   }
  }
- const preferred='.area-essay,.area-editor,.news-content,.article-detail,.news-detail,.content-article,[itemprop="articleBody"],article,main,[role="main"]';
+ const preferred='.area-essay,.area-editor,.news-content,.article-detail,.news-detail,.content-article,article,main,[role="main"],'+BOOKMARK_BODY_ROOTS;
  const ranked=[...roots].map(([el,prose])=>{
   const total=liveText(el).length;
   const linkLength=[...el.querySelectorAll('a')].filter(usable).reduce((n,a)=>n+liveText(a).length,0);
@@ -610,15 +635,19 @@ function manualBookmarkPageText() {
   return text.length<2800&&/(verify (you are |that you are )?(a )?human|checking if (the )?site connection is secure|cf-challenge|cloudflare ray id|complete (the )?(captcha|security check)|please (enter|solve).{0,35}captcha|i am not a robot|機器人驗證|人機驗證|請完成驗證)/i.test(text);
  };
  const read=node=>{
-  const copy=node.cloneNode(true);
-  preserveBookmarkMath(copy);
-  copy.querySelectorAll('script,style,noscript,nav,footer,aside,form,button,svg,iframe,[aria-hidden="true"],.ads,.comments,.related-posts,.sidebar').forEach(el=>el.remove());
-  const blocks=[...copy.querySelectorAll('h1,h2,h3,p,li,blockquote')]
-   .map(el=>(el.textContent||'').replace(/\s+/g,' ').trim()).filter(t=>t.length>=28);
-  const text=(blocks.length>=3?blocks.join('\n'):copy.textContent||'').trim().slice(0,90000);
-  return {text,prose:blocks.filter(t=>t.length>=65).length};
- };
- const extract=(manual=false)=>{
+   const copy=node.cloneNode(true);
+   preserveBookmarkMath(copy);
+   copy.querySelectorAll('script,style,noscript,nav,footer,aside,form,button,svg,iframe,[aria-hidden="true"],[hidden],.ads,.comments,.related-posts,.sidebar,'+BOOKMARK_EXTRA_CHROME).forEach(el=>el.remove());
+   const blocks=[...copy.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,tr,figcaption')].map(el=>{
+    if(el.localName==='tr')return [...el.querySelectorAll('th,td')].map(c=>c.textContent.trim()).join(' | ');
+    const value=(el.textContent||'').replace(/\s+/g,' ').trim();
+    return /^h[1-6]$/.test(el.localName)?'#'.repeat(Number(el.localName[1]))+' '+value:value;
+   }).filter(Boolean);
+   const text=(blocks.length>=3?blocks.join('\n'):copy.textContent||'').trim();
+   if(text.length>500000)return {text:'',prose:0};
+   return {text,prose:blocks.filter(t=>t.length>=65).length};
+  };
+  const extract=(manual=false)=>{
   if(directImage||!document.body||isChallenge())return null;
   if(location.hostname==='unwall.app'){const text=unwallText();return text?{text}:null;}
   if(viewer){const root=document.getElementById('iframe-viewer-content');if(!root||document.getElementById('iframe-viewer-status'))return null;const text=extractEmbedded(root,manual);return text?{text}:null;}
@@ -635,13 +664,9 @@ function manualBookmarkPageText() {
    const text=(copy.textContent||'').replace(/[ \t]+/g,' ').replace(/\n\s*\n\s*\n/g,'\n\n').trim().slice(0,90000);
    return text.length>=(manual?120:300)&&(manual||paragraphs>=2||paragraphs===1&&text.length>=450)?{text}:null;
   }
-  const elements=[...document.querySelectorAll('article,[itemprop="articleBody"],[data-testid="article-body"],.article-body,.article-content,.entry-content,.post-content,.publication-content,.publication-body,.publication-abstract,.nova-legacy-e-text,main,[role="main"],#article')].slice(0,60);
-  let best=null;
-  for(const el of elements){
-   const item=read(el);
-   if((manual?item.text.length>=120:item.text.length>=300&&(item.prose>=2||item.prose===1&&item.text.length>=450))&&(!best||item.text.length>best.text.length))best=item;
-  }
-  if(best)return best;
+  const elements=[...document.querySelectorAll('article,main,[role="main"],'+BOOKMARK_BODY_ROOTS)];
+   const best=chooseBookmarkArticle(elements,read,manual);
+   if(best)return best;
   const structured=structuredBookmarkText();
   if(structured!==null)return structured?{text:structured}:null;
   if(manual){const fallback=read(document.body);if(fallback.text.length>=120)return fallback;}
@@ -2924,11 +2949,11 @@ function manualBookmarkPageText() {
   const astronomy=astronomyArticleRoot();
   const lessWrong=lessWrongArticleRoot();
   if(isLessWrongPost()&&!lessWrong)return '';
-  const roots=lessWrong?[lessWrong]:astronomy?[astronomy]:[...document.querySelectorAll('[itemprop="articleBody"],[data-testid="article-body"],.article-body,.article-content,.entry-content,.post-content,.publication-content,article,main,[role="main"]')];
-  const ranked=roots.map(el=>{
+  const roots=lessWrong?[lessWrong]:astronomy?[astronomy]:[...document.querySelectorAll(BOOKMARK_BODY_ROOTS+',article,main,[role="main"]')];
+  const read=el=>{
    const copy=el.cloneNode(true);
   preserveBookmarkMath(copy);
-   copy.querySelectorAll('script,style,noscript,nav,footer,aside,header,form,button,svg,iframe,[aria-hidden="true"],[hidden],.ads,.comments,.related-posts,.sidebar,.tm-bookmarks-reading-length').forEach(x=>x.remove());
+   copy.querySelectorAll(BOOKMARK_PAGE_CHROME+',header,svg,.tm-bookmarks-reading-length,.share,.social-share').forEach(x=>x.remove());
    // Preserve original heading structure without asking AI to invent navigation.
    for(const h of copy.querySelectorAll('h2,h3,h4,h5,h6')){
     const title=(h.textContent||'').replace(/\s+/g,' ').trim();
@@ -2936,14 +2961,14 @@ function manualBookmarkPageText() {
     const id=h.id&&identity(currentUrl())===identity(source)&&document.getElementById(h.id)&&document.querySelectorAll('[id="'+CSS.escape(h.id)+'"]').length===1? '[id:'+encodeURIComponent(h.id)+'] ':'';
     h.textContent='\n'+'#'.repeat(Number(h.localName[1]))+' '+id+title+'\n';
    }
-   copy.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,br,tr,section').forEach(x=>x.append(document.createTextNode('\n')));
+   copy.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,br,tr,section,figcaption').forEach(x=>x.append(document.createTextNode('\n')));
+    copy.querySelectorAll('td,th').forEach(x=>x.append(document.createTextNode(' | ')));
    const text=(copy.textContent||'').replace(/[ \t]+/g,' ').replace(/\n\s*\n\s*\n/g,'\n\n').trim();
-   const paragraphs=copy.querySelectorAll('p,li,blockquote,pre').length;
-   return {text,paragraphs,semantic:el.matches('[itemprop="articleBody"],[data-testid="article-body"],.article-body,.article-content,.entry-content,.post-content,.publication-content,article')};
-  }).filter(x=>x.text.length>=120&&x.paragraphs>=1);
-  const semantic=ranked.filter(x=>x.semantic);
-  const result=(semantic.length?semantic:ranked).sort((a,b)=>b.text.length-a.text.length)[0];
-  const text=result?.text||structuredBookmarkText()||(manual?manualBookmarkPageText():'');
+   const paragraphs=[...copy.querySelectorAll('p,li,blockquote,pre')];
+    return {text,prose:paragraphs.filter(x=>(x.textContent||'').trim().length>=65).length,paragraphs:paragraphs.length};
+   };
+   const result=chooseBookmarkArticle(roots,el=>{const item=read(el);return item.paragraphs?item:null;},true);
+   const text=result?.text||structuredBookmarkText()||(manual?manualBookmarkPageText():'');
   if(text.length>maxBody)throw Error('正文超過 50 萬字元，請至該筆書籤管理頁繼續處理。');
   return text;
  }
@@ -3037,8 +3062,8 @@ function manualBookmarkPageText() {
   pageBusy=true;pageError='';retryPageAction=null;render();
   try{
    let extra={};
-   if(mode==='capture'){
-    if(!pageItem||pageItem.status===0)acceptPage(await pageRequest('save',pageMetadata()));
+   if(mode==='capture'||mode==='refresh'){
+    if(mode==='capture'&&(!pageItem||pageItem.status===0))acceptPage(await pageRequest('save',pageMetadata()));
     extra=capturePayload();
    }
    else if(mode==='status')extra={status};
@@ -3062,6 +3087,7 @@ function manualBookmarkPageText() {
   }
   const ready=pageReady;
   if(!ready&&status!==3&&status!==4)add('重新擷取摘要與分類',()=>void pageOperation('capture'));
+  if(ready)add('重新擷取全文與摘要',()=>void pageOperation('refresh'));
   if(status<3)add('公開',()=>void pageOperation('status',3),!ready);
   if(status!==4)add('推薦',()=>void pageOperation('status',4),!ready);
   const published=status===3||status===4;
@@ -3427,7 +3453,8 @@ function manualBookmarkPageText() {
    if(data?.generating){attempt=0;poll();return;}
    if(!data?.tracked)throw Error('尚未找到這筆書籤，請先加入書籤。');
    let content='';
-   if(!data?.has_body||data.source!=='browser')content=extract(true,500000);
+   const captured=extract(true,500000);
+   if(!data?.has_body||data.source!=='browser'||bookmarkCaptureIsBetter(captured,data.chars))content=captured;
    // If DOM extraction is incomplete, explicitly ask the same protected API
    // to fetch a semantic article root. Do not silently leave only the lookup.
    readingPhase='正在產生精讀摘要';render();

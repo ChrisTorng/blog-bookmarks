@@ -42,7 +42,8 @@ function install({answer=()=>({status:403,value:{error:'測試失敗'}}),reading
  const doc={documentElement:html,body,title:'Test article',readyState:'complete',referrer:'',
   createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment'),createTextNode:text=>Object.assign(new Element('text'),{textContent:text}),addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[],
   elementFromPoint(){const host=html.children[1];return (header||cover&&!host?.popped)?siteHeader:host;}};
- runInNewContext(script,{
+ const articleHelpers=source.slice(source.indexOf('const BOOKMARK_BODY_ROOTS'),source.indexOf('function structuredBookmarkText'));
+ runInNewContext(articleHelpers+'\n'+script,{
   window,document:doc,location:new URL('https://example.test/news'),innerWidth:390,innerHeight:750,URL,
   GM_getValue:(_key,fallback)=>typeof fallback==='string'?'synthetic-secret':fallback,
   GM_registerMenuCommand(label,fn){commands.set(label,fn);},

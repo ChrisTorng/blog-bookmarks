@@ -1,3 +1,4 @@
+import {selectArticleRoot} from './article-root.js';
 import { primaryUrl, effectiveRedirect } from './redirect.js';
 import { CLASSIFIER_MODEL } from './classify.js';
 import { needsSummaryRepair } from './metadata.js';
@@ -169,9 +170,7 @@ const decodeHtml=s=>s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp|ndash
   return named[v.toLowerCase()]||all;
 });
 export function extractArticle(html,{preserveHeadings=false,bodyOverride=null}={}){
-  const body=bodyOverride??(html.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i)?.[1]||
-    html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1]||
-    html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)?.[1]||'');
+  const body=bodyOverride??selectArticleRoot(html,{allowBody:true})??'';
   if(!body)return '';
   const clean=body.replace(/<!--[\s\S]*?-->/g,' ')
     .replace(/<(script|style|noscript|svg|nav|aside|header|footer|form)\b[^>]*>[\s\S]*?<\/\1>/gi,' ')
