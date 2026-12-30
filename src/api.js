@@ -166,6 +166,25 @@ async function pageIngest(env,raw,ctx) {
   if(item.status>=3)await invalidateAfterWrite(env,ctx);
   return {item};
  }
+ if(mode==='refresh'){
+  if(!existing)throw Error('書籤 ID 不存在');
+  const content=typeof raw.content==='string'?raw.content.trim():'';
+  if(!validSummaryBodySize(content)||raw.complete!==true||content.length<120||needsSummaryRepair(content.slice(0,300)))throw Error('未取得可信的完整文章正文');
+  const cached=await cachedBrowserBody(env.DB,existing.normalized_url||existing.url);
+  if(cached&&cached.length>content.length*1.5)throw Error('此次正文比已儲存的全文短，請確認文章完整載入後再試。');
+  if(!env.AI)throw Error('Workers AI 尚未設定');
+  await readingRequest(env,{mode:'store',url:existing.url,content,complete:true},ctx);
+  const summary=await summarizeSubmittedArticle(env,existing,content,85000);
+  if(!summary||summary.length>5000||needsSummaryRepair(summary))throw Error('來源摘要未通過品質檢查');
+  // A direct, owner-triggered refresh replaces only the summary and only
+  // if that summary has not changed while inference was running.
+  const result=await env.DB.prepare('UPDATE bookmarks SET summary=?,updated_at=? WHERE id=? AND summary IS ?')
+   .bind(summary,new Date().toISOString(),existing.id,existing.summary??null).run();
+  if(!result.meta?.changes)throw Error('摘要已被其他操作更新，請重新整理');
+  const item=await get(env.DB,existing.id,true);
+  if(item?.status>=3)await invalidateAfterWrite(env,ctx);
+  return {item,ready:ready(item)};
+ }
  if(mode!=='capture')throw Error('書籤操作格式無效');
  if(existing.status===0&&!ready(existing)&&raw.repair)existing=await patch(env.DB,existing.id,{status:1},()=>env.NOTE_REFERENCES?.hasReference(existing.id));
  if(existing&&(!raw.repair||[3,4].includes(existing.status)||ready(existing)))return {item:existing,alreadyExists:true,ready:ready(existing)};

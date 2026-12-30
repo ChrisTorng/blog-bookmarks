@@ -1,3 +1,4 @@
+import {selectArticleRoot} from './article-root.js';
 import {normalUrl,byUrl} from './data.js';
 import {xPost} from './redirect.js';
 import {safeArticleUrl} from './auto-summary.js';
@@ -95,8 +96,9 @@ async function storeBody(db,url,text,source,allowLarge=false){
  const body=clean.length<=(allowLarge?MAX_BODY:160000)&&bytes(clean)<=MAX_BODY_BYTES?clean:null;
  const existing=await rowFor(db,url);
  // A server-side estimate cannot replace the browser's verified extraction.
- if(source==='web-html'&&existing?.source==='browser'&&(existing.body||!allowLarge))return existing;
- await db.prepare('INSERT INTO article_reading(url,chars,words,minutes,cjk,english,source,body,body_hash,captured_at,fetch_at,error) VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL) ON CONFLICT(url) DO UPDATE SET chars=excluded.chars,words=excluded.words,minutes=excluded.minutes,cjk=excluded.cjk,english=excluded.english,source=excluded.source,body=excluded.body,body_hash=excluded.body_hash,captured_at=excluded.captured_at,error=NULL WHERE article_reading.source IS NULL OR article_reading.source<>\'browser\' OR excluded.source=\'browser\' OR (article_reading.body IS NULL AND excluded.body IS NOT NULL)')
+ const upgradeShort=allowLarge&&existing?.body&&Number(existing.chars)<=500&&metrics.chars>Math.max(1000,Number(existing.chars)*3);
+ if(source==='web-html'&&existing?.source==='browser'&&(existing.body||!allowLarge)&&!upgradeShort)return existing;
+ await db.prepare('INSERT INTO article_reading(url,chars,words,minutes,cjk,english,source,body,body_hash,captured_at,fetch_at,error) VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL) ON CONFLICT(url) DO UPDATE SET chars=excluded.chars,words=excluded.words,minutes=excluded.minutes,cjk=excluded.cjk,english=excluded.english,source=excluded.source,body=excluded.body,body_hash=excluded.body_hash,captured_at=excluded.captured_at,error=NULL WHERE article_reading.source IS NULL OR article_reading.source<>\'browser\' OR excluded.source=\'browser\' OR (article_reading.body IS NULL AND excluded.body IS NOT NULL) OR (article_reading.chars<=500 AND excluded.chars>1000 AND excluded.chars>article_reading.chars*3)')
   .bind(url,metrics.chars,metrics.words,metrics.minutes,metrics.cjk,metrics.english,source,body,hash,iso(),iso()).run();
  return rowFor(db,url);
 }
@@ -114,26 +116,7 @@ export async function readLimitedText(response,maxBytes=MAX_HTML){
  }finally{try{await reader.cancel()}catch{}}
 }
 // Accept semantic article containers even when a publisher uses div rather than article/main.
-export function readingRoot(html){
- const clean=String(html).replace(/<!--[\s\S]*?-->|<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi,' ');
- const matches=[...clean.matchAll(/<(article|main|div|section)\b([^>]*?)>/gi)];
- const ranked=[];
- for(const m of matches){
-  const tag=m[1].toLowerCase(),attrs=m[2];
-  const cls=attrs.match(/\bclass\s*=\s*["']([^"']*)["']/i)?.[1]||'';
-  const named=/(?:^|\s)(?:article-body|article-content|entry-content|post-content|publication-content)(?:\s|$)/i.test(cls)||/\bitemprop\s*=\s*["']articleBody["']/i.test(attrs)||/\bdata-testid\s*=\s*["']article-body["']/i.test(attrs);
-  if(!named&&tag!=='article'&&tag!=='main'&&!/\brole\s*=\s*["']main["']/i.test(attrs))continue;
-  const re=new RegExp('<\\/?'+tag+'\\b[^>]*>','gi');re.lastIndex=m.index+m[0].length;
-  let depth=1,end=-1,v;
-  while((v=re.exec(clean))){if(v[0][1]==='/'){if(--depth===0){end=v.index;break;}}else if(!v[0].endsWith('/>'))depth++;}
-  if(end<0)continue;
-  const body=clean.slice(m.index+m[0].length,end);
-  // Avoid navigation-only or empty wrappers; prefer named article body.
-  if(!/<p\b/i.test(body))continue;
-  ranked.push({body,rank:named?3:tag==='article'?2:1});
- }
- return ranked.sort((a,b)=>b.rank-a.rank||b.body.length-a.body.length)[0]?.body||null;
-}
+export function readingRoot(html){return selectArticleRoot(html);}
 export async function fetchReadingText(url,fetcher=fetch,selectHtml=html=>html){
  const start=safeArticleUrl(url);if(!start)return null;
  try{
@@ -339,11 +322,11 @@ export async function readingRequest(env,raw,ctx,onProgress,onStage){
   // verification. Do not repeatedly fetch an unknown/blocked article.
   return {...publicReading(row,score),url};
  }
- if(mode==='manual'&&!row?.body&&(regenerate||!publicReading(row,score).summary)){
+ if(mode==='manual'&&(!row?.body||(!raw.content&&Number(row.chars)<=500))&&(regenerate||!publicReading(row,score).summary)){
   onStage?.('正在擷取完整正文');
   const text=await fetchReadingText(url);
-  if(text)row=await storeBody(env.DB,url,text,'web-html',true);
-  else return {...publicReading(row,score),url,error:'尚未取得完整正文；請開啟原文以 Tampermonkey 擷取，或由管理頁貼上完整正文。'};
+  if(text&&(!row?.body||readingMetrics(text).chars>Math.max(1000,Number(row.chars)*3)))row=await storeBody(env.DB,url,text,'web-html',true);
+  else if(!row?.body)return {...publicReading(row,score),url,error:'尚未取得完整正文；請開啟原文以 Tampermonkey 擷取，或由管理頁貼上完整正文。'};
  }
  if(mode==='manual'||(row?.summary_version!==DELETED_READING_VERSION&&automaticReading(legacyMinutes(row),score)))return {...await summarize(env,row,mode!=='manual',score,onProgress,ctx,onStage,regenerate),url};
  return {...publicReading(row,score),url};

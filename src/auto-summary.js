@@ -1,3 +1,4 @@
+import {selectArticleRoot} from './article-root.js';
 import { effectiveRedirect } from './redirect.js';
 import {get} from './data.js';
 import {metadata,sameArticle} from './metadata.js';
@@ -37,9 +38,7 @@ function publisherQuickSummary(html,url){
  return wsjQuickSummary(cleanText(html,false),url);
 }
 export function articleText(html){
- const body=String(html||'').match(/<article\b[^>]*>([\s\S]*?)<\/article>/i)?.[1]||
-  String(html||'').match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1]||
-  String(html||'').match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)?.[1]||html;
+ const body=selectArticleRoot(html,{allowBody:true})??'';
  return cleanText(body).slice(0,16000);
 }
 async function readLimited(res,max=360000){
