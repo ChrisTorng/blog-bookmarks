@@ -31756,7 +31756,9 @@ function normalizeReferences(input2) {
     const kind = isHn ? "hacker-news" : "link";
     const title = String(item.title || "").trim() || parsed.hostname;
     if (title.length > 500) throw new Error("\u53C3\u8003\u6A19\u984C\u904E\u9577");
-    result.push({ url, title, kind });
+    const label = String(item.label ?? "").trim();
+    if (label.length > 100) throw new Error("\u53C3\u8003\u7DB2\u5740 Label \u904E\u9577");
+    result.push({ url, title, kind, ...label ? { label } : {} });
   }
   return result;
 }
@@ -46757,8 +46759,10 @@ function bookmarkReferences(item, mathMode = "web") {
   return '<div class="mt-1 space-y-1 text-xs" aria-label="\u5EF6\u4F38\u53C3\u8003\u7DB2\u5740">' + links.map((ref) => {
     const hn = ref.kind === "hacker-news";
     const title = ref.title?.trim();
-    const label = hn ? title && title !== "Hacker News \u7559\u8A00" && title !== new URL(ref.url).hostname ? "Hacker News \u7559\u8A00\uFF1A" + title : "Hacker News \u7559\u8A00" : title || new URL(ref.url).hostname;
-    const icon = hn ? '<img src="https://news.ycombinator.com/favicon.ico" width="16" height="16" alt="" loading="lazy" class="h-4 w-4 shrink-0">' : "";
+    const prefix = ref.label?.trim() || (hn ? "Hacker News \u7559\u8A00" : "");
+    const actual = title && title !== prefix && (!hn || title !== "Hacker News \u7559\u8A00" && title !== new URL(ref.url).hostname) ? title : "";
+    const label = prefix ? actual ? prefix + "\uFF1A" + actual : prefix : title || new URL(ref.url).hostname;
+    const icon = hn ? '<img src="https://news.ycombinator.com/favicon.ico" width="16" height="16" alt="" loading="lazy" class="h-4 w-4 shrink-0">' : bookmarkSource(ref.url);
     return '<p class="bookmark-reference-line"><a href="' + esc(ref.url) + '"' + outsideAttrs(ref.url) + ' title="' + esc(label) + '" class="inline-flex max-w-full min-w-0 items-center gap-1.5 text-primary-500 hover:text-primary-600">' + icon + '<span class="min-w-0 break-words" style="overflow-wrap:anywhere">' + esc(label) + outsideMark(ref.url, mathMode) + "</span></a></p>";
   }).join("") + "</div>";
 }
@@ -46829,8 +46833,8 @@ var siteTitle = "ChrisTorng \u5B78\u7FD2\u5929\u5730";
 var pageUrl = /* @__PURE__ */ __name((item) => "/bookmarks/" + encodeURIComponent(item.slug) + "/", "pageUrl");
 function adjacentNavigation({ prev, next } = {}) {
   if (!prev && !next) return "";
-  const link2 = /* @__PURE__ */ __name((item, direction) => item ? '<a href="' + esc(pageUrl(item)) + '" rel="' + direction + '" aria-label="' + (direction === "prev" ? "\u4E0A\u4E00\u7BC7\uFF1A" : "\u4E0B\u4E00\u7BC7\uFF1A") + esc(item.title) + '" class="min-w-0 break-words ' + (direction === "next" ? "text-right " : "") + 'text-primary-500 hover:text-primary-600">' + (direction === "prev" ? "\u2190 " + esc(item.title) : esc(item.title) + " \u2192") + "</a>" : "", "link");
-  return '<nav aria-label="\u4E0A\u4E0B\u4E00\u7BC7" class="entry-pager bookmark-adjacent my-2 text-sm">' + link2(prev, "prev") + link2(next, "next") + "</nav>";
+  const link2 = /* @__PURE__ */ __name((item, direction) => item ? '<a href="' + esc(pageUrl(item)) + '" rel="' + direction + '" aria-label="' + (direction === "prev" ? "\u8F03\u820A\uFF1A" : "\u8F03\u65B0\uFF1A") + esc(item.title) + '">' + (direction === "prev" ? "\u2190 " + esc(item.title) : esc(item.title) + " \u2192") + "</a>" : "", "link");
+  return '<nav class="entry-pager" aria-label="\u4E0A\u4E0B\u4E00\u7BC7">' + link2(prev, "prev") + link2(next, "next") + "</nav>";
 }
 __name(adjacentNavigation, "adjacentNavigation");
 function privatePreviewFallback(title, body) {
@@ -46851,7 +46855,7 @@ async function publicBookmarkPage(request, item, categories = [], relatedNotesHt
   const canonical = siteUrl + permalink;
   const title = (preview ? "\u9810\u89BD\uFF1A" : "") + item.title + " | " + siteTitle;
   const description = String(item.summary || item.title).replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*_~#]/g, "").slice(0, 180);
-  const body = '<section class="w-full py-5 pb-12"><a class="text-primary-500 text-sm" href="/bookmarks/"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="inline-block align-text-bottom"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg> \u66F8\u7C64\u5217\u8868</a>' + (preview ? '<p class="my-2 text-sm text-gray-500">\u7BA1\u7406\u54E1\u9810\u89BD\uFF08\u672A\u516C\u958B\uFF09</p>' : adjacentNavigation(adjacent)) + '<div class="mt-4" data-blog-entry data-kind="bookmarks" data-id="' + esc(item.id) + '" data-slug="' + esc(item.slug) + '" data-staged="true">' + bookmarkArticleHtml(item, categories, relatedNotesHtml, preview ? permalink : "", false, { entryMeta: !preview }) + "</div>" + (preview ? "" : adjacentNavigation(adjacent)) + "</section>";
+  const body = '<section class="entry-detail-section"><div class="entry-detail-controls"><a class="entry-list-return" href="/bookmarks/"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="inline-block align-text-bottom"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg> \u66F8\u7C64\u5217\u8868</a>' + (preview ? '<p class="my-2 text-sm text-gray-500">\u7BA1\u7406\u54E1\u9810\u89BD\uFF08\u672A\u516C\u958B\uFF09</p>' : adjacentNavigation(adjacent)) + '</div><div data-blog-entry data-kind="bookmarks" data-id="' + esc(item.id) + '" data-slug="' + esc(item.slug) + '" data-staged="true">' + bookmarkArticleHtml(item, categories, relatedNotesHtml, preview ? permalink : "", false, { entryMeta: !preview }) + "</div>" + (preview ? "" : adjacentNavigation(adjacent)) + "</section>";
   const meta = preview ? '<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">' : '<meta name="description" content="' + esc(description) + '"><meta name="robots" content="index,follow"><link rel="canonical" href="' + esc(canonical) + '"><meta property="og:type" content="article"><meta property="og:title" content="' + esc(item.title) + '"><meta property="og:url" content="' + esc(canonical) + '"><meta property="og:description" content="' + esc(description) + '">' + (item.image_url && /^https:\/\/[^/]+/i.test(item.image_url) ? '<meta property="og:image" content="' + esc(item.image_url) + '">' : "") + '<link rel="alternate" type="application/rss+xml" title="\u6240\u6709\u66F8\u7C64 RSS | ' + siteTitle + '" href="/bookmarks/feed.xml">';
   let response;
   try {
