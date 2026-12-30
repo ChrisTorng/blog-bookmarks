@@ -98,10 +98,12 @@ export function bookmarkReferences(item,mathMode='web') {
     links.map(ref=>{
       const hn=ref.kind==='hacker-news';
       const title=ref.title?.trim();
-      const label=hn?(title&&title!=='Hacker News 留言'&&title!==new URL(ref.url).hostname?'Hacker News 留言：'+title:'Hacker News 留言'):title||new URL(ref.url).hostname;
+      const prefix=ref.label?.trim()||(hn?'Hacker News 留言':'');
+      const actual=title&&title!==prefix&&(!hn||title!=='Hacker News 留言'&&title!==new URL(ref.url).hostname)?title:'';
+      const label=prefix?(actual?prefix+'：'+actual:prefix):title||new URL(ref.url).hostname;
       const icon=hn
         ?'<img src="https://news.ycombinator.com/favicon.ico" width="16" height="16" alt="" loading="lazy" class="h-4 w-4 shrink-0">'
-        :'';
+        :bookmarkSource(ref.url);
       return '<p class="bookmark-reference-line"><a href="'+esc(ref.url)+'"'+outsideAttrs(ref.url)+' title="'+esc(label)+
         '" class="inline-flex max-w-full min-w-0 items-center gap-1.5 text-primary-500 hover:text-primary-600">'+
         icon+'<span class="min-w-0 break-words" style="overflow-wrap:anywhere">'+esc(label)+outsideMark(ref.url,mathMode)+'</span></a></p>';

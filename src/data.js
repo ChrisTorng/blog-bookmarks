@@ -60,7 +60,9 @@ export function normalizeReferences(input) {
     const kind=isHn?'hacker-news':'link';
     const title=String(item.title||'').trim() || parsed.hostname;
     if (title.length>500) throw new Error('參考標題過長');
-    result.push({url,title,kind});
+    const label=String(item.label??'').trim();
+    if(label.length>100)throw new Error('參考網址 Label 過長');
+    result.push({url,title,kind,...(label?{label}:{})});
   }
   return result;
 }

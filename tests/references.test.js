@@ -153,3 +153,11 @@ test('manual Hacker News URL is recognized, preserved, shown with its title befo
  assert.equal(validate({url:item.url,redirect_url:'https://example.net/original',redirect_title:'作者標題'}).redirect_title,'作者標題');
  assert.throws(()=>validate({url:item.url,redirect_title:'x'.repeat(501)}),/標題過長/);
 });
+
+test('optional reference label persists and every external reference has a favicon',()=>{
+ const refs=normalizeReferences([{url:'https://example.net/ref',title:'Original title',label:' 延伸閱讀 '}]);
+ assert.equal(refs[0].label,'延伸閱讀');
+ const html=bookmarkArticleHtml({id:'1',slug:'sample',title:'測試',url:'https://example.org/',status:3,tags:[],references:refs});
+ assert.match(html,/延伸閱讀：Original title/);assert.match(html,/google\.com\/s2\/favicons\?domain=example\.net/);
+ assert.throws(()=>normalizeReferences([{url:'https://example.org/',label:'a'.repeat(101)}]),/Label/);
+});
