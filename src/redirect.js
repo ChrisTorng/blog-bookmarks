@@ -81,8 +81,10 @@ export function preferredRedirect(input) {
   // status URL or assume that the replacement reader supports this route.
   if(X_READER_HOSTS.has(host)&&/^\/i\/article\/\d+\/?$/.test(url.pathname))
     return 'https://x.com'+url.pathname;
-  if (useUnwall(url))return 'https://unwall.app/'+sourceWithoutHash(input).slice(8);
-  if (unwallDomains.has(host.replace(/^www\./,'')))return null; // Do not redirect login, homepage or sensitive URLs.
+  // Directory support alone never makes a publisher an automatic route.
+  const automaticPublisher=ARCHIVE_TODAY_HOSTS.has(host)||INTERNET_ARCHIVE_HOSTS.has(host);
+  if (automaticPublisher && useUnwall(url))return 'https://unwall.app/'+sourceWithoutHash(input).slice(8);
+  if (automaticPublisher && unwallDomains.has(host.replace(/^www\./,'')))return null; // Do not redirect login, homepage or sensitive URLs.
   if (host === 'old.reddit.com') {
     url.hostname = 'www.reddit.com';
     return url.href;
