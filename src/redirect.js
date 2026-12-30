@@ -64,7 +64,10 @@ export function isManagedRedirect(original,target) {
     const sr=sourceWithoutHash(original),url=new URL(target);
     if(url.username||url.password||url.port||url.protocol!=='https:')return false;
     if(target===preferredRedirect(original))return true;
-    if((ARCHIVE_TODAY_HOSTS.has(new URL(sr).hostname)||INTERNET_ARCHIVE_HOSTS.has(new URL(sr).hostname)||useUnwall(new URL(sr)))&&
+    const originalHost=new URL(sr).hostname;
+    // Retire previously generated directory-only Unwall destinations.
+    if(useUnwall(new URL(sr))&&url.href==='https://unwall.app/'+sr.slice(8))return true;
+    if((ARCHIVE_TODAY_HOSTS.has(originalHost)||INTERNET_ARCHIVE_HOSTS.has(originalHost))&&
        (url.href==='https://web.archive.org/'+sr||
         archiveTodayHost.test(url.hostname)&&url.pathname==='/submit/'&&url.searchParams.get('url')===sr||
         url.href==='https://unwall.app/'+sr.slice(8)))return true;
@@ -81,8 +84,10 @@ export function preferredRedirect(input) {
   // status URL or assume that the replacement reader supports this route.
   if(X_READER_HOSTS.has(host)&&/^\/i\/article\/\d+\/?$/.test(url.pathname))
     return 'https://x.com'+url.pathname;
-  if (useUnwall(url))return 'https://unwall.app/'+sourceWithoutHash(input).slice(8);
-  if (unwallDomains.has(host.replace(/^www\./,'')))return null; // Do not redirect login, homepage or sensitive URLs.
+  // Directory support alone never makes a publisher an automatic route.
+  const automaticPublisher=ARCHIVE_TODAY_HOSTS.has(host)||INTERNET_ARCHIVE_HOSTS.has(host);
+  if (automaticPublisher && useUnwall(url))return 'https://unwall.app/'+sourceWithoutHash(input).slice(8);
+  if (automaticPublisher && unwallDomains.has(host.replace(/^www\./,'')))return null; // Do not redirect login, homepage or sensitive URLs.
   if (host === 'old.reddit.com') {
     url.hostname = 'www.reddit.com';
     return url.href;

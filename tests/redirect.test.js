@@ -36,7 +36,7 @@ test('validate preserves original URL, names and pinned alternative only',()=>{
  assert.throws(()=>validate({url:'https://example.com',redirect_url:'javascript:alert(1)'}));
  assert.equal(validate({url,redirect_url:'https://archive.is/permanent'}).redirect_url,'https://archive.is/permanent');
 });
-test('publisher defaults follow the current UnWall directory, then existing archive rules',()=>{
+test('existing publisher defaults prefer Unwall when supported, then their legacy archive rules',()=>{
  assert.equal(ARCHIVE_TODAY_HOSTS.size,12);
  assert.equal(INTERNET_ARCHIVE_HOSTS.size,13);
  for(const host of [...ARCHIVE_TODAY_HOSTS,...INTERNET_ARCHIVE_HOSTS]){
@@ -47,7 +47,7 @@ test('publisher defaults follow the current UnWall directory, then existing arch
   for(const saved of ['https://web.archive.org/'+original,'https://archive.is/submit/?url='+encodeURIComponent(original)])
    assert.equal(primaryUrl({url:original,redirect_url:saved}),expected);
  }
- assert.equal(preferredRedirect('https://www.bbc.co.uk/a'),'https://unwall.app/www.bbc.co.uk/a');
+ assert.equal(preferredRedirect('https://www.bbc.co.uk/a'),null);
  assert.equal(preferredRedirect('http://www.bbc.com/a'),null);
  assert.equal(preferredRedirect('https://web.archive.org/https://www.bbc.com/a'),null);
 });
@@ -85,4 +85,15 @@ test('new viewer alias finds a single old tracked original without overwriting t
  })})};
  const result=await byUrl(db,'https://lightbrd.com/a/status/7');
  assert.equal(result.id,'fixture');assert.equal(result.url,row.url);assert.equal(result.redirect_url,'https://lightbrd.com/a/status/7');
+});
+
+test('directory-only sites stay original, including old automatic candidates',()=>{
+ for(const original of ['https://www.tomshardware.com/pc-components/example','https://www.bbc.co.uk/a']){
+  assert.equal(useUnwall(new URL(original)),true);
+  assert.equal(preferredRedirect(original),null);
+  assert.equal(primaryUrl({url:original,redirect_url:null}),original);
+  assert.equal(primaryUrl({url:original,redirect_url:'https://unwall.app/'+original.slice(8)}),original);
+  const manual='https://web.archive.org/'+original;
+  assert.equal(primaryUrl({url:original,redirect_url:manual}),manual);
+ }
 });
