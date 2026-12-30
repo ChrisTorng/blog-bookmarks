@@ -64,7 +64,10 @@ export function isManagedRedirect(original,target) {
     const sr=sourceWithoutHash(original),url=new URL(target);
     if(url.username||url.password||url.port||url.protocol!=='https:')return false;
     if(target===preferredRedirect(original))return true;
-    if((ARCHIVE_TODAY_HOSTS.has(new URL(sr).hostname)||INTERNET_ARCHIVE_HOSTS.has(new URL(sr).hostname)||useUnwall(new URL(sr)))&&
+    const originalHost=new URL(sr).hostname;
+    // Retire previously generated directory-only Unwall destinations.
+    if(useUnwall(new URL(sr))&&url.href==='https://unwall.app/'+sr.slice(8))return true;
+    if((ARCHIVE_TODAY_HOSTS.has(originalHost)||INTERNET_ARCHIVE_HOSTS.has(originalHost))&&
        (url.href==='https://web.archive.org/'+sr||
         archiveTodayHost.test(url.hostname)&&url.pathname==='/submit/'&&url.searchParams.get('url')===sr||
         url.href==='https://unwall.app/'+sr.slice(8)))return true;
