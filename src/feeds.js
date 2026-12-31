@@ -1,30 +1,17 @@
 import { esc } from './data.js';
 import { plainMathTitle } from './math-content.js';
-import { bookmarkArticleHtml, bookmarkDate, bookmarkPermalink, bookmarkTags } from './public-content.js';
+import { bookmarkArticleHtml, bookmarkPermalink, bookmarkTags } from './public-content.js';
 
 const siteTitle = 'ChrisTorng 學習天地';
 
-// Public records deliberately contain only Taiwan-local calendar dates; precise reading/
-// publishing times are private. Give same-day entries monotonic synthetic minutes so
-// readers that hide seconds can visibly distinguish same-day ordering. Existing
-// permalink GUIDs remain unchanged; these times are not actual posting times.
-function publicationDates(items) {
- const remaining = new Map();
- for (const item of items) {
-  const day = bookmarkDate(item);
-  remaining.set(day, (remaining.get(day) || 0) + 1);
- }
- return items.map((item) => {
-  const day = bookmarkDate(item);
-  const rank = remaining.get(day);
-  remaining.set(day, rank - 1);
-  const baseline = Date.parse(day + 'T00:00:00+08:00');
-  // Rank 1 (oldest) starts at 00:00, newest increases by one minute.
-  // A day has 1440 distinct minutes; do not spill synthetic times into the next day.
-  return new Date(baseline + Math.min(rank - 1, 1439) * 60000).toUTCString();
- });
+// The database allocates this synthetic clock once, across all bookmarks.
+// The feed never derives a date from its own membership or reveals the real
+// publication/reading timestamps. Keep the clock and GUID stable on edits.
+function publicationDate(item) {
+ const stamp=Date.parse(item.rss_published_at);
+ if(!Number.isFinite(stamp))throw Error('Missing permanent RSS publication date for '+item.id);
+ return stamp;
 }
-
 
 export const recommendedFeedPath = '/bookmarks/recommended/feed.xml';
 
@@ -33,18 +20,19 @@ export function rss(items, siteUrl, tag = '', tagLabel = '', categories = [], no
  const section = recommended ? '推薦書籤' : tag ? (tagLabel || tag) + ' · 書籤' : '所有書籤';
  const title = section + ' RSS | ' + siteTitle;
  const feedLink = base + '/bookmarks/' + (tag ? 'tags/' + encodeURIComponent(tag) + '/' : '');
- const dates = publicationDates(items);
+ const dated = items.map(item=>({item,stamp:publicationDate(item)}))
+  .sort((a,b)=>b.stamp-a.stamp);
  return '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>'
   + '<title>' + esc(title) + '</title><link>' + esc(feedLink) + '</link>'
   + '<description>ChrisTorng 分享的書籤</description><language>zh-TW</language>'
-  + items.map((item, index) => {
+  + dated.map(({item,stamp}) => {
    const url = base + bookmarkPermalink(item);
    const guid = item.rss_guid || url;
    const content = bookmarkArticleHtml(item, categories, noteHtmlById[item.id],url,false,{mathMode:'rss'}).replace(/\b(href|src)="\/(?!\/)/g,(_,attr)=>attr+'="'+base+'/');
    const labels = recommended ? [] : bookmarkTags(item, categories);
    // A migrated bookmark keeps its original GUID to avoid RSS duplicates.
    return '<item><title>' + esc((item.status===4?'★ ':'')+plainMathTitle(item.title)) + '</title><link>' + esc(url) + '</link>'
-    + '<guid isPermaLink="true">' + esc(guid) + '</guid><pubDate>' + dates[index] + '</pubDate>'
+    + '<guid isPermaLink="true">' + esc(guid) + '</guid><pubDate>' + new Date(stamp).toUTCString() + '</pubDate>'
     + labels.map(t => '<category>' + esc(t.name) + '</category>').join('')
     + '<description>' + esc(content) + '</description>'
     + '<content:encoded><![CDATA[' + content.replaceAll(']]>', ']]]]><![CDATA[>') + ']]></content:encoded>'

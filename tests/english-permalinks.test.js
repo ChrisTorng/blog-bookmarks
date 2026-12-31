@@ -28,7 +28,7 @@ test('changing a bookmark permalink keeps its historical RSS GUID',()=>{
     title:'使用 Unicode 異常字元的網域破解（2018）',
     title_original:'Domain hacks with unusual Unicode characters (2018)',
     url:'https://example.org/',summary:'Unicode domain names',
-    rss_guid:oldUrl,status_at:'2026-11-04',tags:[]};
+    rss_guid:oldUrl,status_at:'2026-11-04',rss_published_at:'2026-11-03T16:00:00Z',tags:[]};
   const feed=rss([item],'https://christorng.idv.tw');
   assert.ok(feed.includes('<link>https://christorng.idv.tw/bookmarks/'+item.slug+'/</link>'));
   assert.ok(feed.includes('<guid isPermaLink="true">'+oldUrl+'</guid>'));

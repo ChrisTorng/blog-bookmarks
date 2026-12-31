@@ -10,7 +10,7 @@ const item={
   title:'我作為雙側人工電子耳使用者的心理物理學',
   title_original:'My psychophysics as a bilateral cochlear implant user',
   url:'https://claude.ai/artifact/abc',
-  status:4,status_at:'2026-11-07',tags:['Tech'],
+  status:4,status_at:'2026-11-07',rss_published_at:'2026-11-06T16:00:00Z',tags:['Tech'],
   summary:'[Hacker news 討論](https://news.ycombinator.com/item?id=50381033)\n\n**重點**與 ![小圖](https://example.org/image.png)\n\n<script>alert(1)</script>'
 }
 

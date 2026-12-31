@@ -9,6 +9,7 @@ const item={
  title:'Example article',summary:'A short summary',tags:['AI'],status:4,
  created_at:'2026-09-01T12:00:00Z',
  published_at:'2026-10-01T12:00:00Z',
+ rss_published_at:'2026-09-30T16:00:00Z',
  starred_at:'2026-11-03T12:00:00Z',
  status_at:'2026-11-03T12:00:00Z'
 };
