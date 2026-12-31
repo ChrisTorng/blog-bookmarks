@@ -41,14 +41,15 @@ test('source and redirected URL plus original title are editable and visible',()
 });
 
 test('BetaCat star floats near viewport center within article bounds without creating a toolbar',()=>{
- assert.match(script,/article\.appendChild\(button\)/);
+ assert.match(script,/rail\.appendChild\(button\)/);
+ assert.match(script,/article\.appendChild\(rail\)/);
  assert.match(script,/position: absolute !important/);
  assert.match(script,/querySelector\('\.post-summary'\)/);
- assert.match(script,/const explicitlyCollapsed = !!article\.classList\?\.contains/);
- assert.match(script,/const targetTop = pinnedStarY\(\)/);
+ assert.match(script,/const compact=!!article\.classList\?\.contains/);
+ assert.match(script,/position: sticky !important/);
  assert.match(script,/--tm-bookmarks-screen-anchor-base/);
  assert.match(script,/32dvh/);
- assert.match(script,/window\.addEventListener\('scroll', schedulePositions/);
+ assert.doesNotMatch(script,/window\.addEventListener\('scroll', schedulePositions/);
  assert.match(script,/background: var\(--tm-bookmarks-score-bg, rgba\(63,63,48,\.82\)\) !important/);
  assert.doesNotMatch(script,/tm-betacat-article-tools|oldCollapseButton/);
 });
