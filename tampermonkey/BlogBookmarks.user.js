@@ -2670,7 +2670,8 @@ function manualBookmarkPageText() {
         target.appendChild(style);
     }
 
-    insertStyle();
+    if(document.head||document.documentElement)insertStyle();
+    else document.addEventListener('DOMContentLoaded',insertStyle,{once:true});
 })();
 // END BETACAT_MOBILE_LAYOUT
 

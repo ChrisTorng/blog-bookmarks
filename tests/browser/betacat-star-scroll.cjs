@@ -21,7 +21,7 @@ const html = '<!doctype html><html><head><meta name="viewport" content="width=de
     try{
         const page=await browser.newPage({viewport:{width:288,height:432},screen:{width:348,height:522},isMobile:true,hasTouch:true,deviceScaleFactor:3});
         page.setDefaultTimeout(6000);
-        const errors=[];page.on('pageerror',e=>errors.push(e.message));
+        const errors=[];page.on('pageerror',e=>errors.push(e.stack||e.message));
         await page.route('**/*',route=>route.fulfill({status:200,contentType:'text/html',body:html}));
         const mocks=()=>{
             const values=new Map();
