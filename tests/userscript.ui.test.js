@@ -52,6 +52,7 @@ function harness({ deferFrames = false } = {}) {
   };
   const replies = [];
   const requests = [];
+  const writes = [];
   const sandbox = {
     document,
     window: { innerHeight: 760, innerWidth: 390 },
@@ -60,7 +61,8 @@ function harness({ deferFrames = false } = {}) {
     fetch: async () => ({ ok: true, text: async () => '<html></html>' }),
     DOMParser: class { parseFromString() { return { querySelectorAll: () => [] }; } },
     GM_getValue: () => 'mock-bookmark-token',
-    GM_setValue() {},
+    GM_setValue(key,value) { writes.push({key,value}); },
+    sessionStorage: {getItem:()=>null,setItem(){}},
     GM_registerMenuCommand() {},
     GM_xmlhttpRequest(request) {
       const response = replies.shift();
@@ -120,120 +122,79 @@ function harness({ deferFrames = false } = {}) {
     button.offsetWidth = 38;
     button.offsetHeight = 52;
     button.rect = { left: 200, right: 238, top: y, bottom: y + 52, width: 38, height: 52 };
-    const control = { link, button, url };
+    const rail = element('div');
+    article.appendChild(rail); rail.appendChild(button);
+    const control = { link, article, title, summary, rail, button, url };
     api.controls.set(link, control);
-    return { article, title, meta, summary, summaryText, img, link, button, control };
+    return { article, title, meta, summary, summaryText, img, link, rail, button, control };
   }
-  return { api, document, window: sandbox.window, replies, requests, addArticle, flushFrame };
+  return { api, document, window: sandbox.window, replies, requests, writes, addArticle, flushFrame };
 }
 
-test('expanded star uses native CSS fixed positioning between article stops and reaches screen edge', () => {
-  const { api, document, addArticle } = harness();
+test('expanded star stays in one article-owned sticky rail through both scroll directions', () => {
+  const { api, addArticle } = harness();
   const row = addArticle('https://example.org/long-article');
-  const placeAt = (top, bottom) => {
-    row.article.rect.top = top;
-    row.article.rect.bottom = bottom;
-    row.article.rect.height = bottom - top;
-    row.title.rect.top = top;
-    row.title.rect.bottom = top + 40;
+  for (const top of [600, 300, 100, -350, 100, 300, 600]) {
+    row.article.rect.top = top; row.article.rect.bottom = top + 650;
+    row.title.rect.top = top; row.title.rect.bottom = top + 40;
     api.positionControl(row.control);
-  };
-  // Entering from below: dock at the title; relative left extends to the viewport edge.
-  placeAt(600, 1250);
-  assert.equal(row.button.attrs['data-bookmarks-position'], 'title');
-  assert.equal(row.button.styles.top, '0px');
-  assert.equal(row.button.styles.left, '260px'); // viewport 390 - article left 100 - star 30
-  assert.equal(row.button.parentNode, row.article);
-
-  // The middle mode belongs to CSS, not to per-frame JS coordinate changes.
-  placeAt(300, 950);
-  assert.equal(row.button.attrs['data-bookmarks-position'], 'center');
-  assert.equal(row.button.parentNode, document.body);
-  assert.equal(row.button.styles.top, undefined);
-  assert.equal(row.button.styles.left, undefined);
-  placeAt(100, 750);
-  assert.equal(row.button.attrs['data-bookmarks-position'], 'center');
-  assert.equal(row.button.parentNode, document.body);
-  assert.equal(row.button.styles.top, undefined);
-  assert.equal(row.button.styles.left, undefined);
-
-  // Exiting above: reattach to article and cap before its bottom divider.
-  placeAt(-350, 300);
-  assert.equal(row.button.attrs['data-bookmarks-position'], 'bottom');
-  assert.equal(row.button.parentNode, row.article);
-  assert.equal(row.button.styles.top, '590px');
-  assert.equal(-350 + 590 + 56, 296);
+    assert.equal(row.button.parentNode, row.rail);
+    assert.equal(row.rail.parentNode, row.article);
+    assert.equal(row.rail.attrs['data-bookmarks-docked'], 'false');
+    assert.equal(row.rail.styles.top, '0px');
+    assert.equal(row.rail.styles.left, '260px');
+    assert.equal(row.button.styles.top, undefined);
+  }
 });
 
-test('adjacent articles have independent fixed/title stops without competing center stars', () => {
-  const { api, document, addArticle } = harness();
+test('adjacent articles own separate rails even at the same viewport anchor', () => {
+  const { api, addArticle } = harness();
   const current = addArticle('https://example.org/first');
   const following = addArticle('https://example.org/next', { image: false });
-  current.article.rect = { left: 100, right: 500, top: -300, bottom: 430, width: 400, height: 730 };
-  current.title.rect = { left: 100, right: 460, top: -300, bottom: -260, width: 360, height: 40 };
-  following.article.rect = { left: 100, right: 500, top: 430, bottom: 1200, width: 400, height: 770 };
-  following.title.rect = { left: 100, right: 460, top: 430, bottom: 470, width: 360, height: 40 };
-  api.positionControl(current.control);
-  api.positionControl(following.control);
-  assert.equal(current.button.attrs['data-bookmarks-position'], 'center');
-  assert.equal(current.button.parentNode, document.body);
-  assert.equal(following.button.attrs['data-bookmarks-position'], 'title');
-  assert.equal(following.button.styles.top, '0px');
+  current.article.rect.top = -300; current.article.rect.bottom = 430;
+  current.title.rect.top = -300;
+  following.article.rect.top = 430; following.article.rect.bottom = 1200;
+  following.title.rect.top = 430;
+  api.positionControl(current.control);api.positionControl(following.control);
+  assert.equal(current.rail.parentNode, current.article);
+  assert.equal(following.rail.parentNode, following.article);
 });
 
-test('visual viewport midpoint still controls article transition thresholds', () => {
-  const { api, window, document, addArticle } = harness();
-  const row = addArticle('https://example.org/mobile');
-  row.article.rect.top = 100;
-  row.article.rect.bottom = 750;
-  row.title.rect.top = 100;
-  row.title.rect.bottom = 140;
-  window.visualViewport = { offsetTop: 40, height: 500 };
-  api.positionControl(row.control);
-  assert.equal(row.button.attrs['data-bookmarks-position'], 'center');
-  assert.equal(row.button.parentNode, document.body);
-});
-
-test('collapsed or visually hidden summaries pin the star to the title and never the screen center', () => {
-  const { api, document, addArticle } = harness();
+test('collapsed or visually hidden summaries dock the star to the title without moving its DOM', () => {
+  const { api, addArticle } = harness();
   const row = addArticle('https://example.org/toggle');
   api.positionControl(row.control);
-  assert.equal(row.button.attrs['data-bookmarks-position'], 'center');
-  assert.equal(row.button.parentNode, document.body);
+  assert.equal(row.rail.attrs['data-bookmarks-docked'], 'false');
   row.article.collapsed = true;
   row.article.rect.bottom = row.article.rect.top + 40;
   api.positionControl(row.control);
-  assert.equal(row.button.attrs['data-bookmarks-position'], 'title');
+  assert.equal(row.rail.attrs['data-bookmarks-docked'], 'true');
   assert.equal(row.button.attrs['data-bookmarks-compact'], 'true');
-  assert.equal(row.button.styles.left, '260px');
-  assert.equal(row.button.styles.top, '0px');
-  assert.equal(row.button.parentNode, row.article);
+  assert.equal(row.rail.styles.left, '260px');
+  assert.equal(row.rail.styles.top, '0px');
+  assert.equal(row.button.parentNode, row.rail);
   row.article.collapsed = false;
   row.article.rect.bottom = 650;
   api.positionControl(row.control);
-  assert.equal(row.button.attrs['data-bookmarks-position'], 'center');
+  assert.equal(row.rail.attrs['data-bookmarks-docked'], 'false');
   assert.equal(row.button.attrs['data-bookmarks-compact'], 'false');
   row.summary.rect.width = 0;
   api.positionControl(row.control);
-  assert.equal(row.button.attrs['data-bookmarks-position'], 'title');
-  assert.equal(row.button.styles.top, '0px');
+  assert.equal(row.rail.attrs['data-bookmarks-docked'], 'true');
+  row.article.rect.bottom = row.article.rect.top;
+  api.positionControl(row.control);
+  assert.equal(row.rail.hidden, true);
 });
 
-test('changing viewport width recomputes absolute edge only without moving a centered star', () => {
+test('viewport width recomputes the rail edge without moving the star', () => {
   const { api, document, addArticle } = harness();
   const row = addArticle('https://example.org/narrow');
-  row.article.collapsed = true;
   api.positionControl(row.control);
-  assert.equal(row.button.styles.left, '260px');
+  assert.equal(row.rail.styles.left, '260px');
   document.documentElement.clientWidth = 420;
   api.positionControl(row.control);
-  assert.equal(row.button.styles.left, '290px');
-  row.article.collapsed = false;
-  api.positionControl(row.control);
-  assert.equal(row.button.attrs['data-bookmarks-position'], 'center');
-  document.documentElement.clientWidth = 440;
-  api.positionControl(row.control);
-  assert.equal(row.button.styles.left, undefined);
+  assert.equal(row.rail.styles.left, '290px');
+  assert.equal(row.button.parentNode, row.rail);
 });
 
 test('failed operations share one fixed bulk retry button without scrolling', async () => {
@@ -419,7 +380,7 @@ test('compact bookmark hides prediction while preserving full-size star glyph', 
 });
 
  test('star shows pending outline before transport, updates only its own URL, and fills only on success', async () => {
-  const { api, replies, requests, addArticle, flushFrame } = harness({ deferFrames: true });
+  const { api, replies, requests, writes, addArticle, flushFrame } = harness({ deferFrames: true });
   const row = addArticle('https://example.org/pending-star');
   const other = addArticle('https://example.org/other-star');
   api.checked.add(row.link.href);
@@ -434,6 +395,9 @@ test('compact bookmark hides prediction while preserving full-size star glyph', 
   assert.equal(api.saved.has(row.link.href), false);
   assert.equal(other.button.textContent, 'untouched');
   assert.equal(requests.length, 0);
+  assert.equal(writes.length, 0, 'No synchronous GM storage on the click');
+  assert.equal(row.button.attrs['aria-disabled'], 'true');
+  assert.notEqual(row.button.disabled, true, 'Touch scrolling remains enabled');
   await api.toggleArticle(row.link);
   flushFrame();
   assert.equal(requests.length, 0);

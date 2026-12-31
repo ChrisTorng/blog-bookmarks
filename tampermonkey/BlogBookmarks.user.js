@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.79
+// @version      0.5.80
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -12,7 +12,9 @@
 // @require      https://cdn.jsdelivr.net/npm/katex@0.16.45/dist/katex.min.js
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM.setValue
 // @grant        GM_deleteValue
+// @grant        GM.deleteValue
 // @grant        GM_addValueChangeListener
 // @grant        GM_registerMenuCommand
 // @grant        GM_xmlhttpRequest
@@ -97,7 +99,7 @@ const tmWebdiagControl = (function register(record) {
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
     return { enabled, read, save, choice, identity, validId, protectedId, fresh };
-})({"name":"Blog Bookmarks","version":"0.5.79","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.80","namespace":"https://christorng.idv.tw/","bundledIn":null});
 if (!tmWebdiagControl.enabled) return;
 // END TM SCRIPT VERSION REGISTRY
 
@@ -752,6 +754,7 @@ function manualBookmarkPageText() {
     const ENDPOINT = 'https://christorng.idv.tw/bookmarks/api/ingest';
     const TOKEN_KEY = 'blog-bookmarks-ingest-token';
     const BUTTON_CLASS = 'tm-blog-bookmarks-save';
+    const RAIL_CLASS = 'tm-bookmarks-star-rail';
     const STAR_WIDTH = 30;
     const STAR_HEIGHT = 56;
     const COLLAPSED_STAR_HEIGHT = 36;
@@ -766,7 +769,12 @@ function manualBookmarkPageText() {
     const workQueue = [];
     const MAX_WORKERS = 2, MAX_ATTEMPTS = 3;
     let activeWorkers = 0, bulkRetrying = false, retryButton;
-    let positionIntersection, nearControls = new Set(), articleControls = new Map(), allPositionsDirty=true;
+    const articleControls = new Map();
+    let lastLayoutWidth = 0;
+    const dirtyPositions = new Set();
+    let allPositionsDirty = false;
+    let intentPersistenceScheduled = false, intentsDirty = false;
+    let intentWriteChain=Promise.resolve(), intentWriteGeneration=0, intentWriteSettled=0;
     let preloadFailures=0;
     const intentStorageKey=(()=>{try{const key='blog-bookmarks:betacat-intent-tab:v1';let id=sessionStorage.getItem(key);if(!id){id=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);sessionStorage.setItem(key,id);}return 'blog-bookmarks:betacat-intents:v1:'+id;}catch{return null;}})();
     const originalTitles = new Map();
@@ -1058,10 +1066,16 @@ function manualBookmarkPageText() {
         for (const [link, control] of controls) {
             if (onlyUrl !== null && control.url !== onlyUrl) continue;
             if (!link.isConnected || !control.button.isConnected) {
-                // The fixed center star lives under body. Remove it if its
-                // source article is replaced, otherwise it becomes an orphan.
-                if (!link.isConnected) {control.button.remove();control.readingBadge?.remove();}
-                const article=link.closest('article.post-item');if(article){positionIntersection?.unobserve(article);articleControls.delete(article);}nearControls.delete(control);
+                control.rail?.remove();
+                control.button.remove();
+                control.readingBadge?.remove();
+                const article=control.article||link.closest('article.post-item');
+                if(article && articleControls.get(article)===control){
+                    articleControls.delete(article);
+                    for(const node of [article,control.title,control.summary])if(node)positionObserver?.unobserve(node);
+                    if(control.summary)summaryObserver?.unobserve(control.summary);
+                }
+                dirtyPositions.delete(control);
                 controls.delete(link);
                 continue;
             }
@@ -1102,7 +1116,9 @@ function manualBookmarkPageText() {
             const busy=pending.has(url),failed=errors.has(url);
             const state=String(exists)+'|'+busy+'|'+failed;
             if(control.lastState!==state){
-                button.disabled=busy;
+                // A native disabled button can interfere with a touch scroll
+                // starting on the star. The pending guard rejects duplicate clicks.
+                button.setAttribute('aria-disabled',String(busy));
                 button.setAttribute('aria-pressed',String(exists));
                 button.setAttribute('aria-busy',String(busy));
                 if(failed){button.setAttribute('data-bookmarks-error','true');button.setAttribute('aria-invalid','true');}
@@ -1119,30 +1135,9 @@ function manualBookmarkPageText() {
         }
     }
 
-    // Android Edge changes 100dvh when its translation/address/bottom bars appear.
-    // Estimate a stable physical-screen Y from the constant screen height plus
-    // the changing viewport height. The 12% / 32% fit comes from the two
-    // 709x1536 device screenshots (visible page starts at roughly y=145/50).
-    // This is a device-UI heuristic, not an API for detecting browser chrome.
-    // CSS performs smooth fixed positioning; JS only changes modes at the
-    // article's title/bottom boundaries.
-    function useMobileScreenAnchor() {
-        const screenHeight = window.screen?.height;
-        const viewportWidth = window.visualViewport?.width || window.innerWidth;
-        return Number.isFinite(screenHeight) && screenHeight > 0 &&
-            viewportWidth <= 768 && screenHeight > viewportWidth;
-    }
-
-    function pinnedStarY() {
-        const visual = window.visualViewport;
-        const viewportHeight = visual?.height || window.innerHeight ||
-            document.documentElement.clientHeight;
-        if (useMobileScreenAnchor()) {
-            return 0.12 * window.screen.height + 0.32 * viewportHeight;
-        }
-        return visual ? visual.offsetTop + visual.height / 2 : viewportHeight / 2;
-    }
-
+    // Keep the original mobile placement heuristic, but give the browser
+    // ownership of the complete title -> sticky -> bottom motion. Never move
+    // the button into body or measure rectangles on a scroll event.
     function updateScreenHeightVariable() {
         const screenHeight = window.screen?.height;
         if (!Number.isFinite(screenHeight) || screenHeight <= 0 ||
@@ -1152,83 +1147,88 @@ function manualBookmarkPageText() {
             `${(screenHeight * 0.12).toFixed(3)}px`);
     }
 
-    function positionControl(control) {
-        const article = control.link.closest('article.post-item');
-        if (!article || !article.isConnected) return;
-        // Reuse the existing left gutter; reserve only the missing right-side space.
-        if (window.matchMedia?.('(max-width: 768px) and (orientation: portrait)').matches) {
-            const rect = article.getBoundingClientRect();
-            const viewportRight = document.documentElement.clientWidth || window.innerWidth;
-            const shift = Math.max(0, Math.min(12, rect.left + (control.contentShift || 0) - 4));
-            const padding = Math.max(0, Math.ceil(rect.right + (control.contentShift || 0) - shift - viewportRight + STAR_WIDTH + 4));
-            if (shift !== control.contentShift) {
-                article.style.setProperty('--tm-betacat-content-shift', shift + 'px');
-                control.contentShift = shift;
-            }
-            if (padding !== control.contentPadding) {
-                article.style.setProperty('--tm-betacat-content-padding', padding + 'px');
-                control.contentPadding = padding;
-            }
-        }
-        const titleRect = article.querySelector('.post-title')?.getBoundingClientRect();
-        if (!titleRect) return;
-        const articleRect = article.getBoundingClientRect();
-        const summaryRect = article.querySelector('.post-summary')?.getBoundingClientRect();
-        const explicitlyCollapsed = !!article.classList?.contains('auto-open-new-articles-collapsed');
-        const collapsed = explicitlyCollapsed || !summaryRect || summaryRect.width <= 0 || summaryRect.height <= 0;
-        const starHeight = explicitlyCollapsed ? COLLAPSED_STAR_HEIGHT : STAR_HEIGHT;
-        if (control.compact !== explicitlyCollapsed) {
-            control.button.setAttribute('data-bookmarks-compact', String(explicitlyCollapsed));
-            control.compact = explicitlyCollapsed;
-        }
-        const titleTop = Math.max(0, Math.min(titleRect.top - articleRect.top,
-            articleRect.bottom - articleRect.top - starHeight - 4));
-        const bottomStop = Math.max(titleTop,
-            articleRect.bottom - articleRect.top - starHeight - 4);
-        const targetTop = pinnedStarY() - articleRect.top - starHeight / 2;
-        const mode = collapsed || targetTop <= titleTop ? 'title'
-            : targetTop >= bottomStop ? 'bottom' : 'center';
-
-        if (mode !== control.positionMode) {
-            // Keep the same button/event handler; only change its layout host.
-            if (mode === 'center') document.body.appendChild(control.button);
-            else article.appendChild(control.button);
-            control.button.style.removeProperty('left');
-            control.button.style.removeProperty('top');
-            control.button.setAttribute('data-bookmarks-position', mode);
-            control.positionMode = mode;
-            control.positionLeft = undefined;
-            control.positionTop = undefined;
-        }
-        if (mode === 'center') return; // CSS owns fixed right:0 and stable screen anchor.
-
-        // Absolute endpoints scroll with the article without any JS motion.
-        // Deliberately allow left to exceed the article's width to reach the
-        // actual viewport edge, even for a narrow/centered content column.
+    function measurePosition(control) {
+        const article = control.article||control.link.closest('article.post-item');
+        if (!article?.isConnected) return null;
+        const rect = article.getBoundingClientRect();
+        const titleRect = (control.title||article.querySelector('.post-title'))?.getBoundingClientRect();
+        if (!titleRect) return null;
+        const summaryRect = (control.summary||article.querySelector('.post-summary'))?.getBoundingClientRect();
         const viewportRight = document.documentElement.clientWidth || window.innerWidth;
-        const left = Math.round(viewportRight - articleRect.left - STAR_WIDTH);
-        const top = Math.round(mode === 'title' ? titleTop : bottomStop);
-        if (left !== control.positionLeft) {
-            control.button.style.setProperty('left', left + 'px', 'important');
-            control.positionLeft = left;
+        const mobile = window.matchMedia?.('(max-width: 768px) and (orientation: portrait)').matches;
+        const oldShift=mobile?(control.contentShift||0):0;
+        const shift=mobile?Math.max(0,Math.min(12,rect.left+oldShift-4)):0;
+        const padding=mobile?Math.max(0,Math.ceil(rect.right+oldShift-shift-viewportRight+STAR_WIDTH+4)):0;
+        const compact=!!article.classList?.contains('auto-open-new-articles-collapsed');
+        const docked=compact||!summaryRect||summaryRect.width<=0||summaryRect.height<=0;
+        const height=compact?COLLAPSED_STAR_HEIGHT:STAR_HEIGHT;
+        const titleTop=Math.max(0,Math.min(titleRect.top-rect.top,rect.bottom-rect.top-height-4));
+        return {article,shift,padding,compact,docked,titleTop,
+            hidden:rect.bottom<=rect.top,
+            left:Math.round(viewportRight-rect.left-oldShift+shift-STAR_WIDTH)};
+    }
+
+    function applyPosition(control,layout) {
+        if(!layout)return;
+        const {article,shift,padding,compact,docked,titleTop,hidden,left}=layout;
+        if(shift!==control.contentShift){
+            article.style.setProperty('--tm-betacat-content-shift',shift+'px');
+            control.contentShift=shift;
         }
-        if (top !== control.positionTop) {
-            control.button.style.setProperty('top', top + 'px', 'important');
-            control.positionTop = top;
+        if(padding!==control.contentPadding){
+            article.style.setProperty('--tm-betacat-content-padding',padding+'px');
+            control.contentPadding=padding;
+        }
+        if(compact!==control.compact){
+            control.button.setAttribute('data-bookmarks-compact',String(compact));
+            control.compact=compact;
+        }
+        if(docked!==control.docked){
+            control.rail.setAttribute('data-bookmarks-docked',String(docked));
+            control.docked=docked;
+        }
+        if(hidden!==control.hidden){
+            control.rail.hidden=hidden;
+            control.hidden=hidden;
+        }
+        if(left!==control.positionLeft){
+            control.rail.style.setProperty('left',left+'px','important');
+            control.positionLeft=left;
+        }
+        const top=Math.round(titleTop);
+        if(top!==control.positionTop){
+            control.rail.style.setProperty('top',top+'px','important');
+            control.positionTop=top;
         }
     }
+    function positionControl(control) { applyPosition(control,measurePosition(control)); }
 
     function schedulePositions(force=false) {
         if(force===true)allPositionsDirty=true;
-        if (positionScheduled) return;
-        positionScheduled = true;
-        requestAnimationFrame(() => {
-            positionScheduled = false;
-            const list=allPositionsDirty||!positionIntersection?controls.values():new Set([...nearControls,...[...controls.values()].filter(c=>c.positionMode==='center')]);
-            allPositionsDirty=false;
-            for (const control of list) positionControl(control);
-            // Retry indicator is fixed; scrolling never measures failed articles.
+        if(positionScheduled)return;
+        positionScheduled=true;
+        requestAnimationFrame(()=>{
+            positionScheduled=false;
+            const list=allPositionsDirty?[...controls.values()]:[...dirtyPositions];
+            allPositionsDirty=false;dirtyPositions.clear();
+            // Read every rectangle first; changing one article's layout must
+            // not force layout again before measuring the next article.
+            const layouts=list.map(control=>[control,measurePosition(control)]);
+            for(const [control,layout] of layouts)applyPosition(control,layout);
         });
+    }
+    function positionChanges(entries) {
+        for(const entry of entries){
+            const article=entry.target.closest('article.post-item');
+            const control=articleControls.get(article);
+            if(control)dirtyPositions.add(control);
+        }
+        if(dirtyPositions.size)schedulePositions();
+    }
+    function viewportLayoutChanged() {
+        updateScreenHeightVariable();
+        const width=document.documentElement.clientWidth||window.innerWidth;
+        if(width!==lastLayoutWidth){lastLayoutWidth=width;schedulePositions(true);}
     }
 
     // One fixed retry control, independent of the article positions or scroll.
@@ -1264,21 +1264,53 @@ function manualBookmarkPageText() {
         renderRetry();
     }
 
-    function persistIntents(){
-        if(!intentStorageKey)return;
+    function persistIntents(sync=false){
+        intentsDirty=false;
+        if(!intentStorageKey)return Promise.resolve();
         // Titles are only those explicitly selected on this tab; secrets are
         // never stored in a job. GM storage is isolated from the host page.
-        try{if(!intents.size&&typeof GM_deleteValue==='function'){GM_deleteValue(intentStorageKey);return;}GM_setValue(intentStorageKey,[...intents.values()].map(j=>({
+        const values=[...intents.values()].map(j=>({
             url:j.url,action:j.action,article:j.article,previous:j.previous||null,
             known:j.known,epoch:j.epoch,tries:j.tries,failed:errors.has(j.url),
-            message:errors.get(j.url)?.message||'',retryAt: j.retryAt||0
-        })));}catch(error){console.warn('Bookmark queue storage:',error.message);}
+            message:errors.get(j.url)?.message||'',retryAt:j.retryAt||0
+        }));
+        const generation=++intentWriteGeneration;
+        const writeSync=()=>{
+            try{
+                if(!values.length&&typeof GM_deleteValue==='function')GM_deleteValue(intentStorageKey);
+                else GM_setValue(intentStorageKey,values);
+            }catch(error){console.warn('Bookmark queue storage:',error.message);}
+        };
+        if(sync || typeof GM==='undefined'||typeof GM.setValue!=='function'){
+            writeSync();intentWriteSettled=generation;return Promise.resolve();
+        }
+        // Tampermonkey's asynchronous storage avoids blocking scrolling on
+        // the extension bridge. Serialize writes so a late snapshot cannot
+        // overwrite a newer queue; skip superseded snapshots.
+        intentWriteChain=intentWriteChain.catch(()=>{}).then(async()=>{
+            if(generation!==intentWriteGeneration)return;
+            try{
+                if(!values.length&&typeof GM.deleteValue==='function')await GM.deleteValue(intentStorageKey);
+                else await GM.setValue(intentStorageKey,values);
+            }catch(error){if(generation===intentWriteGeneration)writeSync();}
+            finally{if(generation===intentWriteGeneration)intentWriteSettled=generation;}
+        });
+        return intentWriteChain;
+    }
+    function deferIntentPersistence(){
+        intentsDirty=true;
+        if(intentPersistenceScheduled)return;
+        intentPersistenceScheduled=true;
+        blogBookmarksAfterPaint(()=>{
+            intentPersistenceScheduled=false;
+            if(intentsDirty)persistIntents();
+        });
     }
     function completeJob(job,success,message){
         pending.delete(job.url);
         if(success){intents.delete(job.url);clearError(job.url);}
         else showError(job,message);
-        persistIntents();render(job.url);
+        render(job.url);deferIntentPersistence();
         job.resolve?.(success);job.resolve=null;job.promise=null;
     }
     function enqueue(job,resetAttempts=false){
@@ -1286,10 +1318,11 @@ function manualBookmarkPageText() {
         if(resetAttempts){job.tries=0;job.retryAt=0;}
         job.promise=new Promise(resolve=>{job.resolve=resolve;});
         pending.add(job.url);checked.add(job.url);clearError(job.url);
-        intents.set(job.url,job);render(job.url);persistIntents();
+        intents.set(job.url,job);render(job.url);
         if(job.retryAt>Date.now()){
             setTimeout(()=>{job.retryAt=0;workQueue.push(job);drainQueue();},job.retryAt-Date.now());
         }else{workQueue.push(job);drainQueue();}
+        deferIntentPersistence();
         return job.promise;
     }
     function drainQueue(){
@@ -1303,7 +1336,8 @@ function manualBookmarkPageText() {
         try{
             await new Promise(blogBookmarksAfterPaint);
             if(!secret)throw new Error('尚未設定 Bookmarks Token');
-            job.tries++;job.retryAt=0;persistIntents();
+            job.tries++;job.retryAt=0;await persistIntents();
+            while(intentWriteSettled!==intentWriteGeneration)await intentWriteChain;
             // Do not re-evaluate the star or turn a retried add into a removal.
             // The server add/remove endpoints are idempotent by URL/expected ID.
             if(job.action==='remove'){
@@ -1519,18 +1553,21 @@ function manualBookmarkPageText() {
                 event.stopImmediatePropagation();
                 void toggleArticle(link);
             });
-            article.appendChild(button);
+            const rail=document.createElement('div');
+            rail.className=RAIL_CLASS+' notranslate';
+            rail.setAttribute('translate','no');
+            rail.appendChild(button);
+            article.appendChild(rail);
             const readingBadge=document.createElement('span');
             readingBadge.className='tm-bookmarks-reading-length notranslate';
             readingBadge.setAttribute('translate','no');
             readingBadge.textContent='長度未知';
             const meta = article.querySelector('.post-meta');
             if (meta) meta.appendChild(readingBadge);
-            const control = { link, button, glyph, scoreBadge, readingBadge, url: sourceAndTarget(link.href).url };
-            controls.set(link, control);articleControls.set(article,control);nearControls.add(control);positionIntersection?.observe(article);
             const previewSummary=article.querySelector('.post-summary');
+            const control = { link, article, title, summary:previewSummary, rail, button, glyph, scoreBadge, readingBadge, url: sourceAndTarget(link.href).url };
+            controls.set(link, control);articleControls.set(article,control);
             if(previewSummary)summaryObserver?.observe(previewSummary);
-            positionControl(control);
             positionObserver?.observe(article);
             positionObserver?.observe(title);
             const summary = article.querySelector('.post-summary');
@@ -1551,9 +1588,20 @@ function manualBookmarkPageText() {
         const style = document.createElement('style');
         style.textContent = `
             article.post-item { position: relative !important; }
-            .${BUTTON_CLASS} {
+            .${RAIL_CLASS} {
                 all: unset !important; position: absolute !important;
-                left: 0 !important; top: 0 !important; right: auto !important; bottom: auto !important;
+                display: block !important; top: 0 !important; bottom: 4px !important;
+                left: 0 !important; width: ${STAR_WIDTH}px !important;
+                min-height: ${COLLAPSED_STAR_HEIGHT}px !important;
+                overflow: visible !important; pointer-events: none !important;
+                z-index: 2147483646 !important;
+            }
+            .${RAIL_CLASS}[hidden] { display: none !important; }
+            .${BUTTON_CLASS} {
+                all: unset !important; position: sticky !important;
+                left: auto !important; top: calc(50vh - 28px) !important;
+                top: calc(50dvh - 28px) !important; right: auto !important; bottom: auto !important;
+                pointer-events: auto !important;
                 z-index: 2147483646 !important;
                 display: flex !important; flex-direction: column !important;
                 align-items: center !important; justify-content: center !important;
@@ -1569,22 +1617,22 @@ function manualBookmarkPageText() {
                 text-align: center !important; cursor: pointer !important; touch-action: manipulation !important;
             }
             .${BUTTON_CLASS}[data-bookmarks-compact="true"],
-            article.post-item.auto-open-new-articles-collapsed > .${BUTTON_CLASS} {
+            article.post-item.auto-open-new-articles-collapsed > .${RAIL_CLASS} > .${BUTTON_CLASS} {
                 height: 36px !important;
             }
             .${BUTTON_CLASS}[data-bookmarks-compact="true"] > .tm-bookmarks-predict,
-            article.post-item.auto-open-new-articles-collapsed > .${BUTTON_CLASS} > .tm-bookmarks-predict {
+            article.post-item.auto-open-new-articles-collapsed > .${RAIL_CLASS} > .${BUTTON_CLASS} > .tm-bookmarks-predict {
                 display: none !important;
             }
-            .${BUTTON_CLASS}[data-bookmarks-position="center"] {
-                position: fixed !important; left: auto !important; right: 0 !important;
-                top: 50vh !important; top: 50dvh !important; bottom: auto !important;
-                transform: translateY(-50%) !important;
-            }
             @media (max-width: 768px) and (orientation: portrait) {
-                .${BUTTON_CLASS}[data-bookmarks-position="center"] {
-                    top: calc(var(--tm-bookmarks-screen-anchor-base, 84px) + 32dvh) !important;
+                .${BUTTON_CLASS} {
+                    top: calc(var(--tm-bookmarks-screen-anchor-base, 84px) + 32vh - 28px) !important;
+                    top: calc(var(--tm-bookmarks-screen-anchor-base, 84px) + 32dvh - 28px) !important;
                 }
+            }
+            .${RAIL_CLASS}[data-bookmarks-docked="true"] > .${BUTTON_CLASS},
+            article.post-item.auto-open-new-articles-collapsed > .${RAIL_CLASS} > .${BUTTON_CLASS} {
+                position: relative !important; top: 0 !important;
             }
             .tm-bookmarks-predict, .tm-bookmarks-glyph {
                 position: static !important; inset: auto !important;
@@ -1618,7 +1666,7 @@ function manualBookmarkPageText() {
             .${BUTTON_CLASS}:hover, .${BUTTON_CLASS}:focus-visible {
                 opacity: 1 !important; outline: 2px solid #3777b7 !important;
             }
-            .${BUTTON_CLASS}:disabled { opacity: .80 !important; cursor: default !important; }
+            .${BUTTON_CLASS}[aria-disabled="true"] { cursor: default !important; }
             .${BUTTON_CLASS}[aria-pressed="true"] {
                 border-color: rgba(48,206,106,.92) !important;
                 opacity: 1 !important;
@@ -1658,16 +1706,10 @@ function manualBookmarkPageText() {
         `;
         document.head.appendChild(style);
         updateScreenHeightVariable();
-        positionIntersection=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
-            for(const entry of entries){
-                const control=articleControls.get(entry.target);if(!control)continue;
-                if(entry.isIntersecting)nearControls.add(control);else nearControls.delete(control);
-            }
-            schedulePositions();
-        },{rootMargin:'100% 0px'}):null;
+        lastLayoutWidth=document.documentElement.clientWidth||window.innerWidth;
         positionObserver = typeof ResizeObserver === 'function'
-            ? new ResizeObserver(schedulePositions) : null;
-        collapseObserver = new MutationObserver(schedulePositions);
+            ? new ResizeObserver(positionChanges) : null;
+        collapseObserver = new MutationObserver(positionChanges);
         summaryObserver=typeof IntersectionObserver==='function'
             ?new IntersectionObserver(entries=>{
                 for(const entry of entries){
@@ -1683,14 +1725,17 @@ function manualBookmarkPageText() {
                     },1600);
                 }
             },{threshold:[.35]}):null;
-        window.addEventListener('resize', () => {
-            updateScreenHeightVariable();
-            schedulePositions(true);
+        window.addEventListener('resize', viewportLayoutChanged, { passive: true });
+        window.addEventListener('orientationchange', () => {
+            updateScreenHeightVariable();schedulePositions(true);
         }, { passive: true });
-        window.addEventListener('orientationchange', updateScreenHeightVariable, { passive: true });
-        window.addEventListener('scroll', schedulePositions, { passive: true, capture: true });
-        window.visualViewport?.addEventListener('resize', schedulePositions, { passive: true });
-        window.visualViewport?.addEventListener('scroll', schedulePositions, { passive: true });
+        window.visualViewport?.addEventListener('resize', viewportLayoutChanged, { passive: true });
+        // Preserve outstanding intent even if the tab navigates before the
+        // first paint. Ordinary clicks never call synchronous GM storage.
+        window.addEventListener('pagehide',()=>{if(intentsDirty||intentWriteSettled!==intentWriteGeneration)void persistIntents(true);});
+        document.addEventListener('visibilitychange',()=>{
+            if(document.visibilityState==='hidden'&&(intentsDirty||intentWriteSettled!==intentWriteGeneration))void persistIntents(true);
+        });
         captureOriginalTitles();
         scan();
         restoreIntents();
@@ -1806,7 +1851,7 @@ function manualBookmarkPageText() {
             article.post-item .post-meta .comment a > i {
                 color: #5687aa !important;
             }
-            .${COLLAPSED_CLASS} > :not(.post-title):not(.${ITEM_TOGGLE_CLASS}):not(.tm-blog-bookmarks-save) {
+            .${COLLAPSED_CLASS} > :not(.post-title):not(.${ITEM_TOGGLE_CLASS}):not(.tm-blog-bookmarks-save):not(.tm-bookmarks-star-rail) {
                 /* Keep the original text in layout/DOM for native Edge translation.
                    A zero-height clipped box is not display:none or visibility:hidden. */
                 display: block !important;

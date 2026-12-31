@@ -26,32 +26,25 @@ test('single click toggles empty/full star without category modal', () => {
   assert.doesNotMatch(source, /openMenu/);
 });
 
-test('bookmark star is CSS-fixed at screen-right center with absolute per-article stops', () => {
+test('bookmark star uses native sticky motion inside an article-owned absolute rail', () => {
   assert.match(source, /article\.post-item \{ position: relative !important; \}/);
-  assert.match(source, /article\.appendChild\(button\)/);
-  assert.match(source, /querySelector\('\.post-summary'\)/);
-  assert.match(source, /const explicitlyCollapsed = !!article\.classList\?\.contains/);
-  assert.match(source, /const targetTop = pinnedStarY\(\)/);
+  assert.match(source, /rail\.appendChild\(button\)/);
+  assert.match(source, /article\.appendChild\(rail\)/);
+  assert.match(source, /position: sticky !important;/);
   assert.match(source, /--tm-bookmarks-screen-anchor-base/);
-  assert.match(source, /32dvh/);
-  assert.match(source, /const mode = collapsed/);
-  assert.match(source, /document.body.appendChild\(control.button\)/);
-  assert.match(source, /data-bookmarks-position/);
-  assert.match(source, /right: 0 !important/);
-  assert.match(source, /top: 50dvh !important/);
-  assert.match(source, /transform: translateY\(-50%\) !important/);
-  assert.match(source, /mode === 'center'\) return/);
-  assert.match(source, /control.positionLeft/);
-  assert.match(source, /const titleTop = Math\.max/);
-  assert.match(source, /const bottomStop = Math\.max/);
-  assert.match(source, /window\.addEventListener\('scroll', schedulePositions/);
+  assert.match(source, /32dvh - 28px/);
+  assert.match(source, /bottom: 4px !important/);
+  assert.match(source, /const titleTop=Math\.max/);
+  assert.match(source, /control\.rail\.style\.setProperty\('left'/);
+  assert.match(source, /data-bookmarks-docked/);
+  assert.doesNotMatch(source, /document\.body\.appendChild\(control\.button\)/);
+  assert.doesNotMatch(source, /window\.addEventListener\('scroll', schedulePositions/);
+  assert.match(source, /new ResizeObserver\(positionChanges\)/);
   assert.match(source, /window\.visualViewport\?\.addEventListener\('resize'/);
   assert.match(source, /collapseObserver\?\.observe\(article/);
-  assert.match(source, /position: absolute !important/);
-  assert.match(source, /positionControl\(control\)/);
-  assert.match(source, /new ResizeObserver\(schedulePositions\)/);
-  assert.match(source, /background: var\(--tm-bookmarks-score-bg, rgba\(63,63,48,\.82\)\) !important/);
+  assert.match(source, /pointer-events: auto !important/);
   assert.match(source, /touch-action: manipulation !important/);
+  assert.match(source, /background: var\(--tm-bookmarks-score-bg, rgba\(63,63,48,\.82\)\) !important/);
   assert.doesNotMatch(source, /tm-betacat-article-tools|oldCollapseButton/);
   assert.match(source, /GM_registerMenuCommand\('Blog Bookmarks 設定'/);
   assert.match(source, /attachShadow\(\{ mode: 'closed' \}\)/);
@@ -146,22 +139,16 @@ test('retry preserves operation intent and uses one fixed bulk control', () => {
   assert.doesNotMatch(source, /tm-bookmarks-errors-top/);
 });
 
-test('mobile screen anchor compensates Edge toolbar visibility in provided screenshots', () => {
-  const mobile = source.match(/    function useMobileScreenAnchor\(\) \{[\s\S]*?\n    \}/)?.[0];
-  const pinned = source.match(/    function pinnedStarY\(\) \{[\s\S]*?\n    \}/)?.[0];
-  assert(mobile && pinned);
-  const run = new Function('window', 'document', `${mobile}\n${pinned}\nreturn pinnedStarY();`);
-  const viewport = height => ({ screen: { height: 1536 }, visualViewport: { height, width: 709, offsetTop: 0 }, innerWidth: 709, innerHeight: height });
-  const doc = { documentElement: { clientHeight: 1080 } };
-  // Screenshot A: top translation bar shown and browser bottom bar visible.
-  const visibleBarY = 145 + run(viewport(1080), doc);
-  // Screenshot B: both bars collapsed after scrolling.
-  const hiddenBarY = 50 + run(viewport(1390), doc);
-  assert(Math.abs(visibleBarY - hiddenBarY) < 10, `Screen-position drift: ${visibleBarY} vs ${hiddenBarY}`);
-  assert(Math.abs(visibleBarY - 680) < 20);
-  assert.match(source, /top: calc\(var\(--tm-bookmarks-screen-anchor-base, 84px\) \+ 32dvh\)/);
+test('mobile CSS sticky anchor retains the previous Edge toolbar compensation', () => {
+  // The original screen-centre formula is now CSS-only, with the half-star
+  // subtracted from its top (the centre remains at the same screen Y).
+  const center = (height, screenHeight) => .12*screenHeight+.32*height;
+  const visible = 145+center(1080,1536);
+  const hidden = 50+center(1390,1536);
+  assert(Math.abs(visible-hidden)<10);
+  assert.match(source, /top: calc\(var\(--tm-bookmarks-screen-anchor-base, 84px\) \+ 32dvh - 28px\)/);
+  assert.match(source, /screenHeight \* 0\.12/);
 });
-
 
 test('single vertical score and star share the same 30px translucent button', () => {
   assert.match(source, /const STAR_WIDTH = 30/);
