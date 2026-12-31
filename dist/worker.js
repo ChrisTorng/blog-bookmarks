@@ -32120,7 +32120,12 @@ async function publicFeedItems(db, tag = "", { recommended = false } = {}) {
   const filter = recommended ? " AND +b.stage=4" : tag ? " AND EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id=b.id AND bt.tag_id=?)" : "";
   const order = "b.published_at DESC,b.id DESC";
   const statement = db.prepare(`WITH selected AS MATERIALIZED (SELECT b.id FROM bookmarks b WHERE b.stage>=3 AND b.published_at IS NOT NULL${filter} ORDER BY ${order} LIMIT 100)
-    SELECT ${fields} FROM selected s CROSS JOIN bookmarks b ON b.id=s.id ORDER BY ${order}`);
+    SELECT ${fields},
+      strftime('%Y-%m-%dT%H:%M:%SZ',p.day,'-8 hours',
+        '+'||(CASE WHEN p.ordinal<1380 THEN p.ordinal*60 ELSE 82800+p.ordinal-1380 END)||' seconds') AS rss_published_at
+    FROM selected s CROSS JOIN bookmarks b ON b.id=s.id
+    LEFT JOIN bookmark_rss_publications p ON p.bookmark_id=b.id
+    ORDER BY ${order}`);
   const rows = await (tag ? statement.bind(tag.toLowerCase()) : statement).all();
   return attachPublicReading(db, rows.results.map(decode3).map(publicEntry));
 }
@@ -49396,34 +49401,25 @@ __name(api, "api");
 
 // src/feeds.js
 var siteTitle2 = "ChrisTorng \u5B78\u7FD2\u5929\u5730";
-function publicationDates(items) {
-  const remaining = /* @__PURE__ */ new Map();
-  for (const item of items) {
-    const day = bookmarkDate(item);
-    remaining.set(day, (remaining.get(day) || 0) + 1);
-  }
-  return items.map((item) => {
-    const day = bookmarkDate(item);
-    const rank = remaining.get(day);
-    remaining.set(day, rank - 1);
-    const baseline = Date.parse(day + "T00:00:00+08:00");
-    return new Date(baseline + Math.min(rank - 1, 1439) * 6e4).toUTCString();
-  });
+function publicationDate(item) {
+  const stamp = Date.parse(item.rss_published_at);
+  if (!Number.isFinite(stamp)) throw Error("Missing permanent RSS publication date for " + item.id);
+  return stamp;
 }
-__name(publicationDates, "publicationDates");
+__name(publicationDate, "publicationDate");
 var recommendedFeedPath = "/bookmarks/recommended/feed.xml";
 function rss(items, siteUrl, tag = "", tagLabel = "", categories = [], noteHtmlById = {}, { recommended = false } = {}) {
   const base2 = siteUrl.replace(/\/$/, "");
   const section = recommended ? "\u63A8\u85A6\u66F8\u7C64" : tag ? (tagLabel || tag) + " \xB7 \u66F8\u7C64" : "\u6240\u6709\u66F8\u7C64";
   const title = section + " RSS | " + siteTitle2;
   const feedLink = base2 + "/bookmarks/" + (tag ? "tags/" + encodeURIComponent(tag) + "/" : "");
-  const dates = publicationDates(items);
-  return '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>' + esc(title) + "</title><link>" + esc(feedLink) + "</link><description>ChrisTorng \u5206\u4EAB\u7684\u66F8\u7C64</description><language>zh-TW</language>" + items.map((item, index) => {
+  const dated = items.map((item) => ({ item, stamp: publicationDate(item) })).sort((a, b) => b.stamp - a.stamp);
+  return '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>' + esc(title) + "</title><link>" + esc(feedLink) + "</link><description>ChrisTorng \u5206\u4EAB\u7684\u66F8\u7C64</description><language>zh-TW</language>" + dated.map(({ item, stamp }) => {
     const url = base2 + bookmarkPermalink(item);
     const guid = item.rss_guid || url;
     const content = bookmarkArticleHtml(item, categories, noteHtmlById[item.id], url, false, { mathMode: "rss" }).replace(/\b(href|src)="\/(?!\/)/g, (_, attr2) => attr2 + '="' + base2 + "/");
     const labels = recommended ? [] : bookmarkTags(item, categories);
-    return "<item><title>" + esc((item.status === 4 ? "\u2605 " : "") + plainMathTitle(item.title)) + "</title><link>" + esc(url) + '</link><guid isPermaLink="true">' + esc(guid) + "</guid><pubDate>" + dates[index] + "</pubDate>" + labels.map((t) => "<category>" + esc(t.name) + "</category>").join("") + "<description>" + esc(content) + "</description><content:encoded><![CDATA[" + content.replaceAll("]]>", "]]]]><![CDATA[>") + "]]></content:encoded></item>";
+    return "<item><title>" + esc((item.status === 4 ? "\u2605 " : "") + plainMathTitle(item.title)) + "</title><link>" + esc(url) + '</link><guid isPermaLink="true">' + esc(guid) + "</guid><pubDate>" + new Date(stamp).toUTCString() + "</pubDate>" + labels.map((t) => "<category>" + esc(t.name) + "</category>").join("") + "<description>" + esc(content) + "</description><content:encoded><![CDATA[" + content.replaceAll("]]>", "]]]]><![CDATA[>") + "]]></content:encoded></item>";
   }).join("") + "</channel></rss>";
 }
 __name(rss, "rss");
