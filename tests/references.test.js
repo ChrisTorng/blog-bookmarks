@@ -108,7 +108,7 @@ test('a linked Hacker News post summarizes the author text without fetching comm
 
 test('public HTML and RSS show optional reference labels and Hacker News icon',()=>{
   const item={id:'1',slug:'story',title:'文章',url:'https://example.org',status:3,
-    status_at:'2026-11-12',tags:[],references:[
+    status_at:'2026-11-12',rss_published_at:'2026-11-11T16:00:00Z',tags:[],references:[
       {url:'https://news.ycombinator.com/item?id=123',title:'Discussion topic',kind:'hacker-news'},
       {url:'https://example.net/extended',title:'延伸閱讀',kind:'link'}
     ]};

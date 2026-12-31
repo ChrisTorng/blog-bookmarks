@@ -112,3 +112,33 @@ test('repair or later recommendation does not move older bookmarks in any public
  assert.equal((await adjacentBookmarks(db,'first')).next.id,'next');
  assert.equal((await publicSitemapEntries(db)).find(row=>row.slug==='first').status_at,'2026-12-18');
 });
+
+test('RSS has one permanent clock for all, category and recommendation feeds, even after deletion',async()=>{
+ const {sql,insertRow,db}=fixture();
+ const first='2026-12-23T04:00:00.000Z';
+ insertRow('a',3,first);
+ insertRow('b',4,'2026-12-23T04:01:00.000Z');
+ insertRow('c',4,'2026-12-23T04:02:00.000Z');
+ sql.exec("INSERT INTO bookmark_tags(bookmark_id,tag_id) VALUES('a','alpha'),('c','alpha')");
+ const full=await publicFeedItems(db);
+ const clocks=Object.fromEntries(full.slice(0,3).map(b=>[b.id,b.rss_published_at]));
+ assert.deepEqual(clocks,{c:'2026-12-22T16:02:00Z',b:'2026-12-22T16:01:00Z',a:'2026-12-22T16:00:00Z'});
+ for(const subset of [await publicFeedItems(db,'alpha'),await publicFeedItems(db,'',{recommended:true})])
+  for(const row of subset.filter(x=>x.id in clocks))assert.equal(row.rss_published_at,clocks[row.id]);
+ sql.exec("UPDATE bookmarks SET stage=4,updated_at='2026-12-24T00:00:00Z',starred_at='2026-12-24T00:00:00Z',summary='edited' WHERE id='a'; UPDATE bookmarks SET stage=2 WHERE id='b'; UPDATE bookmarks SET stage=4 WHERE id='b'; DELETE FROM bookmarks WHERE id='c'");
+ insertRow('d',3,'2026-12-23T04:03:00.000Z');
+ const again=await publicFeedItems(db);
+ assert.deepEqual(again.slice(0,3).map(b=>[b.id,b.rss_published_at]),[['d','2026-12-22T16:03:00Z'],['b',clocks.b],['a',clocks.a]]);
+ const selected=await list(db,{includeReading:false});
+ assert.ok(selected.items.every(x=>!('rss_published_at' in x)));
+});
+test('RSS migration ranks all historic first-publication events, including hidden rows, and assigns on first public transition',()=>{
+ const sql=new DatabaseSync(':memory:');
+ sql.exec("CREATE TABLE bookmarks(id TEXT PRIMARY KEY,stage INTEGER,published_at TEXT); INSERT INTO bookmarks VALUES('third',4,'2026-12-23T03:00:00Z'),('second',2,'2026-12-23T02:00:00Z'),('first',3,'2026-12-23T01:00:00Z'),('draft',1,NULL)");
+ const migration=readFileSync(new URL('../migrations/0017_bookmark_rss_publication.sql',import.meta.url),'utf8');
+ sql.exec(migration);
+ sql.exec("UPDATE bookmarks SET stage=3,published_at='2026-12-23T04:00:00Z' WHERE id='draft'; UPDATE bookmarks SET stage=3 WHERE id='second'");
+ assert.deepEqual(sql.prepare('SELECT bookmark_id,ordinal FROM bookmark_rss_publications ORDER BY ordinal').all().map(r=>[r.bookmark_id,r.ordinal]),[['first',0],['second',1],['third',2],['draft',3]]);
+ sql.exec(migration);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM bookmark_rss_publications').get().n,4);
+});

@@ -436,7 +436,8 @@ export async function createAndAttachTag(db,raw) {
 }
 
 // Feeds need the first 100 public records, not a COUNT plus five full 20-item
-// page queries. Use the same projection, ordering and privacy conversion as list().
+// page queries. Use the same ordering and date-only conversion as list(),
+// plus the permanent synthetic RSS clock, which never exposes the real time.
 export async function publicFeedItems(db, tag = '', { recommended = false } = {}) {
   if (recommended && tag) throw Error('Recommended RSS does not accept categories');
   // Keep the publication index eligible and disqualify the stage-only index:
@@ -444,7 +445,12 @@ export async function publicFeedItems(db, tag = '', { recommended = false } = {}
   const filter = recommended ? ' AND +b.stage=4' : tag ? ' AND EXISTS (SELECT 1 FROM bookmark_tags bt WHERE bt.bookmark_id=b.id AND bt.tag_id=?)' : '';
   const order='b.published_at DESC,b.id DESC';
   const statement = db.prepare(`WITH selected AS MATERIALIZED (SELECT b.id FROM bookmarks b WHERE b.stage>=3 AND b.published_at IS NOT NULL${filter} ORDER BY ${order} LIMIT 100)
-    SELECT ${fields} FROM selected s CROSS JOIN bookmarks b ON b.id=s.id ORDER BY ${order}`);
+    SELECT ${fields},
+      strftime('%Y-%m-%dT%H:%M:%SZ',p.day,'-8 hours',
+        '+'||(CASE WHEN p.ordinal<1380 THEN p.ordinal*60 ELSE 82800+p.ordinal-1380 END)||' seconds') AS rss_published_at
+    FROM selected s CROSS JOIN bookmarks b ON b.id=s.id
+    LEFT JOIN bookmark_rss_publications p ON p.bookmark_id=b.id
+    ORDER BY ${order}`);
   const rows = await (tag ? statement.bind(tag.toLowerCase()) : statement).all();
   return attachPublicReading(db,rows.results.map(decode).map(publicEntry));
 }
