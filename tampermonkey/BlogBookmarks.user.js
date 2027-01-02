@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.80
+// @version      0.5.81
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -99,7 +99,7 @@ const tmWebdiagControl = (function register(record) {
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
     return { enabled, read, save, choice, identity, validId, protectedId, fresh };
-})({"name":"Blog Bookmarks","version":"0.5.80","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.81","namespace":"https://christorng.idv.tw/","bundledIn":null});
 if (!tmWebdiagControl.enabled) return;
 // END TM SCRIPT VERSION REGISTRY
 
@@ -323,6 +323,25 @@ function structuredBookmarkText() {
 
 // Explicit capture fallback for non-semantic CMS layouts. Only the live DOM
 // is consulted; no publisher fetch or server-side content retrieval.
+
+
+// SAGE's Readium EPUB reader loads the existing article into a local iframe.
+// No network requests or cross-origin access: an inaccessible/empty frame
+// returns no article instead of treating the outer reader toolbar as prose.
+function sageEpubArticleRoot(){
+ if(location.hostname!=='journals.sagepub.com'||!/^\/doi\/epub\//.test(location.pathname))return undefined;
+ try{
+  const frames=[...document.querySelectorAll('#epub-reader-container .content-doc-frame iframe.iframe-fixed.visible')];
+  if(frames.length!==1)return null;
+  const doc=frames[0].contentDocument;
+  if(!doc?.body||doc.readyState==='loading'||doc.querySelector('input[type="password"]'))return null;
+  const address=new URL(doc.URL);
+  if(address.origin!==location.origin&&!['about:blank','about:srcdoc'].includes(doc.URL))return null;
+  const root=doc.body;
+  const prose=[...root.querySelectorAll('p,blockquote,pre')].filter(el=>!el.closest(BOOKMARK_PAGE_CHROME)&&(el.textContent||'').trim().length>=65);
+  return prose.length>=4&&prose.reduce((n,el)=>n+el.textContent.trim().length,0)>=600?root:null;
+ }catch{return null;}
+}
 
 function unwallSource(u){
  if(u.hostname!=='unwall.app'||!/^\/[a-z0-9.-]+\.[a-z]+\//i.test(u.pathname))return '';
@@ -652,6 +671,8 @@ function manualBookmarkPageText() {
   const extract=(manual=false)=>{
   if(directImage||!document.body||isChallenge())return null;
   if(location.hostname==='unwall.app'){const text=unwallText();return text?{text}:null;}
+  const epub=sageEpubArticleRoot();
+  if(epub!==undefined)return epub?read(epub):null;
   if(viewer){const root=document.getElementById('iframe-viewer-content');if(!root||document.getElementById('iframe-viewer-status'))return null;const text=extractEmbedded(root,manual);return text?{text}:null;}
   const msn=msnBookmarkArticleText(manual);
   if(msn!==null)return msn?{text:msn}:null;
@@ -2995,7 +3016,8 @@ function manualBookmarkPageText() {
   const astronomy=astronomyArticleRoot();
   const lessWrong=lessWrongArticleRoot();
   if(isLessWrongPost()&&!lessWrong)return '';
-  const roots=lessWrong?[lessWrong]:astronomy?[astronomy]:[...document.querySelectorAll(BOOKMARK_BODY_ROOTS+',article,main,[role="main"]')];
+  const epub=sageEpubArticleRoot();
+  const roots=epub!==undefined?(epub?[epub]:[]):lessWrong?[lessWrong]:astronomy?[astronomy]:[...document.querySelectorAll(BOOKMARK_BODY_ROOTS+',article,main,[role="main"]')];
   const read=el=>{
    const copy=el.cloneNode(true);
   preserveBookmarkMath(copy);
@@ -3014,7 +3036,7 @@ function manualBookmarkPageText() {
     return {text,prose:paragraphs.filter(x=>(x.textContent||'').trim().length>=65).length,paragraphs:paragraphs.length};
    };
    const result=chooseBookmarkArticle(roots,el=>{const item=read(el);return item.paragraphs?item:null;},true);
-   const text=result?.text||structuredBookmarkText()||(manual?manualBookmarkPageText():'');
+   const text=epub!==undefined?(result?.text||''):(result?.text||structuredBookmarkText()||(manual?manualBookmarkPageText():''));
   if(text.length>maxBody)throw Error('正文超過 50 萬字元，請至該筆書籤管理頁繼續處理。');
   return text;
  }
