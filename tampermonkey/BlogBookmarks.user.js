@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Blog Bookmarks
 // @namespace    https://christorng.idv.tw/
-// @version      0.5.81
+// @version      0.5.82
 // @description  BetaCat reading/navigation, popularity, mobile layout, background article tabs and bookmarks
 // @homepageURL  https://github.com/ChrisTorng/blog-bookmarks
 // @updateURL    https://raw.githubusercontent.com/ChrisTorng/blog-bookmarks/main/tampermonkey/BlogBookmarks.user.js
@@ -99,7 +99,7 @@ const tmWebdiagControl = (function register(record) {
         });
     } catch (_) { /* Diagnostics must never prevent the script from running. */ }
     return { enabled, read, save, choice, identity, validId, protectedId, fresh };
-})({"name":"Blog Bookmarks","version":"0.5.81","namespace":"https://christorng.idv.tw/","bundledIn":null});
+})({"name":"Blog Bookmarks","version":"0.5.82","namespace":"https://christorng.idv.tw/","bundledIn":null});
 if (!tmWebdiagControl.enabled) return;
 // END TM SCRIPT VERSION REGISTRY
 
@@ -257,6 +257,24 @@ const BOOKMARK_PAGE_CHROME = 'script,style,noscript,nav,footer,aside,form,button
  }
 
 
+// SAGE's Readium EPUB reader loads the existing article into a local iframe.
+// No network requests or cross-origin access: an inaccessible/empty frame
+// returns no article instead of treating the outer reader toolbar as prose.
+function sageEpubArticleRoot(){
+ if(location.hostname!=='journals.sagepub.com'||!/^\/doi\/epub\//.test(location.pathname))return undefined;
+ try{
+  const frames=[...document.querySelectorAll('#epub-reader-container .content-doc-frame iframe.iframe-fixed.visible')];
+  if(frames.length!==1)return null;
+  const doc=frames[0].contentDocument;
+  if(!doc?.body||doc.readyState==='loading'||doc.querySelector('input[type="password"]'))return null;
+  const address=new URL(doc.URL);
+  if(address.origin!==location.origin&&!['about:blank','about:srcdoc'].includes(doc.URL))return null;
+  const root=doc.body;
+  const prose=[...root.querySelectorAll('p,blockquote,pre')].filter(el=>!el.closest(BOOKMARK_PAGE_CHROME)&&(el.textContent||'').trim().length>=65);
+  return prose.length>=4&&prose.reduce((n,el)=>n+el.textContent.trim().length,0)>=600?root:null;
+ }catch{return null;}
+}
+
 function structuredBookmarkText() {
  const tables = [...document.querySelectorAll('table')].filter(table =>
   table.tHead?.rows[0]?.cells.length>=2 && !table.closest(BOOKMARK_PAGE_CHROME));
@@ -324,24 +342,6 @@ function structuredBookmarkText() {
 // Explicit capture fallback for non-semantic CMS layouts. Only the live DOM
 // is consulted; no publisher fetch or server-side content retrieval.
 
-
-// SAGE's Readium EPUB reader loads the existing article into a local iframe.
-// No network requests or cross-origin access: an inaccessible/empty frame
-// returns no article instead of treating the outer reader toolbar as prose.
-function sageEpubArticleRoot(){
- if(location.hostname!=='journals.sagepub.com'||!/^\/doi\/epub\//.test(location.pathname))return undefined;
- try{
-  const frames=[...document.querySelectorAll('#epub-reader-container .content-doc-frame iframe.iframe-fixed.visible')];
-  if(frames.length!==1)return null;
-  const doc=frames[0].contentDocument;
-  if(!doc?.body||doc.readyState==='loading'||doc.querySelector('input[type="password"]'))return null;
-  const address=new URL(doc.URL);
-  if(address.origin!==location.origin&&!['about:blank','about:srcdoc'].includes(doc.URL))return null;
-  const root=doc.body;
-  const prose=[...root.querySelectorAll('p,blockquote,pre')].filter(el=>!el.closest(BOOKMARK_PAGE_CHROME)&&(el.textContent||'').trim().length>=65);
-  return prose.length>=4&&prose.reduce((n,el)=>n+el.textContent.trim().length,0)>=600?root:null;
- }catch{return null;}
-}
 
 function unwallSource(u){
  if(u.hostname!=='unwall.app'||!/^\/[a-z0-9.-]+\.[a-z]+\//i.test(u.pathname))return '';

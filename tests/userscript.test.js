@@ -528,8 +528,7 @@ test('SAGE EPUB capture reads a browser-accessible local reader document, never 
  inaccessible=true;assert.equal(queued(),undefined);inaccessible=false;
  locked=true;assert.equal(queued(),undefined);locked=false;
  docUrl='blob:https://other.example/reader';assert.equal(queued(),undefined);
- const helpers=source.slice(source.indexOf('const BOOKMARK_BODY_ROOTS'),source.indexOf('function structuredBookmarkText'))+
-  source.slice(source.indexOf('function sageEpubArticleRoot'),source.indexOf('function unwallSource'));
+ const helpers=source.slice(source.indexOf('const BOOKMARK_BODY_ROOTS'),source.indexOf('function structuredBookmarkText'));
  const reading=source.slice(source.indexOf(' function extract(manual=false,maxBody=160000)'),source.indexOf(' let pageItem=null'));
  const runReading=new Function('document','location',helpers+reading+
   '\nfunction preserveBookmarkMath(){} function msnBookmarkArticleText(){return null;} function astronomyArticleRoot(){return null;} function lessWrongArticleRoot(){return null;} function isLessWrongPost(){return false;} function structuredBookmarkText(){throw Error("must not read outer chrome");} function manualBookmarkPageText(){throw Error("must not read outer chrome");} return extract(true);'.replace(/^\n/,';'));
