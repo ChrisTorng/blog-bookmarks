@@ -494,3 +494,47 @@ test('reading panel watchdog reattaches a host removed by page hydration without
  assert.equal(appended.length,3);assert.deepEqual(calls,[]);
  assert.match(source,/setInterval\(maintainPanel,4000\)/);
 });
+
+
+test('SAGE EPUB capture reads a browser-accessible local reader document, never outer navigation',()=>{
+ const bridge=source.slice(source.indexOf('function preserveBookmarkMath(root)'),source.indexOf('\n\n(() => {'));
+ const jobsKey='blog-bookmarks:capture-jobs:v1',resultsKey='blog-bookmarks:capture-results:v1';
+ const id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',url='https://journals.sagepub.com/doi/epub/10.1177/example';
+ const paragraphs=Array.from({length:5},(_,i)=>('Article paragraph '+i+' with substantive research prose. ').repeat(5));
+ function root(texts){return {
+  closest:()=>null,matches:()=>false,
+  querySelectorAll:selector=>selector==='p,blockquote,pre'?texts.map(textContent=>({textContent,closest:()=>null})):[],
+  cloneNode(){
+   const nodes=texts.map(textContent=>({textContent,localName:'p',append(value){this.textContent+=value;}}));
+   return {querySelectorAll:selector=>/^(?:h1,h2|p,li)/.test(selector)?nodes:[],get textContent(){return nodes.map(n=>n.textContent).join('\n');}};
+  }
+ };}
+ const body=root(paragraphs);let docUrl='blob:https://journals.sagepub.com/reader',inaccessible=false,locked=false;
+ const frame={getAttribute:()=>null,get contentDocument(){return inaccessible?null:{URL:docUrl,readyState:'complete',body,querySelector:()=>locked?{}:null};}};
+ const outer={...root(['reader menu only']),textContent:'Reader menu only',querySelector:()=>null,appendChild(){}};
+ const doc={readyState:'complete',title:'EPUB article',body:outer,querySelector:()=>null,
+  querySelectorAll:selector=>selector.includes('#epub-reader-container')||selector==='iframe'?[frame]:[],
+  createElement:()=>({style:{},addEventListener(){},remove(){}}),addEventListener(){},removeEventListener(){},createTextNode:value=>value};
+ const win={addEventListener(){}};
+ function queued(){
+  const job={id,url,nonce:'reader-job',manual:true,createdAt:Date.now()};
+  const store=new Map([[jobsKey,{[id]:job}]]);
+  const run=new Function('document','window','location','GM_getValue','GM_setValue','GM_addValueChangeListener','setTimeout','clearTimeout','setInterval','clearInterval','MutationObserver',bridge);
+  run(doc,win,new URL(url),(key,fallback)=>store.get(key)??fallback,(key,value)=>store.set(key,value),()=>{},()=>1,()=>{},()=>1,()=>{},class{observe(){} disconnect(){}});
+  return store.get(resultsKey)?.[id]?.content;
+ }
+ assert.equal(queued(),paragraphs.map(p=>p.trim()).join('\n'));
+ docUrl='about:blank';assert.equal(queued(),paragraphs.map(p=>p.trim()).join('\n'));
+ inaccessible=true;assert.equal(queued(),undefined);inaccessible=false;
+ locked=true;assert.equal(queued(),undefined);locked=false;
+ docUrl='blob:https://other.example/reader';assert.equal(queued(),undefined);
+ const helpers=source.slice(source.indexOf('const BOOKMARK_BODY_ROOTS'),source.indexOf('function structuredBookmarkText'));
+ const reading=source.slice(source.indexOf(' function extract(manual=false,maxBody=160000)'),source.indexOf(' let pageItem=null'));
+ const runReading=new Function('document','location',helpers+reading+
+  '\nfunction preserveBookmarkMath(){} function msnBookmarkArticleText(){return null;} function astronomyArticleRoot(){return null;} function lessWrongArticleRoot(){return null;} function isLessWrongPost(){return false;} function structuredBookmarkText(){throw Error("must not read outer chrome");} function manualBookmarkPageText(){throw Error("must not read outer chrome");} return extract(true);'.replace(/^\n/,';'));
+ docUrl='about:blank';
+ const captured=runReading(doc,new URL(url));
+ for(const p of paragraphs)assert(captured.includes(p.trim()));
+ assert.doesNotMatch(captured,/reader menu only/);
+ inaccessible=true;assert.equal(runReading(doc,new URL(url)),'');
+});
